@@ -1,0 +1,110 @@
+:root {
+  /* Warm Linen & Stone Light Palette */
+  --bg-studio: hsl(37, 24%, 91%);
+  --bg-app: hsl(38, 33%, 96%);
+  --bg-surface: hsl(40, 42%, 98.5%);
+  --bg-subtle: hsl(36, 24%, 92.5%);
+  --bg-subtle-hover: hsl(36, 22%, 89%);
+  --bg-sheet-backdrop: hsla(28, 22%, 12%, 0.44);
+
+  /* Ink & Typography Colors */
+  --ink-primary: hsl(26, 22%, 14%);
+  --ink-secondary: hsl(28, 12%, 34%);
+  --ink-muted: hsl(28, 10%, 43%);
+  --ink-inverse: hsl(38, 35%, 97%);
+
+  /* Subtle Tactile Hairlines & Shadows */
+  --hairline: hsla(26, 22%, 15%, 0.08);
+  --hairline-strong: hsla(26, 22%, 15%, 0.14);
+  --shadow-soft: 0 2px 12px hsla(26, 28%, 14%, 0.045), 0 1px 2px hsla(26, 28%, 14%, 0.03);
+  --shadow-elevated: 0 14px 36px hsla(26, 28%, 12%, 0.12), 0 2px 6px hsla(26, 28%, 12%, 0.06);
+  --shadow-nav: 0 -4px 24px hsla(26, 24%, 14%, 0.06);
+
+  /* Three Wellness Pillars */
+  --move-solid: hsl(14, 56%, 49%);
+  --move-strong: hsl(14, 60%, 40%);
+  --move-soft: hsla(14, 56%, 49%, 0.12);
+  --move-track: hsla(14, 42%, 49%, 0.16);
+
+  --restore-solid: hsl(146, 24%, 41%);
+  --restore-strong: hsl(146, 28%, 31%);
+  --restore-soft: hsla(146, 24%, 41%, 0.13);
+  --restore-track: hsla(146, 24%, 41%, 0.16);
+
+  --reflect-solid: hsl(39, 72%, 44%);
+  --reflect-strong: hsl(39, 78%, 33%);
+  --reflect-soft: hsla(39, 72%, 44%, 0.14);
+  --reflect-track: hsla(39, 72%, 44%, 0.17);
+
+  /* Streak Freeze & Status */
+  --freeze-solid: hsl(196, 33%, 42%);
+  --freeze-soft: hsla(196, 33%, 42%, 0.13);
+  --danger-solid: hsl(4, 58%, 48%);
+  --danger-soft: hsla(4, 58%, 48%, 0.11);
+
+  /* Primary Action */
+  --accent-primary: hsl(24, 24%, 18%);
+  --accent-primary-hover: hsl(24, 24%, 25%);
+  --accent-primary-ink: hsl(38, 38%, 97%);
+
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing & Radii */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --app-max-width: 480px;
+  --bottom-nav-height: 72px;
+}
+
+[data-theme='dark'] {
+  /* Deep Forest-Charcoal Dark Palette (Warm & Earthy, Zero Purple) */
+  --bg-studio: hsl(140, 8%, 7%);
+  --bg-app: hsl(140, 8%, 10%);
+  --bg-surface: hsl(140, 7%, 13.5%);
+  --bg-subtle: hsl(140, 6%, 18%);
+  --bg-subtle-hover: hsl(140, 6%, 22%);
+  --bg-sheet-backdrop: hsla(140, 12%, 4%, 0.68);
+
+  --ink-primary: hsl(38, 24%, 93%);
+  --ink-secondary: hsl(36, 10%, 74%);
+  --ink-muted: hsl(36, 8%, 62%);
+  --ink-inverse: hsl(140, 10%, 10%);
+
+  --hairline: hsla(38, 24%, 92%, 0.08);
+  --hairline-strong: hsla(38, 24%, 92%, 0.15);
+  --shadow-soft: 0 2px 14px hsla(0, 0%, 0%, 0.28);
+  --shadow-elevated: 0 18px 42px hsla(0, 0%, 0%, 0.52);
+  --shadow-nav: 0 -4px 24px hsla(0, 0%, 0%, 0.36);
+
+  --move-solid: hsl(15, 64%, 60%);
+  --move-strong: hsl(15, 68%, 68%);
+  --move-soft: hsla(15, 64%, 60%, 0.15);
+  --move-track: hsla(15, 50%, 60%, 0.18);
+
+  --restore-solid: hsl(146, 32%, 56%);
+  --restore-strong: hsl(146, 36%, 66%);
+  --restore-soft: hsla(146, 32%, 56%, 0.15);
+  --restore-track: hsla(146, 32%, 56%, 0.18);
+
+  --reflect-solid: hsl(40, 76%, 57%);
+  --reflect-strong: hsl(40, 80%, 66%);
+  --reflect-soft: hsla(40, 76%, 57%, 0.15);
+  --reflect-track: hsla(40, 76%, 57%, 0.18);
+
+  --freeze-solid: hsl(196, 44%, 58%);
+  --freeze-soft: hsla(196, 44%, 58%, 0.16);
+  --danger-solid: hsl(4, 68%, 62%);
+  --danger-soft: hsla(4, 68%, 62%, 0.15);
+
+  --accent-primary: hsl(38, 28%, 91%);
+  --accent-primary-hover: hsl(38, 32%, 84%);
+  --accent-primary-ink: hsl(140, 10%, 10%);
+}
