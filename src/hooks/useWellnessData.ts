@@ -3,6 +3,8 @@ import type {
   ActivityEntry,
   ExercisePreset,
   MoodEntry,
+  SleepEvent,
+  SleepNightLog,
   UserSettings,
   WellnessBackupV1,
 } from '../types/wellness'
@@ -10,9 +12,11 @@ import {
   DEFAULT_USER_SETTINGS,
   deleteActivityById,
   deleteMoodById,
+  deleteSleepNightById,
   loadAllWellnessData,
   putActivity,
   putMood,
+  putSleepNight,
   replaceAllWellnessData,
   requestPersistentPhoneStorage,
   saveUserSettings,
@@ -23,7 +27,9 @@ import {
   DEFAULT_MEDITATION_PRESETS,
   DEFAULT_STRENGTH_PRESETS,
   DEFAULT_STRETCH_PRESETS,
+  SLEEP_EVENT_META,
   generateSampleDataset,
+  generateSampleSleepNights,
 } from '../db/seedPresets'
 import { formatFriendlyDate, parseLocalDateKey, toLocalDateKey } from '../domain/dateUtils'
 import { computeStreakSummary } from '../domain/streaks'
@@ -34,6 +40,7 @@ import {
 } from '../domain/gamification'
 import { computePersonalBests, computeWeeklyOverview } from '../domain/progress'
 import { computeCorrelationReport } from '../domain/correlations'
+import { computeSleepAnalytics, sortSleepEvents } from '../domain/sleepAnalytics'
 import { triggerSubtleHaptic } from './useStopwatch'
 
 function createUuid(prefix: string): string {
@@ -54,6 +61,7 @@ export function useWellnessData() {
   const [todayKey, setTodayKey] = useState(() => toLocalDateKey())
   const [activities, setActivities] = useState<ActivityEntry[]>([])
   const [moods, setMoods] = useState<MoodEntry[]>([])
+  const [sleepNights, setSleepNights] = useState<SleepNightLog[]>([])
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [storageHealth, setStorageHealth] = useState<LocalStorageHealth>({
@@ -63,10 +71,15 @@ export function useWellnessData() {
   })
 
   const settingsRef = useRef<UserSettings>(DEFAULT_USER_SETTINGS)
+  const sleepNightsRef = useRef<SleepNightLog[]>([])
 
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
+
+  useEffect(() => {
+    sleepNightsRef.current = sleepNights
+  }, [sleepNights])
 
   const showToast = useCallback((message: string, undo?: { label: string; fn: () => void }) => {
     setToast({
@@ -111,6 +124,8 @@ export function useWellnessData() {
         if (!mounted) return
         setActivities(data.activities)
         setMoods(data.moods)
+        setSleepNights(data.sleepNights)
+        sleepNightsRef.current = data.sleepNights
         setSettings(data.settings)
         settingsRef.current = data.settings
         setStorageHealth({
@@ -129,10 +144,10 @@ export function useWellnessData() {
 
   useEffect(() => {
     if (isLoading) return
-    syncMirrorFromState({ activities, moods, settings }).then((savedAt) => {
+    syncMirrorFromState({ activities, moods, sleepNights, settings }).then((savedAt) => {
       setStorageHealth((prev) => ({ ...prev, lastSavedAt: savedAt }))
     })
-  }, [activities, moods, settings, isLoading])
+  }, [activities, moods, sleepNights, settings, isLoading])
 
   useEffect(() => {
     const root = document.documentElement
@@ -367,17 +382,194 @@ export function useWellnessData() {
     [showToast],
   )
 
+  const sleepAnalytics = useMemo(() => computeSleepAnalytics(sleepNights), [sleepNights])
+
+  const upsertSleepNight = useCallback(async (updatedNight: SleepNightLog) => {
+    const normalized: SleepNightLog = {
+      ...updatedNight,
+      events: sortSleepEvents(updatedNight.events),
+      updatedAt: Date.now(),
+    }
+    const isEmpty =
+      normalized.events.length === 0 &&
+      normalized.bedtimeMood === undefined &&
+      normalized.morningMood === undefined &&
+      normalized.isSick === undefined &&
+      normalized.dinnerIntake === undefined &&
+      normalized.isTeething === undefined &&
+      normalized.bathBeforeBed === undefined &&
+      normalized.activeDay === undefined &&
+      normalized.moodTags.length === 0 &&
+      !normalized.note?.trim()
+
+    if (isEmpty) {
+      const next = sleepNightsRef.current.filter((n) => n.nightDateKey !== normalized.nightDateKey)
+      sleepNightsRef.current = next
+      setSleepNights(next)
+      await deleteSleepNightById(normalized.id)
+      return
+    }
+
+    const exists = sleepNightsRef.current.some((n) => n.nightDateKey === normalized.nightDateKey)
+    const next = exists
+      ? sleepNightsRef.current.map((n) =>
+          n.nightDateKey === normalized.nightDateKey ? normalized : n,
+        )
+      : [normalized, ...sleepNightsRef.current]
+    next.sort((a, b) => b.nightDateKey.localeCompare(a.nightDateKey))
+    sleepNightsRef.current = next
+    setSleepNights(next)
+    await putSleepNight(normalized)
+  }, [])
+
+  const getOrCreateNight = useCallback((nightDateKey: string): SleepNightLog => {
+    const existing = sleepNightsRef.current.find((n) => n.nightDateKey === nightDateKey)
+    if (existing) return existing
+    return {
+      id: nightDateKey,
+      nightDateKey,
+      events: [],
+      moodTags: [],
+      updatedAt: Date.now(),
+    }
+  }, [])
+
+  const addSleepEvent = useCallback(
+    async (
+      nightDateKey: string,
+      input: Omit<SleepEvent, 'id'>,
+    ) => {
+      const night = getOrCreateNight(nightDateKey)
+      const newEvent: SleepEvent = {
+        ...input,
+        id: createUuid('slp_ev'),
+      }
+      await upsertSleepNight({
+        ...night,
+        events: [...night.events, newEvent],
+      })
+      triggerSubtleHaptic(12)
+      const label = SLEEP_EVENT_META[input.type].label
+      const carriedSuffix =
+        (input.type === 'fell_asleep' || input.type === 'nap_start') && input.carried !== undefined
+          ? input.carried
+            ? ' (Carried)'
+            : ' (Not carried)'
+          : ''
+      showToast(`Logged ${label}${carriedSuffix}`)
+      return newEvent
+    },
+    [getOrCreateNight, upsertSleepNight, showToast],
+  )
+
+  const updateSleepEvent = useCallback(
+    async (
+      nightDateKey: string,
+      eventId: string,
+      patch: Partial<Omit<SleepEvent, 'id'>>,
+      options?: { silent?: boolean },
+    ) => {
+      const night = getOrCreateNight(nightDateKey)
+      const nextEvents = night.events.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev))
+      await upsertSleepNight({
+        ...night,
+        events: nextEvents,
+      })
+      triggerSubtleHaptic(10)
+      if (!options?.silent) {
+        showToast('Updated sleep event')
+      }
+    },
+    [getOrCreateNight, upsertSleepNight, showToast],
+  )
+
+  const removeSleepEvent = useCallback(
+    async (nightDateKey: string, eventId: string) => {
+      const night = sleepNightsRef.current.find((n) => n.nightDateKey === nightDateKey)
+      if (!night) return
+      const removed = night.events.find((ev) => ev.id === eventId)
+      if (!removed) return
+
+      await upsertSleepNight({
+        ...night,
+        events: night.events.filter((ev) => ev.id !== eventId),
+      })
+
+      showToast(`Removed ${SLEEP_EVENT_META[removed.type].shortLabel}`, {
+        label: 'Undo',
+        fn: () => {
+          const currentNight = getOrCreateNight(nightDateKey)
+          upsertSleepNight({
+            ...currentNight,
+            events: [...currentNight.events, removed],
+          })
+        },
+      })
+    },
+    [getOrCreateNight, upsertSleepNight, showToast],
+  )
+
+  const updateSleepNightMeta = useCallback(
+    async (
+      nightDateKey: string,
+      patch: Partial<
+        Pick<
+          SleepNightLog,
+          | 'bedtimeMood'
+          | 'morningMood'
+          | 'isSick'
+          | 'dinnerIntake'
+          | 'isTeething'
+          | 'bathBeforeBed'
+          | 'activeDay'
+          | 'moodTags'
+          | 'note'
+        >
+      >,
+    ) => {
+      const night = getOrCreateNight(nightDateKey)
+      await upsertSleepNight({
+        ...night,
+        ...patch,
+      })
+    },
+    [getOrCreateNight, upsertSleepNight],
+  )
+
+  const loadSampleSleepData = useCallback(async () => {
+    const sampleNights = generateSampleSleepNights(todayKey)
+    for (const night of sampleNights) {
+      await putSleepNight(night)
+    }
+    const mergedMap = new Map<string, SleepNightLog>()
+    for (const existing of sleepNightsRef.current) {
+      mergedMap.set(existing.nightDateKey, existing)
+    }
+    for (const sample of sampleNights) {
+      mergedMap.set(sample.nightDateKey, sample)
+    }
+    const merged = Array.from(mergedMap.values()).sort((a, b) =>
+      b.nightDateKey.localeCompare(a.nightDateKey),
+    )
+    sleepNightsRef.current = merged
+    setSleepNights(merged)
+    showToast('Loaded 14 nights of sample sleep data')
+  }, [todayKey, showToast])
+
   const loadDemoData = useCallback(async () => {
     const sample = generateSampleDataset(todayKey)
     const nextSettings: UserSettings = { ...settingsRef.current, demoSeeded: true }
     settingsRef.current = nextSettings
+    sleepNightsRef.current = sample.sleepNights
     await replaceAllWellnessData({
       activities: sample.activities,
       moods: sample.moods,
+      sleepNights: sample.sleepNights,
       settings: nextSettings,
     })
     setActivities(sample.activities.sort((a, b) => b.timestamp - a.timestamp))
     setMoods(sample.moods.sort((a, b) => b.timestamp - a.timestamp))
+    setSleepNights(sample.sleepNights)
     setSettings(nextSettings)
     showToast('Loaded 24-day sample history')
   }, [todayKey, showToast])
@@ -390,27 +582,36 @@ export function useWellnessData() {
       demoSeeded: false,
     }
     settingsRef.current = freshSettings
+    sleepNightsRef.current = []
     await replaceAllWellnessData({
       activities: [],
       moods: [],
+      sleepNights: [],
       settings: freshSettings,
     })
     setActivities([])
     setMoods([])
+    setSleepNights([])
     setSettings(freshSettings)
     showToast('Cleared all history')
   }, [showToast])
 
   const importBackup = useCallback(
     async (backup: WellnessBackupV1) => {
+      const restoredSleep = [...(backup.sleepNights || [])].sort((a, b) =>
+        b.nightDateKey.localeCompare(a.nightDateKey),
+      )
       settingsRef.current = backup.settings
+      sleepNightsRef.current = restoredSleep
       await replaceAllWellnessData({
         activities: backup.activities,
         moods: backup.moods,
+        sleepNights: restoredSleep,
         settings: backup.settings,
       })
       setActivities([...backup.activities].sort((a, b) => b.timestamp - a.timestamp))
       setMoods([...backup.moods].sort((a, b) => b.timestamp - a.timestamp))
+      setSleepNights(restoredSleep)
       setSettings(backup.settings)
       showToast('Backup restored locally')
     },
@@ -422,6 +623,7 @@ export function useWellnessData() {
     todayKey,
     activities,
     moods,
+    sleepNights,
     settings,
     storageHealth,
     strengthPresets,
@@ -434,6 +636,7 @@ export function useWellnessData() {
     personalBests,
     weeklyOverview,
     correlations,
+    sleepAnalytics,
     toast,
     dismissToast,
     showToast,
@@ -441,6 +644,11 @@ export function useWellnessData() {
     removeActivity,
     logMood,
     removeMood,
+    addSleepEvent,
+    updateSleepEvent,
+    removeSleepEvent,
+    updateSleepNightMeta,
+    loadSampleSleepData,
     updateSettings,
     togglePlannedRestDate,
     addCustomPreset,

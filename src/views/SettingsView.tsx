@@ -5,6 +5,7 @@ import type {
   ExercisePreset,
   ExerciseUnit,
   MoodEntry,
+  SleepNightLog,
   StreakSummary,
   ThemePreference,
   UserSettings,
@@ -22,6 +23,7 @@ import { HeaderStreak } from '../components/layout/HeaderStreak'
 interface SettingsViewProps {
   activities: ActivityEntry[]
   moods: MoodEntry[]
+  sleepNights: SleepNightLog[]
   settings: UserSettings
   storageHealth: LocalStorageHealth
   streak: StreakSummary
@@ -39,6 +41,7 @@ interface SettingsViewProps {
 export function SettingsView({
   activities,
   moods,
+  sleepNights,
   settings,
   storageHealth,
   streak,
@@ -74,7 +77,7 @@ export function SettingsView({
   }
 
   const handleExport = () => {
-    const payload = buildBackupPayload(activities, moods, settings)
+    const payload = buildBackupPayload(activities, moods, settings, sleepNights)
     triggerJsonDownload(payload)
   }
 
@@ -240,7 +243,7 @@ export function SettingsView({
           <div className="section-header">
             <h2 className="section-title">Offline Data & Backup</h2>
             <span className="section-subtitle mono-num">
-              {activities.length + moods.length} records
+              {activities.length + moods.length + sleepNights.length} records
             </span>
           </div>
 

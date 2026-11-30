@@ -485,9 +485,9 @@
 
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: var(--bottom-nav-height);
-  padding: 0 8px;
+  padding: 0 4px;
 }
 
 .nav-tab {
@@ -497,7 +497,7 @@
   justify-content: center;
   gap: 4px;
   color: var(--ink-muted);
-  font-size: 0.73rem;
+  font-size: 0.71rem;
   font-weight: 600;
   transition: color 150ms ease;
 }
@@ -507,7 +507,7 @@
 }
 
 .nav-tab-icon-pill {
-  padding: 4px 14px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
   display: flex;
   align-items: center;
@@ -1165,6 +1165,10 @@
   white-space: nowrap;
 }
 
+.toast-banner.above-thumb-dock {
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 104px);
+}
+
 /* ==========================================================================
    Enhanced UX Controls: Date Toggle, Breathwork Countdown, Day Inspector,
    Session Progression Bars, and Undo Toast
@@ -1342,4 +1346,1212 @@
   z-index: 2;
   margin-top: 2px;
   box-shadow: 0 -10px 18px 4px var(--bg-surface);
+}
+
+/* ==========================================================================
+   Daughter Sleep Tracking Tab
+   ========================================================================== */
+.stat-pill.sleep-pill svg {
+  color: var(--sleep-solid);
+}
+
+.qa-icon-box.sleep,
+.timeline-marker.sleep {
+  background: var(--sleep-soft);
+  color: var(--sleep-solid);
+}
+
+.night-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-soft);
+}
+
+.night-nav-arrow {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.night-nav-arrow:hover:not(:disabled) {
+  background: var(--bg-subtle-hover);
+}
+
+.night-nav-arrow:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.night-nav-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.night-nav-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.night-nav-date {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.night-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sleep-carried-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.sleep-carried-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.sleep-chart-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  gap: 2px;
+}
+
+.sleep-carried-bar .sleep-chart-toggle {
+  background: var(--bg-surface);
+}
+
+.sleep-toggle-btn {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.sleep-toggle-btn.active {
+  background: var(--sleep-solid);
+  color: #fff;
+}
+
+.sleep-toggle-btn.active.carried {
+  background: var(--move-solid);
+  color: #fff;
+}
+
+.sleep-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sleep-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 11px;
+  min-height: 58px;
+  min-width: 0;
+  width: 100%;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  text-align: left;
+  transition: transform 130ms ease, background-color 130ms ease;
+}
+
+.sleep-quick-btn:hover {
+  background: var(--bg-subtle-hover);
+}
+
+.sleep-quick-btn:active {
+  transform: scale(0.98);
+}
+
+.sleep-quick-btn.span-full {
+  grid-column: 1 / -1;
+}
+
+.sleep-night-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.sleep-mini-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  text-align: center;
+  gap: 2px;
+}
+
+.sleep-mini-pill-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sleep-mini-pill-lbl {
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.sleep-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.sleep-inline-badge.carried {
+  background: var(--move-soft);
+  color: var(--move-strong);
+}
+
+.sleep-inline-badge.independent {
+  background: var(--sleep-soft);
+  color: var(--sleep-strong);
+}
+
+.sleep-edit-btn:hover {
+  background: var(--sleep-soft);
+  color: var(--sleep-solid);
+}
+
+.sleep-mood-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sleep-mood-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1.5px solid transparent;
+  color: var(--ink-secondary);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.sleep-mood-btn.selected {
+  background: var(--reflect-soft);
+  border-color: var(--reflect-solid);
+  color: var(--ink-primary);
+}
+
+.sleep-mood-num {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.sleep-mood-lbl {
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.sleep-patterns-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sleep-pattern-card {
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sleep-pattern-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sleep-pattern-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sleep-pattern-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sleep-pattern-badge.positive {
+  background: var(--restore-soft);
+  color: var(--restore-strong);
+}
+
+.sleep-pattern-badge.neutral {
+  background: var(--sleep-soft);
+  color: var(--sleep-strong);
+}
+
+.sleep-pattern-badge.attention {
+  background: var(--reflect-soft);
+  color: var(--reflect-strong);
+}
+
+/* Sleep Event BottomSheet Form */
+.sleep-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sleep-type-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sleep-type-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1.5px solid transparent;
+  color: var(--ink-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.sleep-type-option.selected {
+  background: var(--sleep-soft);
+  border-color: var(--sleep-solid);
+  color: var(--ink-primary);
+}
+
+.sleep-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sleep-time-input {
+  flex: 1;
+  min-width: 110px;
+}
+
+.sleep-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+/* Sub-tab switcher (Log & Overview vs Analysis) */
+.sleep-subtab-wrap {
+  padding: 8px 18px 2px;
+}
+
+.sleep-subtab-bar {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 4px;
+  gap: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+}
+
+.sleep-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.sleep-subtab-btn.active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-soft);
+}
+
+/* Extra bottom clearance when floating One-Thumb Dock is visible */
+.view-container.has-thumb-dock {
+  padding-bottom: calc(var(--bottom-nav-height) + 126px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ==========================================================================
+   Visual 24h Day & Night Ribbon
+   ========================================================================== */
+.sleep-ribbon-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sleep-ribbon-track {
+  position: relative;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.sleep-ribbon-night-bg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: hsla(214, 34%, 28%, 0.08);
+  pointer-events: none;
+}
+
+[data-theme='dark'] .sleep-ribbon-night-bg {
+  background: hsla(214, 48%, 62%, 0.08);
+}
+
+.sleep-ribbon-ww {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  border-radius: 6px;
+  background: hsla(39, 72%, 44%, 0.12);
+  border: 1px dashed hsla(39, 72%, 44%, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.sleep-ribbon-ww.prebed {
+  background: hsla(39, 72%, 44%, 0.18);
+  border-color: hsla(39, 72%, 44%, 0.5);
+}
+
+.sleep-ribbon-ww-lbl {
+  font-size: 0.63rem;
+  font-weight: 700;
+  color: var(--reflect-strong);
+  white-space: nowrap;
+}
+
+.sleep-ribbon-block {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  border: 1.5px solid transparent;
+  overflow: hidden;
+  transition: transform 120ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.sleep-ribbon-block:active {
+  transform: scaleY(0.94);
+}
+
+.sleep-ribbon-block.nap {
+  background: var(--restore-solid);
+  color: #fff;
+}
+
+.sleep-ribbon-block.solo {
+  background: var(--sleep-solid);
+  color: #fff;
+}
+
+.sleep-ribbon-block.carried {
+  background: var(--move-solid);
+  color: #fff;
+}
+
+.sleep-ribbon-block.selected {
+  border-color: var(--ink-primary);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+  z-index: 3;
+}
+
+.sleep-ribbon-block-lbl {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.sleep-ribbon-pin {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--bg-surface);
+  z-index: 4;
+}
+
+.sleep-ribbon-pin.woke_up {
+  background: var(--reflect-solid);
+}
+
+.sleep-ribbon-pin.went_to_room {
+  background: var(--ink-secondary);
+}
+
+.sleep-ribbon-pin.carried {
+  background: var(--move-solid);
+}
+
+.sleep-ribbon-pin.selected {
+  transform: translate(-50%, -50%) scale(1.35);
+}
+
+.sleep-ribbon-ruler {
+  position: relative;
+  height: 14px;
+}
+
+.sleep-ribbon-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+}
+
+.sleep-ribbon-tick:first-child {
+  transform: translateX(0);
+}
+
+.sleep-ribbon-tick:last-child {
+  transform: translateX(-100%);
+}
+
+.sleep-mini-pill.is-sweet-spot {
+  background: var(--restore-soft);
+}
+
+.sleep-mini-pill.is-sweet-spot .sleep-mini-pill-val,
+.sleep-mini-pill.is-sweet-spot .sleep-mini-pill-lbl {
+  color: var(--restore-strong);
+}
+
+.sleep-ww-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sleep-ww-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.sleep-ww-chip.prebed {
+  background: var(--reflect-soft);
+  color: var(--reflect-strong);
+}
+
+.sleep-ww-chip-name {
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Inline Tap-to-Adjust Timeline Rows
+   ========================================================================== */
+.sleep-timeline-item {
+  border-bottom: 1px solid var(--hairline);
+  padding: 6px 0;
+  transition: background-color 140ms ease;
+}
+
+.sleep-timeline-item:first-child {
+  padding-top: 0;
+}
+
+.sleep-timeline-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.sleep-timeline-item.expanded {
+  background: var(--bg-subtle);
+  margin: 4px -10px;
+  padding: 8px 10px 10px;
+  border-radius: var(--radius-md);
+  border-bottom-color: transparent;
+}
+
+.sleep-timeline-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+.sleep-time-pill {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sleep-time-pill.active {
+  background: var(--sleep-solid);
+  border-color: var(--sleep-solid);
+  color: #fff;
+}
+
+.sleep-inline-editor {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sleep-nudge-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sleep-nudge-btn {
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  transition: transform 110ms ease, background-color 130ms ease;
+}
+
+.sleep-nudge-btn:active {
+  transform: scale(0.95);
+  background: var(--sleep-soft);
+}
+
+.sleep-inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sleep-inline-time-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-secondary);
+  flex: 1;
+  min-width: 118px;
+}
+
+.sleep-inline-time-picker input {
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  width: 100%;
+  outline: none;
+}
+
+/* ==========================================================================
+   Inventive Floating One-Thumb Sleep Action Dock
+   ========================================================================== */
+.thumb-dock-wrap {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 8px);
+  width: calc(100% - 20px);
+  max-width: calc(var(--app-max-width) - 20px);
+  z-index: 38;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.thumb-dock-bar,
+.thumb-pad-sheet {
+  pointer-events: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-elevated);
+}
+
+.thumb-dock-bar {
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.thumb-dock-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.thumb-dock-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.thumb-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sleep-solid);
+  flex-shrink: 0;
+}
+
+.thumb-status-dot.phase-napping,
+.thumb-status-dot.phase-morning_up {
+  background: var(--restore-solid);
+}
+
+.thumb-status-dot.phase-awake_day,
+.thumb-status-dot.phase-awake_night {
+  background: var(--reflect-solid);
+}
+
+.thumb-status-dot.phase-in_room {
+  background: var(--move-solid);
+}
+
+.thumb-method-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.71rem;
+  font-weight: 700;
+  background: var(--sleep-soft);
+  color: var(--sleep-strong);
+  border: 1px solid transparent;
+}
+
+.thumb-method-pill[data-carried='true'] {
+  background: var(--move-soft);
+  color: var(--move-strong);
+}
+
+.thumb-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.thumb-primary-btn {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  background: var(--sleep-solid);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.thumb-primary-btn.is-carried {
+  background: var(--move-solid);
+}
+
+.thumb-primary-btn:active {
+  transform: scale(0.97);
+}
+
+.thumb-secondary-btn {
+  height: 46px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.thumb-secondary-btn:active {
+  transform: scale(0.96);
+}
+
+.thumb-more-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-md);
+  background: var(--accent-primary);
+  color: var(--accent-primary-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 140ms ease;
+}
+
+.thumb-more-btn:active {
+  transform: scale(0.95);
+}
+
+.thumb-pad-sheet {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: sheetSlideUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.thumb-pad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.thumb-pad-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.thumb-offset-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.thumb-offset-chip {
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.thumb-offset-chip.active {
+  background: var(--sleep-solid);
+  color: #fff;
+}
+
+.thumb-pad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.thumb-pad-btn {
+  height: 44px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  color: var(--ink-primary);
+  font-size: 0.81rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 110ms ease, background-color 120ms ease;
+}
+
+.thumb-pad-btn:active {
+  transform: scale(0.97);
+  background: var(--bg-subtle-hover);
+}
+
+.thumb-pad-btn.span-2 {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.tone-sleep {
+  color: var(--sleep-solid);
+}
+.tone-move {
+  color: var(--move-solid);
+}
+.tone-restore {
+  color: var(--restore-solid);
+}
+.tone-reflect {
+  color: var(--reflect-solid);
+}
+
+/* ==========================================================================
+   Wake Window Sweet Spot & Multi-Variable Impact Analysis
+   ========================================================================== */
+.sweet-spot-banner {
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background: var(--restore-soft);
+  border: 1px solid hsla(146, 28%, 41%, 0.25);
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sweet-spot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sweet-spot-kicker {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--restore-strong);
+}
+
+.sweet-spot-range {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--restore-strong);
+}
+
+.ww-buckets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ww-bucket-card {
+  padding: 10px 9px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1.5px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ww-bucket-card.sweet-spot {
+  background: var(--bg-surface);
+  border-color: var(--restore-solid);
+  box-shadow: var(--shadow-soft);
+}
+
+.ww-bucket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ww-bucket-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.ww-sweet-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--restore-solid);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.ww-bucket-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ww-bucket-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+.ww-bucket-row strong {
+  color: var(--ink-primary);
+  font-size: 0.73rem;
+}
+
+.ww-bucket-count {
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+}
+
+.sleep-impact-var {
+  font-size: 0.73rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+}
+
+.sleep-impact-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.sleep-impact-sample {
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   Day State Modifiers (Binary Health / Routine & 3-Level Dinner Intake)
+   ========================================================================== */
+.sleep-ww-chip.state-good {
+  background: var(--restore-soft);
+  color: var(--restore-strong);
+}
+
+.sleep-ww-chip.state-alert {
+  background: var(--move-soft);
+  color: var(--move-strong);
+}
+
+.day-modifiers-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.day-modifier-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.day-modifier-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.day-binary-control {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+}
+
+.day-tri-control {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+}
+
+.day-seg-btn {
+  height: 38px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: transparent;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day-seg-btn:active {
+  transform: scale(0.97);
+}
+
+.day-seg-btn.active-good {
+  background: var(--restore-solid);
+  color: #fff;
+  box-shadow: var(--shadow-soft);
+}
+
+.day-seg-btn.active-alert {
+  background: var(--move-solid);
+  color: #fff;
+  box-shadow: var(--shadow-soft);
+}
+
+.day-seg-btn.active-neutral {
+  background: var(--sleep-solid);
+  color: #fff;
+  box-shadow: var(--shadow-soft);
+}
+
+.day-binary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.day-binary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.day-binary-row-lbl {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.day-binary-mini {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 54px);
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+}
+
+.day-mini-btn {
+  height: 30px;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.day-mini-btn.active-good {
+  background: var(--restore-solid);
+  color: #fff;
+}
+
+.day-mini-btn.active-alert {
+  background: var(--move-solid);
+  color: #fff;
+}
+
+.day-mini-btn.active-neutral {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-soft);
 }

@@ -1,4 +1,10 @@
-import type { ActivityEntry, MoodEntry, UserSettings, WellnessBackupV1 } from '../types/wellness'
+import type {
+  ActivityEntry,
+  MoodEntry,
+  SleepNightLog,
+  UserSettings,
+  WellnessBackupV1,
+} from '../types/wellness'
 import { DEFAULT_USER_SETTINGS } from './database'
 import { toLocalDateKey } from '../domain/dateUtils'
 
@@ -6,6 +12,7 @@ export function buildBackupPayload(
   activities: ActivityEntry[],
   moods: MoodEntry[],
   settings: UserSettings,
+  sleepNights: SleepNightLog[] = [],
 ): WellnessBackupV1 {
   return {
     schemaVersion: 1,
@@ -13,6 +20,7 @@ export function buildBackupPayload(
     app: 'steady-wellness',
     activities,
     moods,
+    sleepNights,
     settings,
   }
 }
@@ -69,15 +77,25 @@ export function parseAndValidateBackup(rawJson: string): WellnessBackupV1 {
     }
   }
 
+  const sleepNights: SleepNightLog[] = Array.isArray(candidate.sleepNights)
+    ? candidate.sleepNights
+    : []
+  for (const night of sleepNights) {
+    if (!night.id || !night.nightDateKey || !Array.isArray(night.events)) {
+      throw new Error('One or more sleep logs in the backup are invalid.')
+    }
+  }
+
   return {
     schemaVersion: 1,
     exportedAt: candidate.exportedAt || new Date().toISOString(),
     app: 'steady-wellness',
     activities: candidate.activities,
     moods: candidate.moods,
+    sleepNights,
     settings: {
       ...DEFAULT_USER_SETTINGS,
-      ...(candidate.settings || {}),
+      ...candidate.settings,
       id: 'singleton',
     },
   }

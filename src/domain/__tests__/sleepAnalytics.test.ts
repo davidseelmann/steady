@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest'
+import {
+  analyzeSleepNight,
+  computeMedian,
+  computeSleepAnalytics,
+  formatNightMinutes,
+  formatSleepDuration,
+  getCurrentSleepState,
+  timeInputToEventTimestamp,
+  timeInputToNightTimestamp,
+} from '../sleepAnalytics'
+import { generateSampleSleepNights } from '../../db/seedPresets'
+import { buildBackupPayload, parseAndValidateBackup } from '../../db/backup'
+import { DEFAULT_USER_SETTINGS, loadAllWellnessData, replaceAllWellnessData } from '../../db/database'
+import type { SleepNightLog } from '../../types/wellness'
+
+describe('Daughter Sleep Analytics Engine', () => {
+  it('maps daytime naps on the same calendar day and post-midnight night events on the next day', () => {
+    const nightKey = '2026-11-30'
+    const tMorningNap = timeInputToEventTimestamp(nightKey, '10:00', 'nap_start')
+    const tMorningNapEnd = timeInputToEventTimestamp(nightKey, '11:15', 'nap_end')
+    const tRoom = timeInputToEventTimestamp(nightKey, '19:45', 'went_to_room')
+    const tSleep = timeInputToEventTimestamp(nightKey, '20:05', 'fell_asleep')
+    const tWake = timeInputToEventTimestamp(nightKey, '02:15', 'woke_up')
+    const tBackAsleep = timeInputToEventTimestamp(nightKey, '02:30', 'fell_asleep')
+    const tMorning = timeInputToEventTimestamp(nightKey, '06:50', 'morning_wake')
+
+    expect(tMorningNap).toBeLessThan(tMorningNapEnd)
+    expect(tMorningNapEnd).toBeLessThan(tRoom)
+    expect(tRoom).toBeLessThan(tSleep)
+    expect(tSleep).toBeLessThan(tWake)
+    expect(tWake).toBeLessThan(tBackAsleep)
+    expect(tBackAsleep).toBeLessThan(tMorning)
+  })
+
+  it('dynamically handles naps, wake windows, multiple night wakings, and carried vs solo stretches', () => {
+    const prevKey = '2026-11-29'
+    const prevNight: SleepNightLog = {
+      id: prevKey,
+      nightDateKey: prevKey,
+      moodTags: [],
+      updatedAt: Date.now(),
+      events: [
+        {
+          id: 'prev_wake',
+          type: 'morning_wake',
+          timestamp: timeInputToNightTimestamp(prevKey, '07:00'), // 7:00 AM on 2026-11-30
+        },
+      ],
+    }
+
+    const nightKey = '2026-11-30'
+    const night: SleepNightLog = {
+      id: nightKey,
+      nightDateKey: nightKey,
+      moodTags: ['calm_evening', 'good_nap'],
+      bedtimeMood: 3,
+      morningMood: 4,
+      updatedAt: Date.now(),
+      events: [
+        {
+          id: 'n1s',
+          type: 'nap_start',
+          timestamp: timeInputToEventTimestamp(nightKey, '10:00', 'nap_start'),
+          carried: false,
+        },
+        {
+          id: 'n1e',
+          type: 'nap_end',
+          timestamp: timeInputToEventTimestamp(nightKey, '11:00', 'nap_end'),
+        },
+        {
+          id: 'n2s',
+          type: 'nap_start',
+          timestamp: timeInputToEventTimestamp(nightKey, '14:30', 'nap_start'),
+          carried: false,
+        },
+        {
+          id: 'n2e',
+          type: 'nap_end',
+          timestamp: timeInputToEventTimestamp(nightKey, '15:30', 'nap_end'),
+        },
+        { id: 'e1', type: 'went_to_room', timestamp: timeInputToNightTimestamp(nightKey, '19:30') },
+        { id: 'e2', type: 'carried', timestamp: timeInputToNightTimestamp(nightKey, '19:35') },
+        {
+          id: 'e3',
+          type: 'fell_asleep',
+          timestamp: timeInputToNightTimestamp(nightKey, '19:50'),
+          carried: true,
+        },
+        { id: 'e4', type: 'woke_up', timestamp: timeInputToNightTimestamp(nightKey, '01:00') },
+        {
+          id: 'e5',
+          type: 'fell_asleep',
+          timestamp: timeInputToNightTimestamp(nightKey, '01:15'),
+          carried: false,
+        },
+        { id: 'e6', type: 'woke_up', timestamp: timeInputToNightTimestamp(nightKey, '04:00') },
+        {
+          id: 'e7',
+          type: 'fell_asleep',
+          timestamp: timeInputToNightTimestamp(nightKey, '04:10'),
+          carried: false,
+        },
+        { id: 'e8', type: 'morning_wake', timestamp: timeInputToNightTimestamp(nightKey, '06:40') },
+      ],
+    }
+
+    const metrics = analyzeSleepNight(night, prevNight)
+    expect(metrics.napCount).toBe(2)
+    expect(metrics.totalNapMin).toBe(120)
+    // WW1: 07:00 -> 10:00 (180m), WW2: 11:00 -> 14:30 (210m), Pre-bed WW: 15:30 -> 19:50 (260m)
+    expect(metrics.wakeWindows).toHaveLength(3)
+    expect(metrics.wakeWindows[0].durationMin).toBe(180)
+    expect(metrics.wakeWindows[1].durationMin).toBe(210)
+    expect(metrics.preBedWakeWindowMin).toBe(260)
+
+    expect(metrics.onsetLatencyMin).toBe(20)
+    expect(metrics.nightWakings).toBe(2)
+    expect(metrics.sleepSegments).toHaveLength(3)
+    expect(metrics.sleepSegments[0].carried).toBe(true)
+    expect(metrics.sleepSegments[1].carried).toBe(false)
+    expect(metrics.sleepSegments[2].carried).toBe(false)
+    // 19:50->01:00 (310m) + 01:15->04:00 (165m) + 04:10->06:40 (150m) = 625m (10h 25m)
+    expect(metrics.totalSleepMin).toBe(625)
+    expect(metrics.longestStretchMin).toBe(310)
+    expect(metrics.totalAwakeNightMin).toBe(25)
+    expect(metrics.anyCarried).toBe(true)
+    expect(metrics.carriedFirstSleep).toBe(true)
+  })
+
+  it('predicts context-aware next actions for the one-thumb sleep dock across phases', () => {
+    const nightKey = '2026-11-30'
+    const tNapStart = timeInputToEventTimestamp(nightKey, '13:00', 'nap_start')
+    const napping = getCurrentSleepState(
+      [{ id: '1', type: 'nap_start', timestamp: tNapStart }],
+      null,
+      tNapStart + 45 * 60_000,
+    )
+    expect(napping.phase).toBe('napping')
+    expect(napping.suggestedPrimary).toBe('nap_end')
+    expect(napping.elapsedMin).toBe(45)
+
+    const tRoom = timeInputToNightTimestamp(nightKey, '19:30')
+    const inRoom = getCurrentSleepState(
+      [{ id: '2', type: 'went_to_room', timestamp: tRoom }],
+      null,
+      tRoom + 12 * 60_000,
+    )
+    expect(inRoom.phase).toBe('in_room')
+    expect(inRoom.suggestedPrimary).toBe('fell_asleep')
+    expect(inRoom.suggestedSecondary).toBe('carried')
+
+    const tAsleep = timeInputToNightTimestamp(nightKey, '19:45')
+    const asleep = getCurrentSleepState(
+      [{ id: '3', type: 'fell_asleep', timestamp: tAsleep, carried: false }],
+      null,
+      tAsleep + 180 * 60_000,
+    )
+    expect(asleep.phase).toBe('asleep_night')
+    expect(asleep.suggestedPrimary).toBe('woke_up')
+    expect(asleep.suggestedSecondary).toBe('morning_wake')
+  })
+
+  it('computes accurate medians and formats night minutes & durations cleanly', () => {
+    expect(computeMedian([10, 30, 20])).toBe(20)
+    expect(computeMedian([10, 20, 30, 40])).toBe(25)
+    expect(computeMedian([])).toBeNull()
+
+    expect(formatNightMinutes(450)).toBe('7:30 PM')
+    expect(formatNightMinutes(720)).toBe('12:00 AM')
+    expect(formatNightMinutes(1125)).toBe('6:45 AM')
+    expect(formatSleepDuration(625)).toBe('10h 25m')
+    expect(formatSleepDuration(18)).toBe('18m')
+  })
+
+  it('computes wake-window sweet spot buckets and ranked multi-variable impacts on the 14-day sample dataset', () => {
+    const sampleNights = generateSampleSleepNights('2026-11-30')
+    expect(sampleNights).toHaveLength(14)
+
+    const report = computeSleepAnalytics(sampleNights)
+    expect(report.nightsTracked).toBe(14)
+    expect(report.nightsWithSleep).toBe(14)
+    expect(report.medianTotalSleepMin).not.toBeNull()
+    expect(report.medianTotalNapMin).not.toBeNull()
+    expect(report.medianPreBedWakeWindowMin).not.toBeNull()
+    expect(report.optimalPreBedWindow).not.toBeNull()
+    expect(report.wakeWindowBuckets.length).toBeGreaterThanOrEqual(2)
+    expect(report.wakeWindowBuckets.some((b) => b.isSweetSpot)).toBe(true)
+
+    expect(report.variableImpacts.length).toBeGreaterThanOrEqual(4)
+    expect(report.variableImpacts.some((v) => v.category === 'wake_window')).toBe(true)
+    expect(report.variableImpacts.some((v) => v.id === 'impact_state_sick')).toBe(true)
+    expect(report.variableImpacts.some((v) => v.id === 'impact_state_dinner')).toBe(true)
+
+    expect(report.dinnerBreakdown).toHaveLength(3)
+    const wellBucket = report.dinnerBreakdown.find((b) => b.level === 'well')!
+    const littleBucket = report.dinnerBreakdown.find((b) => b.level === 'little')!
+    expect(wellBucket.nightCount).toBeGreaterThanOrEqual(3)
+    expect(littleBucket.nightCount).toBeGreaterThanOrEqual(2)
+    expect(wellBucket.medianNightSleepMin!).toBeGreaterThan(littleBucket.medianNightSleepMin!)
+    expect(report.carriedPct).toBe(50)
+  })
+
+  it('persists and restores sleepNights via JSON backup and localStorage fallback', async () => {
+    const sampleNights = generateSampleSleepNights('2026-11-30').slice(0, 3)
+    const backup = buildBackupPayload([], [], DEFAULT_USER_SETTINGS, sampleNights)
+    const parsed = parseAndValidateBackup(JSON.stringify(backup))
+    expect(parsed.sleepNights).toHaveLength(3)
+    expect(parsed.sleepNights![0].dinnerIntake).toBeDefined()
+    expect(typeof parsed.sleepNights![0].isSick).toBe('boolean')
+
+    const store = new Map<string, string>()
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      clear: () => store.clear(),
+      key: () => null,
+      length: 0,
+    }
+
+    await replaceAllWellnessData({
+      activities: [],
+      moods: [],
+      sleepNights: sampleNights,
+      settings: DEFAULT_USER_SETTINGS,
+    })
+
+    const loaded = await loadAllWellnessData()
+    expect(loaded.sleepNights).toHaveLength(3)
+    expect(loaded.sleepNights[0].events.length).toBeGreaterThan(0)
+  })
+})

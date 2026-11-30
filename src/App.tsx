@@ -8,6 +8,7 @@ import { StretchLogger } from './components/loggers/StretchLogger'
 import { MeditateLogger } from './components/loggers/MeditateLogger'
 import { MoodCheckin } from './components/loggers/MoodCheckin'
 import { TodayView, type LoggerModalType } from './views/TodayView'
+import { SleepView } from './views/SleepView'
 import { ProgressView } from './views/ProgressView'
 import { InsightsView } from './views/InsightsView'
 import { SettingsView } from './views/SettingsView'
@@ -44,6 +45,7 @@ export function App() {
   useEffect(() => {
     const tabTitles: Record<AppTab, string> = {
       today: 'Steady — Today’s Wellness',
+      sleep: 'Steady — Daughter’s Sleep',
       progress: 'Steady — Streaks & Progress',
       insights: 'Steady — Mood Correlations',
       settings: 'Steady — Settings & Backup',
@@ -97,6 +99,19 @@ export function App() {
         />
       )}
 
+      {activeTab === 'sleep' && (
+        <SleepView
+          todayKey={store.todayKey}
+          sleepNights={store.sleepNights}
+          analytics={store.sleepAnalytics}
+          onAddEvent={store.addSleepEvent}
+          onUpdateEvent={store.updateSleepEvent}
+          onRemoveEvent={store.removeSleepEvent}
+          onUpdateNightMeta={store.updateSleepNightMeta}
+          onLoadSampleSleep={store.loadSampleSleepData}
+        />
+      )}
+
       {activeTab === 'progress' && (
         <ProgressView
           todayKey={store.todayKey}
@@ -128,6 +143,7 @@ export function App() {
         <SettingsView
           activities={store.activities}
           moods={store.moods}
+          sleepNights={store.sleepNights}
           settings={store.settings}
           storageHealth={store.storageHealth}
           streak={store.streak}
@@ -192,7 +208,11 @@ export function App() {
       </BottomSheet>
 
       {store.toast && (
-        <div className="toast-banner" role="status" aria-live="polite">
+        <div
+          className={`toast-banner ${activeTab === 'sleep' ? 'above-thumb-dock' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
           <span>{store.toast.message}</span>
           {store.toast.onUndo && (
             <button

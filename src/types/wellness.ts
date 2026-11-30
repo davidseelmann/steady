@@ -58,6 +58,7 @@ export interface WellnessBackupV1 {
   app: 'steady-wellness'
   activities: ActivityEntry[]
   moods: MoodEntry[]
+  sleepNights?: SleepNightLog[]
   settings: UserSettings
 }
 
@@ -130,4 +131,172 @@ export interface CorrelationReport {
   overallAvgMood: number
   overallAvgEnergy: number
   factors: CorrelationFactorResult[]
+}
+
+/* ==========================================================================
+   Daughter Sleep Tracking (Modular Night Events & Pattern Analytics)
+   ========================================================================== */
+
+export type SleepEventType =
+  | 'nap_start'
+  | 'nap_end'
+  | 'went_to_room'
+  | 'carried'
+  | 'fell_asleep'
+  | 'woke_up'
+  | 'morning_wake'
+
+export interface SleepEvent {
+  id: string
+  type: SleepEventType
+  timestamp: number // epoch ms
+  carried?: boolean // for fell_asleep / nap_start: true = carried, false = not carried (independent)
+  note?: string
+}
+
+export type DinnerIntake = 'little' | 'normal' | 'well'
+
+export interface SleepNightLog {
+  id: string // equals nightDateKey for 1-to-1 per-night lookup
+  nightDateKey: string // YYYY-MM-DD of the day/evening this 24h cycle belongs to
+  events: SleepEvent[]
+  bedtimeMood?: MoodScore // 1..5
+  morningMood?: MoodScore // 1..5
+  isSick?: boolean // binary: true = sick, false = not sick
+  dinnerIntake?: DinnerIntake // 'little' | 'normal' | 'well'
+  isTeething?: boolean // binary: true = teething, false = not teething
+  bathBeforeBed?: boolean // binary: true = warm bath, false = no bath
+  activeDay?: boolean // binary: true = active/outdoors, false = quiet/indoor
+  moodTags: string[]
+  note?: string
+  updatedAt: number
+}
+
+export interface SleepSegment {
+  startEventId?: string
+  endEventId?: string
+  startTs: number
+  endTs: number
+  startMinFromNoon: number
+  endMinFromNoon: number
+  durationMin: number
+  carried: boolean
+  isNap?: boolean
+}
+
+export interface WakeWindowSegment {
+  index: number // 1-based wake window of the day
+  label: string // e.g., "WW 1", "Pre-bed WW"
+  isPreBed: boolean
+  startTs: number
+  endTs: number
+  durationMin: number
+}
+
+export interface SleepNightMetrics {
+  nightDateKey: string
+  wentToRoomMin: number | null // minutes since nightDateKey 12:00
+  firstAsleepMin: number | null
+  finalWakeMin: number | null
+  onsetLatencyMin: number | null // firstAsleep - wentToRoom
+  totalSleepMin: number // sum of completed night sleep segments
+  longestStretchMin: number
+  nightWakings: number // count of 'woke_up' events
+  totalAwakeNightMin: number // sum of night awake gaps
+  carriedEventsCount: number // count of 'carried' events + carried fell_asleep events
+  anyCarried: boolean
+  carriedFirstSleep: boolean | null // whether initial night sleep onset involved carrying
+  sleepSegments: SleepSegment[]
+  napSegments: SleepSegment[]
+  totalNapMin: number
+  napCount: number
+  lastNapEndMin: number | null // minutes since nightDateKey 12:00 (e.g., 15:30 -> 210)
+  wakeWindows: WakeWindowSegment[]
+  preBedWakeWindowMin: number | null // time awake between last nap (or morning wake) and bedtime sleep
+  avgWakeWindowMin: number | null
+  prevMorningWakeTs: number | null
+  wakingTimesMin: number[] // minutes from noon for each night waking
+  bedtimeMood?: MoodScore
+  morningMood?: MoodScore
+  isSick?: boolean
+  dinnerIntake?: DinnerIntake
+  isTeething?: boolean
+  bathBeforeBed?: boolean
+  activeDay?: boolean
+  moodTags: string[]
+  hasSleepData: boolean
+}
+
+export interface SleepPatternInsight {
+  id: string
+  title: string
+  summary: string
+  metricLabel: string
+  tone: 'positive' | 'neutral' | 'attention'
+}
+
+export interface WakeWindowBucket {
+  id: string
+  label: string // e.g. "< 3.5h", "3.5–4.2h", "> 4.2h"
+  minMinutes: number
+  maxMinutes: number
+  nightCount: number
+  medianOnsetMin: number | null
+  medianWakings: number | null
+  medianNightSleepMin: number | null
+  avgMorningMood: number | null
+  isSweetSpot: boolean
+}
+
+export interface DinnerIntakeBucket {
+  level: DinnerIntake
+  label: string
+  nightCount: number
+  medianNightSleepMin: number | null
+  medianWakings: number | null
+  medianLongestStretchMin: number | null
+}
+
+export interface SleepVariableImpact {
+  id: string
+  variableLabel: string // e.g., "Pre-Bed Wake Window", "Dinner Intake", "Health (Sick vs. Healthy)"
+  category: 'wake_window' | 'naps' | 'routine' | 'method' | 'mood' | 'state' | 'context'
+  headline: string // concise finding
+  summary: string // actionable explanation
+  impactBadge: string // e.g., "-11m onset" or "+38m sleep"
+  secondaryBadge?: string // e.g., "-0.8 wakings"
+  sampleLabel: string // e.g., "6 vs 6 nights"
+  effectScore: number // magnitude for sorting strongest drivers first
+  tone: 'positive' | 'neutral' | 'attention'
+}
+
+export interface SleepAnalyticsReport {
+  nightsTracked: number
+  nightsWithSleep: number
+  medianTotalSleepMin: number | null
+  medianTotalNapMin: number | null
+  medianPreBedWakeWindowMin: number | null
+  medianBedtimeMin: number | null
+  medianFellAsleepMin: number | null
+  medianOnsetLatencyMin: number | null
+  medianWakeTimeMin: number | null
+  medianNightWakings: number | null
+  medianLongestStretchMin: number | null
+  medianWakingHourMin: number | null
+  carriedPct: number | null
+  avgBedtimeMood: number | null
+  avgMorningMood: number | null
+  optimalPreBedWindow: {
+    label: string
+    minMinutes: number
+    maxMinutes: number
+    medianOnsetMin: number | null
+    medianWakings: number | null
+    medianNightSleepMin: number | null
+  } | null
+  wakeWindowBuckets: WakeWindowBucket[]
+  dinnerBreakdown: DinnerIntakeBucket[]
+  variableImpacts: SleepVariableImpact[]
+  nightMetrics: SleepNightMetrics[]
+  patterns: SleepPatternInsight[]
 }

@@ -1,6 +1,6 @@
-import { CalendarRange, Compass, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { CalendarRange, Compass, Moon, SlidersHorizontal, Sparkles } from 'lucide-react'
 
-export type AppTab = 'today' | 'progress' | 'insights' | 'settings'
+export type AppTab = 'today' | 'sleep' | 'progress' | 'insights' | 'settings'
 
 interface BottomNavProps {
   activeTab: AppTab
@@ -10,6 +10,7 @@ interface BottomNavProps {
 export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
   const items: { id: AppTab; label: string; icon: typeof Compass }[] = [
     { id: 'today', label: 'Today', icon: Compass },
+    { id: 'sleep', label: 'Sleep', icon: Moon },
     { id: 'progress', label: 'Progress', icon: CalendarRange },
     { id: 'insights', label: 'Insights', icon: Sparkles },
     { id: 'settings', label: 'Settings', icon: SlidersHorizontal },

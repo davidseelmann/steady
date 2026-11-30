@@ -36,6 +36,12 @@
   --reflect-soft: hsla(39, 72%, 44%, 0.14);
   --reflect-track: hsla(39, 72%, 44%, 0.17);
 
+  /* Daughter Sleep Accent (Calm Twilight Slate-Blue) */
+  --sleep-solid: hsl(214, 42%, 44%);
+  --sleep-strong: hsl(214, 48%, 33%);
+  --sleep-soft: hsla(214, 42%, 44%, 0.13);
+  --sleep-track: hsla(214, 42%, 44%, 0.18);
+
   /* Streak Freeze & Status */
   --freeze-solid: hsl(196, 33%, 42%);
   --freeze-soft: hsla(196, 33%, 42%, 0.13);
@@ -98,6 +104,11 @@
   --reflect-strong: hsl(40, 80%, 66%);
   --reflect-soft: hsla(40, 76%, 57%, 0.15);
   --reflect-track: hsla(40, 76%, 57%, 0.18);
+
+  --sleep-solid: hsl(214, 54%, 64%);
+  --sleep-strong: hsl(214, 62%, 74%);
+  --sleep-soft: hsla(214, 54%, 64%, 0.16);
+  --sleep-track: hsla(214, 54%, 64%, 0.22);
 
   --freeze-solid: hsl(196, 44%, 58%);
   --freeze-soft: hsla(196, 44%, 58%, 0.16);

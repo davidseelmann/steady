@@ -1,0 +1,1389 @@
+import type {
+  DinnerIntake,
+  DinnerIntakeBucket,
+  SleepAnalyticsReport,
+  SleepEvent,
+  SleepEventType,
+  SleepNightLog,
+  SleepNightMetrics,
+  SleepPatternInsight,
+  SleepSegment,
+  SleepVariableImpact,
+  WakeWindowBucket,
+  WakeWindowSegment,
+} from '../types/wellness'
+import { addDays, parseLocalDateKey, toLocalDateKey } from './dateUtils'
+
+export type LiveSleepPhase =
+  | 'awake_day'
+  | 'napping'
+  | 'in_room'
+  | 'asleep_night'
+  | 'awake_night'
+  | 'morning_up'
+
+export interface LiveSleepState {
+  phase: LiveSleepPhase
+  statusLabel: string
+  sinceTs: number | null
+  elapsedMin: number | null
+  currentWakeWindowMin: number | null
+  suggestedPrimary: SleepEventType
+  suggestedPrimaryLabel: string
+  suggestedSecondary: SleepEventType | null
+  suggestedSecondaryLabel: string | null
+}
+
+/**
+ * Returns the default sleep day/night key for the current moment:
+ * before 08:00 AM it defaults to last night (yesterday's cycle) so overnight wakings & morning wake-up
+ * automatically land on the right night; from 08:00 AM onward it defaults to today for daytime naps & tonight.
+ */
+export function getDefaultNightDateKey(now: Date = new Date()): string {
+  const today = toLocalDateKey(now)
+  return now.getHours() < 8 ? addDays(today, -1) : today
+}
+
+/**
+ * Returns epoch ms for 12:00:00 (noon) on the given nightDateKey in local time.
+ */
+export function getNightNoonAnchorMs(nightDateKey: string): number {
+  const dt = parseLocalDateKey(nightDateKey)
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 12, 0, 0, 0).getTime()
+}
+
+/**
+ * Returns epoch ms for 00:00:00 (midnight start) on the given nightDateKey in local time.
+ */
+export function getDayStartAnchorMs(nightDateKey: string): number {
+  const dt = parseLocalDateKey(nightDateKey)
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0, 0, 0, 0).getTime()
+}
+
+/**
+ * Converts a local HH:MM string into an epoch timestamp belonging to `nightDateKey`.
+ * Hours 12:00..23:59 belong to `nightDateKey`; hours 00:00..11:59 belong to `nightDateKey + 1 day`.
+ */
+export function timeInputToNightTimestamp(nightDateKey: string, hhmm: string): number {
+  const [rawH, rawM] = hhmm.split(':').map(Number)
+  const hours = Number.isFinite(rawH) ? Math.max(0, Math.min(23, rawH)) : 20
+  const mins = Number.isFinite(rawM) ? Math.max(0, Math.min(59, rawM)) : 0
+  const targetKey = hours < 12 ? addDays(nightDateKey, 1) : nightDateKey
+  const dt = parseLocalDateKey(targetKey)
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), hours, mins, 0, 0).getTime()
+}
+
+/**
+ * Event-type-aware timestamp resolver:
+ * Daytime nap events (`nap_start`, `nap_end`) always map to `nightDateKey` itself (e.g., 09:30 AM is same-day morning nap).
+ * Night/bedtime events map 12:00..23:59 -> `nightDateKey` and 00:00..11:59 -> `nightDateKey + 1`.
+ */
+export function timeInputToEventTimestamp(
+  nightDateKey: string,
+  hhmm: string,
+  type: SleepEventType,
+): number {
+  if (type === 'nap_start' || type === 'nap_end') {
+    const [rawH, rawM] = hhmm.split(':').map(Number)
+    const hours = Number.isFinite(rawH) ? Math.max(0, Math.min(23, rawH)) : 13
+    const mins = Number.isFinite(rawM) ? Math.max(0, Math.min(59, rawM)) : 0
+    const dt = parseLocalDateKey(nightDateKey)
+    return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), hours, mins, 0, 0).getTime()
+  }
+  return timeInputToNightTimestamp(nightDateKey, hhmm)
+}
+
+/**
+ * Formats an epoch timestamp as HH:MM (24h) for `<input type="time" />`.
+ */
+export function timestampToTimeInput(timestamp: number): string {
+  const dt = new Date(timestamp)
+  const h = String(dt.getHours()).padStart(2, '0')
+  const m = String(dt.getMinutes()).padStart(2, '0')
+  return `${h}:${m}`
+}
+
+/**
+ * Converts a timestamp to minutes elapsed since `nightDateKey` 12:00 (noon).
+ * Example: 9:30 AM same day -> -150, 7:30 PM -> 450, 12:00 AM -> 720, 6:45 AM next day -> 1125.
+ */
+export function timestampToNightMinutes(nightDateKey: string, timestamp: number): number {
+  const anchor = getNightNoonAnchorMs(nightDateKey)
+  return Math.round((timestamp - anchor) / 60_000)
+}
+
+/**
+ * Converts a timestamp to minutes elapsed since `nightDateKey` 00:00.
+ * Example: 7:00 AM same day -> 420, 1:00 PM -> 780, 7:30 PM -> 1170, next day 6:45 AM -> 1845.
+ */
+export function timestampToDayClockMinutes(nightDateKey: string, timestamp: number): number {
+  const anchor = getDayStartAnchorMs(nightDateKey)
+  return Math.round((timestamp - anchor) / 60_000)
+}
+
+/**
+ * Formats minutes-since-noon as a human-friendly 12-hour clock time (e.g., "7:45 PM", "2:15 AM").
+ */
+export function formatNightMinutes(minFromNoon: number): string {
+  const rounded = Math.round(minFromNoon)
+  const totalDayMin = (((12 * 60 + rounded) % 1440) + 1440) % 1440
+  const hour24 = Math.floor(totalDayMin / 60)
+  const minute = totalDayMin % 60
+  const suffix = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  return `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`
+}
+
+/**
+ * Formats a duration in minutes cleanly (e.g., 625 -> "10h 25m", 18 -> "18m").
+ */
+export function formatSleepDuration(minutes: number): string {
+  const rounded = Math.max(0, Math.round(minutes))
+  if (rounded < 60) return `${rounded}m`
+  const h = Math.floor(rounded / 60)
+  const m = rounded % 60
+  if (m === 0) return `${h}h`
+  return `${h}h ${m}m`
+}
+
+/**
+ * Formats a compact hour decimal (e.g. 225 -> "3.8h").
+ */
+export function formatHoursCompact(minutes: number): string {
+  return `${(minutes / 60).toFixed(1)}h`
+}
+
+/**
+ * Computes the statistical median of a numeric array, or null if empty.
+ */
+export function computeMedian(values: number[]): number | null {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  if (sorted.length % 2 === 1) return sorted[mid]
+  return (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/**
+ * Sorts a night's modular sleep events chronologically.
+ */
+export function sortSleepEvents(events: SleepEvent[]): SleepEvent[] {
+  return [...events].sort((a, b) => a.timestamp - b.timestamp)
+}
+
+/**
+ * Computes per-event interval labels for displaying on the timeline
+ * (e.g., "1h 15m nap", "3h 40m wake window", "18m to sleep", "5h 40m stretch").
+ */
+export function getEventIntervalAnnotation(
+  sortedEvents: SleepEvent[],
+  index: number,
+  prevMorningWakeTs?: number | null,
+): string | null {
+  const curr = sortedEvents[index]
+
+  if (index === 0) {
+    if (
+      prevMorningWakeTs &&
+      (curr.type === 'nap_start' || curr.type === 'went_to_room' || curr.type === 'fell_asleep')
+    ) {
+      const diffMin = Math.round((curr.timestamp - prevMorningWakeTs) / 60_000)
+      if (diffMin >= 30 && diffMin <= 16 * 60) {
+        return `${formatSleepDuration(diffMin)} wake window`
+      }
+    }
+    return null
+  }
+
+  const prev = sortedEvents[index - 1]
+  const diffMin = Math.round((curr.timestamp - prev.timestamp) / 60_000)
+  if (diffMin <= 0) return null
+
+  if (curr.type === 'nap_end' && prev.type === 'nap_start') {
+    return `${formatSleepDuration(diffMin)} nap`
+  }
+  if (
+    (curr.type === 'nap_start' || curr.type === 'went_to_room' || curr.type === 'fell_asleep') &&
+    prev.type === 'nap_end'
+  ) {
+    return `${formatSleepDuration(diffMin)} wake window`
+  }
+  if (curr.type === 'fell_asleep' && (prev.type === 'went_to_room' || prev.type === 'carried')) {
+    return `${formatSleepDuration(diffMin)} to sleep`
+  }
+  if (curr.type === 'fell_asleep' && prev.type === 'woke_up') {
+    return `${formatSleepDuration(diffMin)} awake`
+  }
+  if ((curr.type === 'woke_up' || curr.type === 'morning_wake') && prev.type === 'fell_asleep') {
+    return `${formatSleepDuration(diffMin)} stretch`
+  }
+  return `${formatSleepDuration(diffMin)} later`
+}
+
+/**
+ * Determines her live state for the context-aware One-Thumb Action Dock.
+ */
+export function getCurrentSleepState(
+  sortedEvents: SleepEvent[],
+  prevMorningWakeTs: number | null,
+  nowMs: number = Date.now(),
+): LiveSleepState {
+  const last = sortedEvents[sortedEvents.length - 1]
+  const nowHour = new Date(nowMs).getHours()
+
+  if (!last) {
+    const wwMin =
+      prevMorningWakeTs && nowMs > prevMorningWakeTs
+        ? Math.round((nowMs - prevMorningWakeTs) / 60_000)
+        : null
+    const validWw = wwMin !== null && wwMin <= 16 * 60 ? wwMin : null
+    const isBedtimeHours = nowHour >= 17 || nowHour < 5
+    return {
+      phase: 'awake_day',
+      statusLabel: validWw !== null ? `Awake · WW ${formatSleepDuration(validWw)}` : 'Awake',
+      sinceTs: prevMorningWakeTs,
+      elapsedMin: validWw,
+      currentWakeWindowMin: validWw,
+      suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
+      suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+      suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
+      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
+    }
+  }
+
+  const elapsedMin = nowMs >= last.timestamp ? Math.round((nowMs - last.timestamp) / 60_000) : null
+
+  if (last.type === 'nap_start') {
+    return {
+      phase: 'napping',
+      statusLabel: elapsedMin !== null ? `Napping · ${formatSleepDuration(elapsedMin)}` : 'Napping',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: null,
+      suggestedPrimary: 'nap_end',
+      suggestedPrimaryLabel: 'Woke from Nap',
+      suggestedSecondary: 'carried',
+      suggestedSecondaryLabel: 'Carried',
+    }
+  }
+
+  if (last.type === 'nap_end') {
+    const isBedtimeHours = nowHour >= 16 || (elapsedMin !== null && elapsedMin >= 180)
+    return {
+      phase: 'awake_day',
+      statusLabel:
+        elapsedMin !== null ? `Awake · WW ${formatSleepDuration(elapsedMin)}` : 'Awake after nap',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: elapsedMin,
+      suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
+      suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+      suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
+      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
+    }
+  }
+
+  if (last.type === 'went_to_room') {
+    // Find last wake time before bedtime to still show wake window if helpful
+    const lastNapEnd = [...sortedEvents].reverse().find((e) => e.type === 'nap_end')
+    const wakeAnchor = lastNapEnd?.timestamp ?? prevMorningWakeTs
+    const wwMin =
+      wakeAnchor && nowMs > wakeAnchor ? Math.round((nowMs - wakeAnchor) / 60_000) : null
+    return {
+      phase: 'in_room',
+      statusLabel:
+        elapsedMin !== null ? `In room · ${formatSleepDuration(elapsedMin)}` : 'In room',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: wwMin !== null && wwMin <= 16 * 60 ? wwMin : null,
+      suggestedPrimary: 'fell_asleep',
+      suggestedPrimaryLabel: 'Fell Asleep',
+      suggestedSecondary: 'carried',
+      suggestedSecondaryLabel: 'Carried',
+    }
+  }
+
+  if (last.type === 'carried') {
+    const hasFallenAsleepEarlier = sortedEvents.some((e) => e.type === 'fell_asleep')
+    return {
+      phase: hasFallenAsleepEarlier ? 'awake_night' : 'in_room',
+      statusLabel:
+        elapsedMin !== null ? `Carrying · ${formatSleepDuration(elapsedMin)}` : 'Carrying',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: null,
+      suggestedPrimary: 'fell_asleep',
+      suggestedPrimaryLabel: hasFallenAsleepEarlier ? 'Back Asleep' : 'Fell Asleep',
+      suggestedSecondary: hasFallenAsleepEarlier ? 'morning_wake' : 'woke_up',
+      suggestedSecondaryLabel: hasFallenAsleepEarlier ? 'Up for Day' : 'Woke Up',
+    }
+  }
+
+  if (last.type === 'fell_asleep') {
+    return {
+      phase: 'asleep_night',
+      statusLabel:
+        elapsedMin !== null ? `Asleep · ${formatSleepDuration(elapsedMin)}` : 'Asleep',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: null,
+      suggestedPrimary: 'woke_up',
+      suggestedPrimaryLabel: 'Woke Up',
+      suggestedSecondary: 'morning_wake',
+      suggestedSecondaryLabel: 'Up for Day',
+    }
+  }
+
+  if (last.type === 'woke_up') {
+    return {
+      phase: 'awake_night',
+      statusLabel:
+        elapsedMin !== null ? `Awake (night) · ${formatSleepDuration(elapsedMin)}` : 'Awake (night)',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: null,
+      suggestedPrimary: 'fell_asleep',
+      suggestedPrimaryLabel: 'Back Asleep',
+      suggestedSecondary: 'carried',
+      suggestedSecondaryLabel: 'Carried',
+    }
+  }
+
+  // morning_wake
+  return {
+    phase: 'morning_up',
+    statusLabel:
+      elapsedMin !== null ? `Up for day · ${formatSleepDuration(elapsedMin)}` : 'Up for the day',
+    sinceTs: last.timestamp,
+    elapsedMin,
+    currentWakeWindowMin: elapsedMin,
+    suggestedPrimary: 'nap_start',
+    suggestedPrimaryLabel: 'Start Nap',
+    suggestedSecondary: 'went_to_room',
+    suggestedSecondaryLabel: 'Bedtime',
+  }
+}
+
+/**
+ * Extracts the final morning wake-up timestamp from a night log (used to calculate the next day's WW1).
+ */
+export function extractMorningWakeTimestamp(night: SleepNightLog | null | undefined): number | null {
+  if (!night) return null
+  const sorted = sortSleepEvents(night.events)
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (sorted[i].type === 'morning_wake') return sorted[i].timestamp
+  }
+  return null
+}
+
+/**
+ * Analyzes a single 24h sleep day/night's modular events into structured naps, wake windows,
+ * night sleep segments, and summary metrics.
+ */
+export function analyzeSleepNight(
+  night: SleepNightLog,
+  prevNight?: SleepNightLog | null,
+): SleepNightMetrics {
+  const sorted = sortSleepEvents(night.events)
+  const { nightDateKey } = night
+
+  let wentToRoomMin: number | null = null
+  let firstAsleepMin: number | null = null
+  let firstAsleepTs: number | null = null
+  let finalWakeMin: number | null = null
+  let carriedFirstSleep: boolean | null = null
+
+  const sleepSegments: SleepSegment[] = []
+  const napSegments: SleepSegment[] = []
+  const wakingTimesMin: number[] = []
+  let totalAwakeNightMin = 0
+  let nightWakings = 0
+  let carriedEventsCount = 0
+
+  let currentSleepStart: SleepEvent | null = null
+  let currentSleepCarried = false
+  let currentNapStart: SleepEvent | null = null
+  let pendingCarriedBeforeSleep = false
+  let lastNightWakeTs: number | null = null
+
+  for (const ev of sorted) {
+    const minFromNoon = timestampToNightMinutes(nightDateKey, ev.timestamp)
+
+    if (ev.type === 'nap_start') {
+      if (!currentNapStart) {
+        currentNapStart = ev
+      }
+      if (ev.carried === true) {
+        carriedEventsCount++
+      }
+    } else if (ev.type === 'nap_end') {
+      if (currentNapStart) {
+        const durationMin = Math.max(0, Math.round((ev.timestamp - currentNapStart.timestamp) / 60_000))
+        if (durationMin > 0) {
+          napSegments.push({
+            startEventId: currentNapStart.id,
+            endEventId: ev.id,
+            startTs: currentNapStart.timestamp,
+            endTs: ev.timestamp,
+            startMinFromNoon: timestampToNightMinutes(nightDateKey, currentNapStart.timestamp),
+            endMinFromNoon: minFromNoon,
+            durationMin,
+            carried: Boolean(currentNapStart.carried),
+            isNap: true,
+          })
+        }
+        currentNapStart = null
+      }
+    } else if (ev.type === 'went_to_room') {
+      if (wentToRoomMin === null) wentToRoomMin = minFromNoon
+      pendingCarriedBeforeSleep = false
+    } else if (ev.type === 'carried') {
+      carriedEventsCount++
+      pendingCarriedBeforeSleep = true
+    } else if (ev.type === 'fell_asleep') {
+      const wasCarried = ev.carried !== undefined ? ev.carried : pendingCarriedBeforeSleep
+      if (ev.carried === true && !pendingCarriedBeforeSleep) {
+        carriedEventsCount++
+      }
+      if (firstAsleepMin === null) {
+        firstAsleepMin = minFromNoon
+        firstAsleepTs = ev.timestamp
+        carriedFirstSleep = wasCarried
+      }
+      if (lastNightWakeTs !== null) {
+        const awakeMin = Math.max(0, Math.round((ev.timestamp - lastNightWakeTs) / 60_000))
+        totalAwakeNightMin += awakeMin
+        lastNightWakeTs = null
+      }
+      if (!currentSleepStart) {
+        currentSleepStart = ev
+        currentSleepCarried = wasCarried
+      }
+      pendingCarriedBeforeSleep = false
+    } else if (ev.type === 'woke_up') {
+      nightWakings++
+      wakingTimesMin.push(minFromNoon)
+      pendingCarriedBeforeSleep = false
+      if (currentSleepStart) {
+        const durationMin = Math.max(0, Math.round((ev.timestamp - currentSleepStart.timestamp) / 60_000))
+        if (durationMin > 0) {
+          sleepSegments.push({
+            startEventId: currentSleepStart.id,
+            endEventId: ev.id,
+            startTs: currentSleepStart.timestamp,
+            endTs: ev.timestamp,
+            startMinFromNoon: timestampToNightMinutes(nightDateKey, currentSleepStart.timestamp),
+            endMinFromNoon: minFromNoon,
+            durationMin,
+            carried: currentSleepCarried,
+            isNap: false,
+          })
+        }
+        currentSleepStart = null
+      }
+      lastNightWakeTs = ev.timestamp
+    } else if (ev.type === 'morning_wake') {
+      finalWakeMin = minFromNoon
+      pendingCarriedBeforeSleep = false
+      if (currentSleepStart) {
+        const durationMin = Math.max(0, Math.round((ev.timestamp - currentSleepStart.timestamp) / 60_000))
+        if (durationMin > 0) {
+          sleepSegments.push({
+            startEventId: currentSleepStart.id,
+            endEventId: ev.id,
+            startTs: currentSleepStart.timestamp,
+            endTs: ev.timestamp,
+            startMinFromNoon: timestampToNightMinutes(nightDateKey, currentSleepStart.timestamp),
+            endMinFromNoon: minFromNoon,
+            durationMin,
+            carried: currentSleepCarried,
+            isNap: false,
+          })
+        }
+        currentSleepStart = null
+      }
+      lastNightWakeTs = null
+    }
+  }
+
+  if (finalWakeMin === null && wakingTimesMin.length > 0 && currentSleepStart === null) {
+    finalWakeMin = wakingTimesMin[wakingTimesMin.length - 1]
+  }
+
+  // Build wake windows across the day using previous night's morning_wake + naps + bedtime sleep
+  const prevMorningWakeTs = extractMorningWakeTimestamp(prevNight)
+  const wakeWindows: WakeWindowSegment[] = []
+  let wwCounter = 0
+
+  if (prevMorningWakeTs && napSegments.length > 0) {
+    const ww1Min = Math.round((napSegments[0].startTs - prevMorningWakeTs) / 60_000)
+    if (ww1Min >= 30 && ww1Min <= 14 * 60) {
+      wwCounter++
+      wakeWindows.push({
+        index: wwCounter,
+        label: `WW ${wwCounter}`,
+        isPreBed: false,
+        startTs: prevMorningWakeTs,
+        endTs: napSegments[0].startTs,
+        durationMin: ww1Min,
+      })
+    }
+  }
+
+  for (let i = 1; i < napSegments.length; i++) {
+    const gapMin = Math.round((napSegments[i].startTs - napSegments[i - 1].endTs) / 60_000)
+    if (gapMin >= 20 && gapMin <= 14 * 60) {
+      wwCounter++
+      wakeWindows.push({
+        index: wwCounter,
+        label: `WW ${wwCounter}`,
+        isPreBed: false,
+        startTs: napSegments[i - 1].endTs,
+        endTs: napSegments[i].startTs,
+        durationMin: gapMin,
+      })
+    }
+  }
+
+  let preBedWakeWindowMin: number | null = null
+  const bedtimeTargetTs =
+    firstAsleepTs ??
+    (wentToRoomMin !== null ? getNightNoonAnchorMs(nightDateKey) + wentToRoomMin * 60_000 : null)
+
+  if (bedtimeTargetTs !== null) {
+    const lastDayWakeTs =
+      napSegments.length > 0 ? napSegments[napSegments.length - 1].endTs : prevMorningWakeTs
+    if (lastDayWakeTs !== null) {
+      const preBedMin = Math.round((bedtimeTargetTs - lastDayWakeTs) / 60_000)
+      if (preBedMin >= 45 && preBedMin <= 16 * 60) {
+        preBedWakeWindowMin = preBedMin
+        wwCounter++
+        wakeWindows.push({
+          index: wwCounter,
+          label: 'Pre-bed WW',
+          isPreBed: true,
+          startTs: lastDayWakeTs,
+          endTs: bedtimeTargetTs,
+          durationMin: preBedMin,
+        })
+      }
+    }
+  }
+
+  const totalSleepMin = sleepSegments.reduce((sum, seg) => sum + seg.durationMin, 0)
+  const longestStretchMin = sleepSegments.reduce((max, seg) => Math.max(max, seg.durationMin), 0)
+  const totalNapMin = napSegments.reduce((sum, seg) => sum + seg.durationMin, 0)
+  const lastNapEndMin =
+    napSegments.length > 0 ? napSegments[napSegments.length - 1].endMinFromNoon : null
+
+  const avgWakeWindowMin =
+    wakeWindows.length > 0
+      ? Math.round(wakeWindows.reduce((s, w) => s + w.durationMin, 0) / wakeWindows.length)
+      : null
+
+  const onsetLatencyMin =
+    wentToRoomMin !== null && firstAsleepMin !== null && firstAsleepMin >= wentToRoomMin
+      ? firstAsleepMin - wentToRoomMin
+      : null
+
+  const anyCarried = carriedEventsCount > 0 || carriedFirstSleep === true
+
+  return {
+    nightDateKey,
+    wentToRoomMin,
+    firstAsleepMin,
+    finalWakeMin,
+    onsetLatencyMin,
+    totalSleepMin,
+    longestStretchMin,
+    nightWakings,
+    totalAwakeNightMin,
+    carriedEventsCount,
+    anyCarried,
+    carriedFirstSleep,
+    sleepSegments,
+    napSegments,
+    totalNapMin,
+    napCount: napSegments.length,
+    lastNapEndMin,
+    wakeWindows,
+    preBedWakeWindowMin,
+    avgWakeWindowMin,
+    prevMorningWakeTs,
+    wakingTimesMin,
+    bedtimeMood: night.bedtimeMood,
+    morningMood: night.morningMood,
+    isSick: night.isSick,
+    dinnerIntake: night.dinnerIntake,
+    isTeething: night.isTeething,
+    bathBeforeBed: night.bathBeforeBed,
+    activeDay: night.activeDay,
+    moodTags: night.moodTags || [],
+    hasSleepData: sleepSegments.length > 0 || napSegments.length > 0 || sorted.length > 0,
+  }
+}
+
+function avgOf(values: number[]): number | null {
+  if (values.length === 0) return null
+  return values.reduce((s, v) => s + v, 0) / values.length
+}
+
+/**
+ * Helper to score a group of nights (higher is better sleep quality:
+ * longer night sleep, fewer night wakings, faster sleep onset).
+ */
+function scoreNightGroup(group: SleepNightMetrics[]): number {
+  const medSleep = computeMedian(group.map((m) => m.totalSleepMin).filter((v) => v > 0)) ?? 600
+  const medWakings = computeMedian(group.map((m) => m.nightWakings)) ?? 1
+  const medOnset =
+    computeMedian(group.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null)) ?? 20
+  return medSleep / 60 - medWakings * 1.15 - medOnset / 22
+}
+
+/**
+ * Builds 3 adaptive wake-window buckets (Shorter / Middle / Longer) and identifies her Sweet Spot.
+ */
+function computeWakeWindowBuckets(metrics: SleepNightMetrics[]): {
+  buckets: WakeWindowBucket[]
+  optimal: SleepAnalyticsReport['optimalPreBedWindow']
+} {
+  const withWw = metrics.filter((m) => m.preBedWakeWindowMin !== null && m.totalSleepMin > 0)
+  if (withWw.length < 4) return { buckets: [], optimal: null }
+
+  const sortedWw = [...withWw]
+    .map((m) => m.preBedWakeWindowMin!)
+    .sort((a, b) => a - b)
+
+  const span = sortedWw[sortedWw.length - 1] - sortedWw[0]
+  if (span < 25) return { buckets: [], optimal: null }
+
+  // Split into 3 balanced bands (tertiles) rounded to nearest 15m for human-friendly labels
+  const t1Raw = sortedWw[Math.floor(sortedWw.length / 3)]
+  const t2Raw = sortedWw[Math.floor((sortedWw.length * 2) / 3)]
+  const cut1 = Math.round(t1Raw / 15) * 15
+  const cut2 = Math.max(cut1 + 15, Math.round(t2Raw / 15) * 15)
+
+  const shortGroup = withWw.filter((m) => m.preBedWakeWindowMin! < cut1)
+  const midGroup = withWw.filter(
+    (m) => m.preBedWakeWindowMin! >= cut1 && m.preBedWakeWindowMin! <= cut2,
+  )
+  const longGroup = withWw.filter((m) => m.preBedWakeWindowMin! > cut2)
+
+  const rawBands: {
+    id: string
+    label: string
+    minMinutes: number
+    maxMinutes: number
+    group: SleepNightMetrics[]
+  }[] = [
+    {
+      id: 'ww_short',
+      label: `< ${formatHoursCompact(cut1)}`,
+      minMinutes: sortedWw[0],
+      maxMinutes: cut1,
+      group: shortGroup,
+    },
+    {
+      id: 'ww_mid',
+      label: `${formatHoursCompact(cut1)}–${formatHoursCompact(cut2)}`,
+      minMinutes: cut1,
+      maxMinutes: cut2,
+      group: midGroup,
+    },
+    {
+      id: 'ww_long',
+      label: `> ${formatHoursCompact(cut2)}`,
+      minMinutes: cut2,
+      maxMinutes: sortedWw[sortedWw.length - 1],
+      group: longGroup,
+    },
+  ].filter((b) => b.group.length > 0)
+
+  if (rawBands.length < 2) return { buckets: [], optimal: null }
+
+  let bestId = rawBands[0].id
+  let bestScore = -Infinity
+  for (const band of rawBands) {
+    if (band.group.length >= 2) {
+      const s = scoreNightGroup(band.group)
+      if (s > bestScore) {
+        bestScore = s
+        bestId = band.id
+      }
+    }
+  }
+
+  const buckets: WakeWindowBucket[] = rawBands.map((band) => {
+    const onsets = band.group
+      .map((m) => m.onsetLatencyMin)
+      .filter((v): v is number => v !== null)
+    const moods = band.group
+      .map((m) => m.morningMood)
+      .filter((v): v is 1 | 2 | 3 | 4 | 5 => v !== undefined)
+    return {
+      id: band.id,
+      label: band.label,
+      minMinutes: band.minMinutes,
+      maxMinutes: band.maxMinutes,
+      nightCount: band.group.length,
+      medianOnsetMin: computeMedian(onsets),
+      medianWakings: computeMedian(band.group.map((m) => m.nightWakings)),
+      medianNightSleepMin: computeMedian(band.group.map((m) => m.totalSleepMin)),
+      avgMorningMood: avgOf(moods),
+      isSweetSpot: band.id === bestId,
+    }
+  })
+
+  const bestBucket = buckets.find((b) => b.isSweetSpot) || null
+  const optimal = bestBucket
+    ? {
+        label: bestBucket.label,
+        minMinutes: bestBucket.minMinutes,
+        maxMinutes: bestBucket.maxMinutes,
+        medianOnsetMin: bestBucket.medianOnsetMin,
+        medianWakings: bestBucket.medianWakings,
+        medianNightSleepMin: bestBucket.medianNightSleepMin,
+      }
+    : null
+
+  return { buckets, optimal }
+}
+
+const TAG_LABELS: Record<string, string> = {
+  calm_evening: 'Calm evening',
+  good_nap: 'Good nap day',
+  skipped_nap: 'Skipped nap',
+  overtired: 'Overtired',
+  teething: 'Teething',
+  unwell: 'Unwell',
+}
+
+/**
+ * Computes aggregate medians, wake-window sweet-spot buckets, multi-variable impacts,
+ * and automated pattern insights across all tracked days/nights.
+ */
+export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsReport {
+  const ordered = [...nights].sort((a, b) => a.nightDateKey.localeCompare(b.nightDateKey))
+  const byKey = new Map<string, SleepNightLog>()
+  for (const n of ordered) {
+    byKey.set(n.nightDateKey, n)
+  }
+
+  const metrics = ordered.map((night) => {
+    const prevKey = addDays(night.nightDateKey, -1)
+    const prevNight = byKey.get(prevKey) || null
+    return analyzeSleepNight(night, prevNight)
+  })
+
+  const withSleep = metrics.filter((m) => m.totalSleepMin > 0)
+  const totalSleepVals = withSleep.map((m) => m.totalSleepMin)
+  const napVals = metrics.filter((m) => m.totalNapMin > 0).map((m) => m.totalNapMin)
+  const preBedWwVals = metrics
+    .map((m) => m.preBedWakeWindowMin)
+    .filter((v): v is number => v !== null)
+  const bedtimeVals = metrics.map((m) => m.wentToRoomMin).filter((v): v is number => v !== null)
+  const fellAsleepVals = metrics.map((m) => m.firstAsleepMin).filter((v): v is number => v !== null)
+  const onsetVals = metrics.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null)
+  const wakeVals = metrics.map((m) => m.finalWakeMin).filter((v): v is number => v !== null)
+  const wakingsVals = withSleep.map((m) => m.nightWakings)
+  const stretchVals = withSleep.map((m) => m.longestStretchMin).filter((v) => v > 0)
+  const allWakingHours = metrics.flatMap((m) => m.wakingTimesMin)
+
+  const nightsWithEvents = metrics.filter((m) => m.hasSleepData)
+  const carriedNightsCount = nightsWithEvents.filter((m) => m.anyCarried).length
+  const carriedPct =
+    nightsWithEvents.length > 0
+      ? Math.round((carriedNightsCount / nightsWithEvents.length) * 100)
+      : null
+
+  const bedtimeMoods = metrics
+    .map((m) => m.bedtimeMood)
+    .filter((v): v is 1 | 2 | 3 | 4 | 5 => v !== undefined)
+  const morningMoods = metrics
+    .map((m) => m.morningMood)
+    .filter((v): v is 1 | 2 | 3 | 4 | 5 => v !== undefined)
+
+  const avgBedtimeMood = avgOf(bedtimeMoods)
+  const avgMorningMood = avgOf(morningMoods)
+  const medianWakingHourMin = computeMedian(allWakingHours)
+
+  const { buckets: wakeWindowBuckets, optimal: optimalPreBedWindow } =
+    computeWakeWindowBuckets(metrics)
+
+  const variableImpacts: SleepVariableImpact[] = []
+  const patterns: SleepPatternInsight[] = []
+
+  // 1. Pre-Bed Wake Window Impact (Sweet Spot vs Outside Sweet Spot)
+  if (optimalPreBedWindow && wakeWindowBuckets.length >= 2) {
+    const inSweetSpot = withSleep.filter(
+      (m) =>
+        m.preBedWakeWindowMin !== null &&
+        m.preBedWakeWindowMin >= optimalPreBedWindow.minMinutes &&
+        m.preBedWakeWindowMin <= optimalPreBedWindow.maxMinutes,
+    )
+    const outsideSpot = withSleep.filter(
+      (m) =>
+        m.preBedWakeWindowMin !== null &&
+        (m.preBedWakeWindowMin < optimalPreBedWindow.minMinutes ||
+          m.preBedWakeWindowMin > optimalPreBedWindow.maxMinutes),
+    )
+
+    if (inSweetSpot.length >= 2 && outsideSpot.length >= 2) {
+      const medSleepIn = computeMedian(inSweetSpot.map((m) => m.totalSleepMin)) ?? 0
+      const medSleepOut = computeMedian(outsideSpot.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDelta = Math.round(medSleepIn - medSleepOut)
+
+      const medOnsetIn = computeMedian(
+        inSweetSpot.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const medOnsetOut = computeMedian(
+        outsideSpot.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const onsetDelta =
+        medOnsetIn !== null && medOnsetOut !== null ? Math.round(medOnsetIn - medOnsetOut) : 0
+
+      const avgWakesIn = avgOf(inSweetSpot.map((m) => m.nightWakings)) ?? 0
+      const avgWakesOut = avgOf(outsideSpot.map((m) => m.nightWakings)) ?? 0
+      const wakeDelta = avgWakesIn - avgWakesOut
+
+      const primaryBadge =
+        Math.abs(sleepDelta) >= 15
+          ? `${sleepDelta > 0 ? '+' : ''}${sleepDelta}m night sleep`
+          : `${onsetDelta <= 0 ? '' : '+'}${onsetDelta}m to sleep`
+      const secondaryBadge =
+        Math.abs(wakeDelta) >= 0.25
+          ? `${wakeDelta <= 0 ? '' : '+'}${wakeDelta.toFixed(1)} wakings`
+          : undefined
+
+      variableImpacts.push({
+        id: 'impact_prebed_ww',
+        variableLabel: 'Pre-Bed Wake Window',
+        category: 'wake_window',
+        headline: `Sweet spot is ${optimalPreBedWindow.label} before bed`,
+        summary: `When bedtime falls ${optimalPreBedWindow.label} after her last nap, she averages ${avgWakesIn.toFixed(1)} wakings (vs ${avgWakesOut.toFixed(1)}) and ${formatSleepDuration(medSleepIn)} night sleep (vs ${formatSleepDuration(medSleepOut)}).`,
+        impactBadge: primaryBadge,
+        secondaryBadge,
+        sampleLabel: `${inSweetSpot.length} vs ${outsideSpot.length} nights`,
+        effectScore: Math.abs(sleepDelta) / 8 + Math.abs(wakeDelta) * 5 + Math.abs(onsetDelta) / 4,
+        tone: 'positive',
+      })
+    }
+  }
+
+  // 2. Last Nap Cutoff Time Impact
+  const withNapEnd = withSleep.filter((m) => m.lastNapEndMin !== null)
+  if (withNapEnd.length >= 4) {
+    const medNapEnd = computeMedian(withNapEnd.map((m) => m.lastNapEndMin!))!
+    const earlierEnd = withNapEnd.filter((m) => m.lastNapEndMin! <= medNapEnd)
+    const laterEnd = withNapEnd.filter((m) => m.lastNapEndMin! > medNapEnd)
+    if (earlierEnd.length >= 2 && laterEnd.length >= 2) {
+      const onsetEarly = computeMedian(
+        earlierEnd.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const onsetLate = computeMedian(
+        laterEnd.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const sleepEarly = computeMedian(earlierEnd.map((m) => m.totalSleepMin)) ?? 0
+      const sleepLate = computeMedian(laterEnd.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDiff = Math.round(sleepEarly - sleepLate)
+      const onsetDiff =
+        onsetEarly !== null && onsetLate !== null ? Math.round(onsetLate - onsetEarly) : 0
+
+      if (Math.abs(onsetDiff) >= 3 || Math.abs(sleepDiff) >= 12) {
+        const cutoffLabel = formatNightMinutes(medNapEnd)
+        variableImpacts.push({
+          id: 'impact_nap_cutoff',
+          variableLabel: 'Last Nap Cutoff',
+          category: 'naps',
+          headline:
+            onsetDiff >= 3
+              ? `Naps ending before ${cutoffLabel} ease bedtime`
+              : `Later nap end (after ${cutoffLabel}) still works well`,
+          summary:
+            onsetDiff >= 3
+              ? `Finishing her last nap by ${cutoffLabel} cuts sleep onset by ${onsetDiff}m (${Math.round(onsetEarly!)}m vs ${Math.round(onsetLate!)}m median) with ${formatSleepDuration(sleepEarly)} night sleep.`
+              : `Naps ending after ${cutoffLabel} average ${formatSleepDuration(sleepLate)} night sleep vs ${formatSleepDuration(sleepEarly)} when ending earlier.`,
+          impactBadge:
+            Math.abs(onsetDiff) >= 3
+              ? `${onsetDiff > 0 ? '-' : '+'}${Math.abs(onsetDiff)}m onset`
+              : `${sleepDiff >= 0 ? '+' : ''}${sleepDiff}m sleep`,
+          sampleLabel: `${earlierEnd.length} vs ${laterEnd.length} nights`,
+          effectScore: Math.abs(onsetDiff) / 3 + Math.abs(sleepDiff) / 10,
+          tone: onsetDiff >= 3 ? 'positive' : 'neutral',
+        })
+      }
+    }
+  }
+
+  // 3. Total Daytime Nap Sleep Impact
+  const withNapTotal = withSleep.filter((m) => m.totalNapMin > 0)
+  if (withNapTotal.length >= 4) {
+    const medNap = computeMedian(withNapTotal.map((m) => m.totalNapMin))!
+    const highNap = withNapTotal.filter((m) => m.totalNapMin >= medNap)
+    const lowNap = withNapTotal.filter((m) => m.totalNapMin < medNap)
+    if (highNap.length >= 2 && lowNap.length >= 2) {
+      const sleepHigh = computeMedian(highNap.map((m) => m.totalSleepMin)) ?? 0
+      const sleepLow = computeMedian(lowNap.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDiff = Math.round(sleepHigh - sleepLow)
+      const wakesHigh = avgOf(highNap.map((m) => m.nightWakings)) ?? 0
+      const wakesLow = avgOf(lowNap.map((m) => m.nightWakings)) ?? 0
+      const wakeDiff = wakesHigh - wakesLow
+
+      variableImpacts.push({
+        id: 'impact_day_naps',
+        variableLabel: 'Daytime Nap Total',
+        category: 'naps',
+        headline:
+          sleepDiff >= 10
+            ? `Solid naps (${formatSleepDuration(medNap)}+) protect night sleep`
+            : sleepDiff <= -10
+              ? `Longer naps (${formatSleepDuration(medNap)}+) trim night sleep`
+              : `Night sleep stays balanced around ${formatSleepDuration(medNap)} of naps`,
+        summary: `Days with ${formatSleepDuration(medNap)}+ of naps average ${formatSleepDuration(sleepHigh)} night sleep and ${wakesHigh.toFixed(1)} wakings vs ${formatSleepDuration(sleepLow)} and ${wakesLow.toFixed(1)} wakings on lighter nap days.`,
+        impactBadge: `${sleepDiff >= 0 ? '+' : ''}${sleepDiff}m night sleep`,
+        secondaryBadge:
+          Math.abs(wakeDiff) >= 0.25
+            ? `${wakeDiff <= 0 ? '' : '+'}${wakeDiff.toFixed(1)} wakings`
+            : undefined,
+        sampleLabel: `${highNap.length} vs ${lowNap.length} nights`,
+        effectScore: Math.abs(sleepDiff) / 10 + Math.abs(wakeDiff) * 4,
+        tone: sleepDiff >= 10 || wakeDiff <= -0.3 ? 'positive' : sleepDiff <= -15 ? 'attention' : 'neutral',
+      })
+    }
+  }
+
+  // 4. Bedtime Timing Impact (Earlier vs Later)
+  const withBedtime = withSleep.filter((m) => m.wentToRoomMin !== null)
+  if (withBedtime.length >= 4) {
+    const medBed = computeMedian(withBedtime.map((m) => m.wentToRoomMin!))!
+    const earlyBed = withBedtime.filter((m) => m.wentToRoomMin! <= medBed)
+    const lateBed = withBedtime.filter((m) => m.wentToRoomMin! > medBed)
+    if (earlyBed.length >= 2 && lateBed.length >= 2) {
+      const sleepEarly = computeMedian(earlyBed.map((m) => m.totalSleepMin)) ?? 0
+      const sleepLate = computeMedian(lateBed.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDiff = Math.round(sleepEarly - sleepLate)
+      const wakesEarly = avgOf(earlyBed.map((m) => m.nightWakings)) ?? 0
+      const wakesLate = avgOf(lateBed.map((m) => m.nightWakings)) ?? 0
+      const wakeDiff = wakesEarly - wakesLate
+
+      if (Math.abs(sleepDiff) >= 10 || Math.abs(wakeDiff) >= 0.3) {
+        const medBedLbl = formatNightMinutes(medBed)
+        variableImpacts.push({
+          id: 'impact_bedtime',
+          variableLabel: 'Bedtime Timing',
+          category: 'routine',
+          headline:
+            sleepDiff >= 10
+              ? `In room by ${medBedLbl} gives longer nights`
+              : `Later bedtime (after ${medBedLbl}) works better`,
+          summary: `Starting bedtime at or before ${medBedLbl} yields ${formatSleepDuration(sleepEarly)} night sleep and ${wakesEarly.toFixed(1)} wakings vs ${formatSleepDuration(sleepLate)} and ${wakesLate.toFixed(1)} wakings on later nights.`,
+          impactBadge: `${sleepDiff >= 0 ? '+' : ''}${sleepDiff}m sleep`,
+          secondaryBadge:
+            Math.abs(wakeDiff) >= 0.25
+              ? `${wakeDiff <= 0 ? '' : '+'}${wakeDiff.toFixed(1)} wakings`
+              : undefined,
+          sampleLabel: `${earlyBed.length} vs ${lateBed.length} nights`,
+          effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4,
+          tone: sleepDiff >= 10 ? 'positive' : 'neutral',
+        })
+      }
+    }
+  }
+
+  // 5. Carried vs Not Carried (Independent Settling)
+  const carriedSleepNights = withSleep.filter((m) => m.carriedFirstSleep === true)
+  const independentSleepNights = withSleep.filter((m) => m.carriedFirstSleep === false)
+  if (carriedSleepNights.length >= 2 && independentSleepNights.length >= 2) {
+    const medOnsetCarried = computeMedian(
+      carriedSleepNights.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const medOnsetIndep = computeMedian(
+      independentSleepNights.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const avgWakesCarried = avgOf(carriedSleepNights.map((m) => m.nightWakings)) ?? 0
+    const avgWakesIndep = avgOf(independentSleepNights.map((m) => m.nightWakings)) ?? 0
+    const medStretchCarried = computeMedian(carriedSleepNights.map((m) => m.longestStretchMin)) ?? 0
+    const medStretchIndep = computeMedian(independentSleepNights.map((m) => m.longestStretchMin)) ?? 0
+
+    const wakeDiff = avgWakesIndep - avgWakesCarried
+    const stretchDiff = Math.round(medStretchIndep - medStretchCarried)
+
+    if (medOnsetCarried !== null && medOnsetIndep !== null) {
+      const onsetDiff = Math.round(medOnsetCarried - medOnsetIndep)
+      variableImpacts.push({
+        id: 'impact_carried_vs_solo',
+        variableLabel: 'Carried vs. Not Carried',
+        category: 'method',
+        headline:
+          wakeDiff <= -0.25
+            ? 'Not carried leads to fewer night wakings'
+            : onsetDiff < -3
+              ? 'Carrying speeds up falling asleep'
+              : 'Similar night sleep whether carried or not',
+        summary: `Carried onset takes ${Math.round(medOnsetCarried)}m (median) with ${avgWakesCarried.toFixed(1)} avg wakings and ${formatSleepDuration(medStretchCarried)} longest stretch; not carried takes ${Math.round(medOnsetIndep)}m with ${avgWakesIndep.toFixed(1)} wakings and ${formatSleepDuration(medStretchIndep)} stretch.`,
+        impactBadge:
+          Math.abs(wakeDiff) >= 0.25
+            ? `${wakeDiff <= 0 ? '' : '+'}${wakeDiff.toFixed(1)} wakings (solo)`
+            : `${onsetDiff <= 0 ? '' : '+'}${onsetDiff}m onset`,
+        secondaryBadge:
+          Math.abs(stretchDiff) >= 20
+            ? `${stretchDiff > 0 ? '+' : ''}${formatSleepDuration(Math.abs(stretchDiff))} ${stretchDiff > 0 ? 'longer' : 'shorter'} stretch`
+            : undefined,
+        sampleLabel: `${carriedSleepNights.length} carried vs ${independentSleepNights.length} solo`,
+        effectScore: Math.abs(wakeDiff) * 5 + Math.abs(onsetDiff) / 3 + Math.abs(stretchDiff) / 25,
+        tone: wakeDiff <= -0.25 ? 'positive' : 'neutral',
+      })
+
+      const medWakesCarried = computeMedian(carriedSleepNights.map((m) => m.nightWakings)) ?? 0
+      const medWakesIndep = computeMedian(independentSleepNights.map((m) => m.nightWakings)) ?? 0
+      const wakeNote =
+        medWakesIndep < medWakesCarried
+          ? `and fewer night wakings (${medWakesIndep.toFixed(1)} vs ${medWakesCarried.toFixed(1)} median)`
+          : medWakesCarried < medWakesIndep
+            ? `with ${medWakesCarried.toFixed(1)} vs ${medWakesIndep.toFixed(1)} median wakings`
+            : `with similar night wakings (${medWakesIndep.toFixed(1)} median)`
+
+      patterns.push({
+        id: 'carried_vs_independent',
+        title: 'Carried vs. Not Carried',
+        metricLabel: `${Math.round(medOnsetCarried)}m vs ${Math.round(medOnsetIndep)}m`,
+        summary:
+          onsetDiff < -3
+            ? `She falls asleep ${Math.abs(onsetDiff)}m faster when carried (${Math.round(medOnsetCarried)}m vs ${Math.round(medOnsetIndep)}m median), ${wakeNote}.`
+            : onsetDiff > 3
+              ? `She settles ${onsetDiff}m faster without carrying (${Math.round(medOnsetIndep)}m vs ${Math.round(medOnsetCarried)}m median), ${wakeNote}.`
+              : `Sleep onset is similar whether carried (${Math.round(medOnsetCarried)}m) or not carried (${Math.round(medOnsetIndep)}m), ${wakeNote}.`,
+        tone: medWakesIndep <= medWakesCarried ? 'positive' : 'neutral',
+      })
+    }
+  }
+
+  // 6. Bedtime Mood Impact
+  const bedtimeMoodOnset = withSleep.filter(
+    (m) => m.bedtimeMood !== undefined && m.onsetLatencyMin !== null,
+  )
+  if (bedtimeMoodOnset.length >= 4) {
+    const calmBedtimes = bedtimeMoodOnset.filter((m) => (m.bedtimeMood || 0) >= 3)
+    const fussyBedtimes = bedtimeMoodOnset.filter((m) => (m.bedtimeMood || 0) <= 2)
+    if (calmBedtimes.length >= 2 && fussyBedtimes.length >= 2) {
+      const medCalm = computeMedian(calmBedtimes.map((m) => m.onsetLatencyMin!))!
+      const medFussy = computeMedian(fussyBedtimes.map((m) => m.onsetLatencyMin!))!
+      const diff = Math.round(medFussy - medCalm)
+      const wakesCalm = avgOf(calmBedtimes.map((m) => m.nightWakings)) ?? 0
+      const wakesFussy = avgOf(fussyBedtimes.map((m) => m.nightWakings)) ?? 0
+      const wakeDiff = wakesFussy - wakesCalm
+
+      if (Math.abs(diff) >= 3 || Math.abs(wakeDiff) >= 0.3) {
+        variableImpacts.push({
+          id: 'impact_bedtime_mood',
+          variableLabel: 'Bedtime Mood',
+          category: 'mood',
+          headline:
+            diff > 0
+              ? 'Calm evenings cut bedtime settling time'
+              : 'Settles consistently even on fussy evenings',
+          summary: `When she goes to bed Calm/Happy (3–5), onset is ${Math.round(medCalm)}m with ${wakesCalm.toFixed(1)} wakings vs ${Math.round(medFussy)}m and ${wakesFussy.toFixed(1)} wakings when Fussy/Tired (1–2).`,
+          impactBadge: `${diff > 0 ? '-' : '+'}${Math.abs(diff)}m onset`,
+          secondaryBadge:
+            Math.abs(wakeDiff) >= 0.3
+              ? `${wakeDiff > 0 ? '-' : '+'}${Math.abs(wakeDiff).toFixed(1)} wakings`
+              : undefined,
+          sampleLabel: `${calmBedtimes.length} calm vs ${fussyBedtimes.length} fussy`,
+          effectScore: Math.abs(diff) / 3 + Math.abs(wakeDiff) * 4,
+          tone: diff > 0 ? 'attention' : 'positive',
+        })
+
+        patterns.push({
+          id: 'bedtime_mood_onset',
+          title: 'Bedtime Mood & Settling',
+          metricLabel: `${Math.round(medCalm)}m vs ${Math.round(medFussy)}m`,
+          summary:
+            diff > 0
+              ? `On calm/happy evenings she falls asleep in ${Math.round(medCalm)}m (median) vs ${Math.round(medFussy)}m when fussy or tired.`
+              : `Even on fussy/tired evenings she settles quickly (${Math.round(medFussy)}m vs ${Math.round(medCalm)}m median).`,
+          tone: diff > 0 ? 'attention' : 'positive',
+        })
+      }
+    }
+  }
+
+  // 7. Day State Modifiers: Health (Sick vs. Not Sick), Dinner Intake, Teething, Bath, Active Day
+  const dinnerLevels: { level: DinnerIntake; label: string }[] = [
+    { level: 'little', label: 'Little / nothing' },
+    { level: 'normal', label: 'Normal' },
+    { level: 'well', label: 'Ate well' },
+  ]
+  const dinnerBreakdown: DinnerIntakeBucket[] = dinnerLevels.map(({ level, label }) => {
+    const group = withSleep.filter((m) => m.dinnerIntake === level)
+    return {
+      level,
+      label,
+      nightCount: group.length,
+      medianNightSleepMin: computeMedian(group.map((m) => m.totalSleepMin)),
+      medianWakings: computeMedian(group.map((m) => m.nightWakings)),
+      medianLongestStretchMin: computeMedian(
+        group.map((m) => m.longestStretchMin).filter((v) => v > 0),
+      ),
+    }
+  })
+
+  // 7a. Health: Sick vs. Not Sick (binary)
+  const sickNights = withSleep.filter((m) => m.isSick === true)
+  const explicitHealthyNights = withSleep.filter((m) => m.isSick === false)
+  const healthyNights =
+    explicitHealthyNights.length >= 2
+      ? explicitHealthyNights
+      : withSleep.filter((m) => m.isSick !== true)
+
+  if (sickNights.length >= 2 && healthyNights.length >= 2) {
+    const sleepSick = computeMedian(sickNights.map((m) => m.totalSleepMin)) ?? 0
+    const sleepHealthy = computeMedian(healthyNights.map((m) => m.totalSleepMin)) ?? 0
+    const sleepDiff = Math.round(sleepSick - sleepHealthy)
+    const wakesSick = avgOf(sickNights.map((m) => m.nightWakings)) ?? 0
+    const wakesHealthy = avgOf(healthyNights.map((m) => m.nightWakings)) ?? 0
+    const wakeDiff = wakesSick - wakesHealthy
+
+    variableImpacts.push({
+      id: 'impact_state_sick',
+      variableLabel: 'Health (Sick vs. Not Sick)',
+      category: 'state',
+      headline:
+        wakeDiff >= 0.3 || sleepDiff <= -15
+          ? 'Sick days bring more wake-ups and shorter sleep'
+          : 'Sleep stays resilient even on sick days',
+      summary: `When sick, she averages ${formatSleepDuration(sleepSick)} sleep and ${wakesSick.toFixed(1)} wakings vs ${formatSleepDuration(sleepHealthy)} and ${wakesHealthy.toFixed(1)} wakings when not sick.`,
+      impactBadge:
+        Math.abs(sleepDiff) >= 12
+          ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
+          : `${wakeDiff >= 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
+      secondaryBadge:
+        Math.abs(sleepDiff) >= 12 && Math.abs(wakeDiff) >= 0.25
+          ? `${wakeDiff >= 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
+          : undefined,
+      sampleLabel: `${sickNights.length} sick vs ${healthyNights.length} healthy`,
+      effectScore: Math.abs(sleepDiff) / 8 + Math.abs(wakeDiff) * 5 + 1.5,
+      tone: wakeDiff >= 0.3 || sleepDiff <= -15 ? 'attention' : 'positive',
+    })
+  }
+
+  // 7b. Dinner Intake: Ate well vs Normal vs Little or nothing
+  const ateWellNights = withSleep.filter((m) => m.dinnerIntake === 'well')
+  const normalDinnerNights = withSleep.filter((m) => m.dinnerIntake === 'normal')
+  const littleDinnerNights = withSleep.filter((m) => m.dinnerIntake === 'little')
+  const hasWellAndLittle = ateWellNights.length >= 2 && littleDinnerNights.length >= 2
+  const hasWellAndOther =
+    ateWellNights.length >= 2 && normalDinnerNights.length + littleDinnerNights.length >= 2
+  const hasLittleAndOther =
+    littleDinnerNights.length >= 2 && normalDinnerNights.length + ateWellNights.length >= 2
+
+  if (hasWellAndLittle || hasWellAndOther || hasLittleAndOther) {
+    const highGroup = hasWellAndLittle
+      ? ateWellNights
+      : hasWellAndOther
+        ? ateWellNights
+        : [...ateWellNights, ...normalDinnerNights]
+    const lowGroup = hasWellAndLittle
+      ? littleDinnerNights
+      : hasLittleAndOther
+        ? littleDinnerNights
+        : [...normalDinnerNights, ...littleDinnerNights]
+
+    const highLbl = hasWellAndLittle || hasWellAndOther ? 'ate well' : 'ate normal/well'
+    const lowLbl = hasWellAndLittle || hasLittleAndOther ? 'ate little/nothing' : 'ate normal/little'
+
+    const sleepHigh = computeMedian(highGroup.map((m) => m.totalSleepMin)) ?? 0
+    const sleepLow = computeMedian(lowGroup.map((m) => m.totalSleepMin)) ?? 0
+    const sleepDiff = Math.round(sleepHigh - sleepLow)
+    const wakesHigh = avgOf(highGroup.map((m) => m.nightWakings)) ?? 0
+    const wakesLow = avgOf(lowGroup.map((m) => m.nightWakings)) ?? 0
+    const wakeDiff = wakesHigh - wakesLow
+    const stretchHigh = computeMedian(highGroup.map((m) => m.longestStretchMin)) ?? 0
+    const stretchLow = computeMedian(lowGroup.map((m) => m.longestStretchMin)) ?? 0
+    const stretchDiff = Math.round(stretchHigh - stretchLow)
+
+    variableImpacts.push({
+      id: 'impact_state_dinner',
+      variableLabel: 'Dinner Intake',
+      category: 'state',
+      headline:
+        sleepDiff >= 12 || wakeDiff <= -0.3
+          ? 'Eating well at dinner supports longer, calmer sleep'
+          : 'Dinner amount has a mild effect on overnight sleep',
+      summary: `When she ${highLbl}, she sleeps ${formatSleepDuration(sleepHigh)} (${formatSleepDuration(stretchHigh)} longest stretch, ${wakesHigh.toFixed(1)} wakings) vs ${formatSleepDuration(sleepLow)} (${formatSleepDuration(stretchLow)} stretch, ${wakesLow.toFixed(1)} wakings) when she ${lowLbl}.`,
+      impactBadge:
+        Math.abs(sleepDiff) >= 12
+          ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m night sleep`
+          : Math.abs(stretchDiff) >= 20
+            ? `${stretchDiff > 0 ? '+' : ''}${stretchDiff}m stretch`
+            : `${wakeDiff <= 0 ? '' : '+'}${wakeDiff.toFixed(1)} wakings`,
+      secondaryBadge:
+        Math.abs(wakeDiff) >= 0.25 && (Math.abs(sleepDiff) >= 12 || Math.abs(stretchDiff) >= 20)
+          ? `${wakeDiff <= 0 ? '' : '+'}${wakeDiff.toFixed(1)} wakings`
+          : undefined,
+      sampleLabel: `${highGroup.length} vs ${lowGroup.length} nights`,
+      effectScore: Math.abs(sleepDiff) / 8 + Math.abs(wakeDiff) * 5 + Math.abs(stretchDiff) / 30 + 1,
+      tone: sleepDiff >= 12 || wakeDiff <= -0.3 ? 'positive' : 'neutral',
+    })
+  }
+
+  // 7c. Companion Binary Day Modifiers (Teething, Warm Bath, Active / Outdoors)
+  const binaryStates: {
+    key: 'isTeething' | 'bathBeforeBed' | 'activeDay'
+    label: string
+    yesLabel: string
+    noLabel: string
+  }[] = [
+    { key: 'isTeething', label: 'Teething', yesLabel: 'teething', noLabel: 'not teething' },
+    { key: 'bathBeforeBed', label: 'Warm Bath', yesLabel: 'had a bath', noLabel: 'no bath' },
+    { key: 'activeDay', label: 'Active / Outdoors', yesLabel: 'active day', noLabel: 'quiet day' },
+  ]
+
+  for (const cfg of binaryStates) {
+    const yesGroup = withSleep.filter((m) => m[cfg.key] === true)
+    const explicitNo = withSleep.filter((m) => m[cfg.key] === false)
+    const noGroup = explicitNo.length >= 2 ? explicitNo : withSleep.filter((m) => m[cfg.key] !== true)
+    if (yesGroup.length >= 2 && noGroup.length >= 2) {
+      const sleepYes = computeMedian(yesGroup.map((m) => m.totalSleepMin)) ?? 0
+      const sleepNo = computeMedian(noGroup.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDiff = Math.round(sleepYes - sleepNo)
+      const wakesYes = avgOf(yesGroup.map((m) => m.nightWakings)) ?? 0
+      const wakesNo = avgOf(noGroup.map((m) => m.nightWakings)) ?? 0
+      const wakeDiff = wakesYes - wakesNo
+      const onsetYes = computeMedian(
+        yesGroup.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const onsetNo = computeMedian(
+        noGroup.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+      )
+      const onsetDiff =
+        onsetYes !== null && onsetNo !== null ? Math.round(onsetYes - onsetNo) : 0
+
+      if (Math.abs(sleepDiff) >= 12 || Math.abs(wakeDiff) >= 0.3 || Math.abs(onsetDiff) >= 4) {
+        const isGood = sleepDiff >= 12 || wakeDiff <= -0.3 || onsetDiff <= -4
+        variableImpacts.push({
+          id: `impact_state_${cfg.key}`,
+          variableLabel: cfg.label,
+          category: 'state',
+          headline: isGood
+            ? `${cfg.label} helps her sleep better`
+            : `${cfg.label} makes nights choppier`,
+          summary: `On ${cfg.yesLabel} nights: ${formatSleepDuration(sleepYes)} sleep, ${wakesYes.toFixed(1)} wakings${onsetYes !== null ? `, ${Math.round(onsetYes)}m onset` : ''} vs ${formatSleepDuration(sleepNo)}, ${wakesNo.toFixed(1)} wakings${onsetNo !== null ? `, ${Math.round(onsetNo)}m onset` : ''} (${cfg.noLabel}).`,
+          impactBadge:
+            Math.abs(sleepDiff) >= 12
+              ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
+              : Math.abs(onsetDiff) >= 4
+                ? `${onsetDiff > 0 ? '+' : ''}${onsetDiff}m onset`
+                : `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
+          secondaryBadge:
+            Math.abs(sleepDiff) >= 12 && Math.abs(wakeDiff) >= 0.3
+              ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
+              : undefined,
+          sampleLabel: `${yesGroup.length} vs ${noGroup.length} nights`,
+          effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4 + Math.abs(onsetDiff) / 4,
+          tone: isGood ? 'positive' : 'attention',
+        })
+      }
+    }
+  }
+
+  // 8. Context Tag Impacts (overtired, good_nap, skipped_nap, calm_evening, etc.)
+  for (const [tagId, tagLabel] of Object.entries(TAG_LABELS)) {
+    const withTag = withSleep.filter((m) => m.moodTags.includes(tagId))
+    const withoutTag = withSleep.filter((m) => !m.moodTags.includes(tagId))
+    if (withTag.length >= 2 && withoutTag.length >= 2) {
+      const sleepWith = computeMedian(withTag.map((m) => m.totalSleepMin)) ?? 0
+      const sleepWithout = computeMedian(withoutTag.map((m) => m.totalSleepMin)) ?? 0
+      const sleepDiff = Math.round(sleepWith - sleepWithout)
+      const wakesWith = avgOf(withTag.map((m) => m.nightWakings)) ?? 0
+      const wakesWithout = avgOf(withoutTag.map((m) => m.nightWakings)) ?? 0
+      const wakeDiff = wakesWith - wakesWithout
+
+      if (Math.abs(sleepDiff) >= 15 || Math.abs(wakeDiff) >= 0.4) {
+        const isGood = sleepDiff >= 15 || wakeDiff <= -0.4
+        variableImpacts.push({
+          id: `impact_tag_${tagId}`,
+          variableLabel: tagLabel,
+          category: 'context',
+          headline: isGood
+            ? `${tagLabel} links to calmer nights`
+            : `${tagLabel} disrupts sleep quality`,
+          summary: `On "${tagLabel}" nights she averages ${formatSleepDuration(sleepWith)} sleep and ${wakesWith.toFixed(1)} wakings vs ${formatSleepDuration(sleepWithout)} and ${wakesWithout.toFixed(1)} wakings otherwise.`,
+          impactBadge:
+            Math.abs(sleepDiff) >= 15
+              ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
+              : `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
+          secondaryBadge:
+            Math.abs(sleepDiff) >= 15 && Math.abs(wakeDiff) >= 0.35
+              ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
+              : undefined,
+          sampleLabel: `${withTag.length} vs ${withoutTag.length} nights`,
+          effectScore: Math.abs(sleepDiff) / 10 + Math.abs(wakeDiff) * 4,
+          tone: isGood ? 'positive' : 'attention',
+        })
+      }
+    }
+  }
+
+  // Sort impacts strongest-first and cap to top 8 so day state + wake windows all shine
+  variableImpacts.sort((a, b) => b.effectScore - a.effectScore)
+
+  // Pattern: Typical Night Waking Window
+  if (allWakingHours.length >= 3 && medianWakingHourMin !== null) {
+    patterns.push({
+      id: 'median_waking_window',
+      title: 'Typical Night Waking Time',
+      metricLabel: formatNightMinutes(medianWakingHourMin),
+      summary: `Across ${allWakingHours.length} logged night wakings, her median wake-up happens around ${formatNightMinutes(medianWakingHourMin)}.`,
+      tone: 'neutral',
+    })
+  }
+
+  // Pattern: Sleep Duration & Morning Mood
+  const moodAndSleep = withSleep.filter((m) => m.morningMood !== undefined)
+  if (moodAndSleep.length >= 4) {
+    const medSleep = computeMedian(moodAndSleep.map((m) => m.totalSleepMin)) ?? 600
+    const longerNights = moodAndSleep.filter((m) => m.totalSleepMin >= medSleep)
+    const shorterNights = moodAndSleep.filter((m) => m.totalSleepMin < medSleep)
+    if (longerNights.length >= 2 && shorterNights.length >= 2) {
+      const avgLongMood =
+        longerNights.reduce((s, m) => s + (m.morningMood || 0), 0) / longerNights.length
+      const avgShortMood =
+        shorterNights.reduce((s, m) => s + (m.morningMood || 0), 0) / shorterNights.length
+      const delta = avgLongMood - avgShortMood
+      patterns.push({
+        id: 'sleep_morning_mood',
+        title: 'Sleep & Morning Mood',
+        metricLabel: `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} mood`,
+        summary:
+          delta >= 0.3
+            ? `Nights above ${formatSleepDuration(medSleep)} average ${avgLongMood.toFixed(1)}/5 morning mood vs ${avgShortMood.toFixed(1)}/5 on shorter nights.`
+            : `Her morning mood stays steady (${avgLongMood.toFixed(1)} vs ${avgShortMood.toFixed(1)}/5) across longer and shorter nights.`,
+        tone: delta >= 0.3 ? 'positive' : 'neutral',
+      })
+    }
+  }
+
+  return {
+    nightsTracked: ordered.length,
+    nightsWithSleep: withSleep.length,
+    medianTotalSleepMin: computeMedian(totalSleepVals),
+    medianTotalNapMin: computeMedian(napVals),
+    medianPreBedWakeWindowMin: computeMedian(preBedWwVals),
+    medianBedtimeMin: computeMedian(bedtimeVals),
+    medianFellAsleepMin: computeMedian(fellAsleepVals),
+    medianOnsetLatencyMin: computeMedian(onsetVals),
+    medianWakeTimeMin: computeMedian(wakeVals),
+    medianNightWakings: computeMedian(wakingsVals),
+    medianLongestStretchMin: computeMedian(stretchVals),
+    medianWakingHourMin,
+    carriedPct,
+    avgBedtimeMood,
+    avgMorningMood,
+    optimalPreBedWindow,
+    wakeWindowBuckets,
+    dinnerBreakdown,
+    variableImpacts,
+    nightMetrics: metrics,
+    patterns,
+  }
+}

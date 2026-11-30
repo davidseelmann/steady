@@ -1,5 +1,16 @@
-import type { ActivityEntry, ExercisePreset, MoodEntry, MoodScore, RunFeel } from '../types/wellness'
+import type {
+  ActivityEntry,
+  DinnerIntake,
+  ExercisePreset,
+  MoodEntry,
+  MoodScore,
+  RunFeel,
+  SleepEvent,
+  SleepEventType,
+  SleepNightLog,
+} from '../types/wellness'
 import { addDays, parseLocalDateKey, toLocalDateKey } from '../domain/dateUtils'
+import { timeInputToEventTimestamp, timeInputToNightTimestamp } from '../domain/sleepAnalytics'
 
 export const DEFAULT_STRENGTH_PRESETS: ExercisePreset[] = [
   { id: 'pushups', name: 'Pushups', category: 'strength', unit: 'reps', defaultAmount: 15, step: 5 },
@@ -45,26 +56,452 @@ function makeId(prefix: string, idx: number): string {
   return `${prefix}_demo_${idx}_${Math.random().toString(36).slice(2, 7)}`
 }
 
+export const SLEEP_EVENT_META: Record<
+  SleepEventType,
+  { label: string; shortLabel: string; hint: string }
+> = {
+  nap_start: {
+    label: 'Nap started',
+    shortLabel: 'Nap start',
+    hint: 'Daytime nap began',
+  },
+  nap_end: {
+    label: 'Woke from nap',
+    shortLabel: 'Nap wake',
+    hint: 'Daytime nap ended',
+  },
+  went_to_room: {
+    label: 'Went to room',
+    shortLabel: 'In room',
+    hint: 'Bedtime started',
+  },
+  carried: {
+    label: 'Carried / rocked',
+    shortLabel: 'Carried',
+    hint: 'Picked up or rocked',
+  },
+  fell_asleep: {
+    label: 'Fell asleep',
+    shortLabel: 'Asleep',
+    hint: 'Sleep onset',
+  },
+  woke_up: {
+    label: 'Woke up (night)',
+    shortLabel: 'Woke up',
+    hint: 'Night waking',
+  },
+  morning_wake: {
+    label: 'Up for the day',
+    shortLabel: 'Morning up',
+    hint: 'Final wake-up',
+  },
+}
+
+export const DAUGHTER_MOOD_OPTIONS: { score: MoodScore; label: string }[] = [
+  { score: 1, label: 'Fussy' },
+  { score: 2, label: 'Tired' },
+  { score: 3, label: 'Calm' },
+  { score: 4, label: 'Happy' },
+  { score: 5, label: 'Joyful' },
+]
+
+export const DINNER_INTAKE_OPTIONS: { id: DinnerIntake; label: string; shortLabel: string }[] = [
+  { id: 'little', label: 'Little / nothing', shortLabel: 'Little' },
+  { id: 'normal', label: 'Normal', shortLabel: 'Normal' },
+  { id: 'well', label: 'Ate well', shortLabel: 'Ate well' },
+]
+
+export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
+  { id: 'calm_evening', label: 'Calm evening' },
+  { id: 'good_nap', label: 'Good nap' },
+  { id: 'skipped_nap', label: 'Skipped nap' },
+  { id: 'overtired', label: 'Overtired' },
+]
+
+/**
+ * Generates 14 days/nights of realistic modular daughter sleep logs (daytime naps, wake windows,
+ * day state modifiers like sick/not sick and dinner intake, dynamic night wakings, and moods).
+ */
+export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): SleepNightLog[] {
+  const nights: SleepNightLog[] = []
+
+  const templates: {
+    naps: { start: string; end: string; carried?: boolean }[]
+    room: string
+    carriedFirst: boolean
+    onsetMin: number
+    wakings: { wake: string; carriedBack: boolean; asleep: string }[]
+    morning: string
+    bedtimeMood: MoodScore
+    morningMood: MoodScore
+    isSick: boolean
+    dinnerIntake: DinnerIntake
+    isTeething: boolean
+    bathBeforeBed: boolean
+    activeDay: boolean
+    tags: string[]
+    note?: string
+  }[] = [
+    {
+      naps: [
+        { start: '10:05', end: '11:05' },
+        { start: '14:30', end: '15:35' },
+      ],
+      room: '19:35',
+      carriedFirst: true,
+      onsetMin: 17,
+      wakings: [{ wake: '02:10', carriedBack: true, asleep: '02:26' }],
+      morning: '06:45',
+      bedtimeMood: 3,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'normal',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+    },
+    {
+      naps: [{ start: '13:15', end: '15:10' }],
+      room: '19:25',
+      carriedFirst: false,
+      onsetMin: 16,
+      wakings: [],
+      morning: '06:55',
+      bedtimeMood: 4,
+      morningMood: 5,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+      note: 'Ate well at dinner, sweet-spot wake window, slept straight through!',
+    },
+    {
+      naps: [{ start: '12:45', end: '13:55' }],
+      room: '20:10',
+      carriedFirst: true,
+      onsetMin: 28,
+      wakings: [
+        { wake: '01:15', carriedBack: true, asleep: '01:35' },
+        { wake: '04:20', carriedBack: false, asleep: '04:32' },
+      ],
+      morning: '06:25',
+      bedtimeMood: 2,
+      morningMood: 3,
+      isSick: true,
+      dinnerIntake: 'little',
+      isTeething: false,
+      bathBeforeBed: false,
+      activeDay: false,
+      tags: ['overtired', 'skipped_nap'],
+    },
+    {
+      naps: [
+        { start: '10:15', end: '11:10' },
+        { start: '15:10', end: '16:35' },
+      ],
+      room: '19:35',
+      carriedFirst: false,
+      onsetMin: 32,
+      wakings: [{ wake: '02:40', carriedBack: false, asleep: '02:55' }],
+      morning: '06:45',
+      bedtimeMood: 4,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'normal',
+      isTeething: false,
+      bathBeforeBed: false,
+      activeDay: true,
+      tags: ['good_nap'],
+    },
+    {
+      naps: [{ start: '13:10', end: '15:00' }],
+      room: '19:15',
+      carriedFirst: true,
+      onsetMin: 14,
+      wakings: [{ wake: '02:05', carriedBack: true, asleep: '02:18' }],
+      morning: '06:45',
+      bedtimeMood: 3,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+    },
+    {
+      naps: [{ start: '13:20', end: '15:15' }],
+      room: '19:30',
+      carriedFirst: false,
+      onsetMin: 15,
+      wakings: [],
+      morning: '07:00',
+      bedtimeMood: 4,
+      morningMood: 5,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+    },
+    {
+      naps: [{ start: '13:00', end: '14:05' }],
+      room: '20:15',
+      carriedFirst: true,
+      onsetMin: 34,
+      wakings: [
+        { wake: '00:50', carriedBack: true, asleep: '01:12' },
+        { wake: '03:45', carriedBack: true, asleep: '04:05' },
+      ],
+      morning: '06:20',
+      bedtimeMood: 1,
+      morningMood: 2,
+      isSick: true,
+      dinnerIntake: 'little',
+      isTeething: true,
+      bathBeforeBed: false,
+      activeDay: false,
+      tags: ['overtired'],
+      note: 'Runny nose and barely touched dinner; needed extra rocking.',
+    },
+    {
+      naps: [
+        { start: '10:00', end: '11:00' },
+        { start: '15:25', end: '16:40' },
+      ],
+      room: '19:40',
+      carriedFirst: false,
+      onsetMin: 29,
+      wakings: [{ wake: '02:25', carriedBack: false, asleep: '02:37' }],
+      morning: '06:50',
+      bedtimeMood: 3,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'normal',
+      isTeething: false,
+      bathBeforeBed: false,
+      activeDay: false,
+      tags: ['good_nap'],
+    },
+    {
+      naps: [{ start: '13:15', end: '15:05' }],
+      room: '19:20',
+      carriedFirst: true,
+      onsetMin: 15,
+      wakings: [{ wake: '01:55', carriedBack: true, asleep: '02:08' }],
+      morning: '06:50',
+      bedtimeMood: 3,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'normal',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+    },
+    {
+      naps: [{ start: '13:10', end: '15:05' }],
+      room: '19:25',
+      carriedFirst: false,
+      onsetMin: 14,
+      wakings: [],
+      morning: '07:05',
+      bedtimeMood: 5,
+      morningMood: 5,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+    },
+    {
+      naps: [{ start: '12:50', end: '14:00' }],
+      room: '20:05',
+      carriedFirst: true,
+      onsetMin: 27,
+      wakings: [
+        { wake: '01:40', carriedBack: true, asleep: '01:58' },
+        { wake: '04:30', carriedBack: false, asleep: '04:42' },
+      ],
+      morning: '06:35',
+      bedtimeMood: 2,
+      morningMood: 3,
+      isSick: true,
+      dinnerIntake: 'little',
+      isTeething: true,
+      bathBeforeBed: false,
+      activeDay: false,
+      tags: ['skipped_nap', 'overtired'],
+    },
+    {
+      naps: [
+        { start: '10:20', end: '11:15' },
+        { start: '15:15', end: '16:30' },
+      ],
+      room: '19:45',
+      carriedFirst: false,
+      onsetMin: 26,
+      wakings: [{ wake: '03:10', carriedBack: false, asleep: '03:20' }],
+      morning: '06:50',
+      bedtimeMood: 4,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'normal',
+      isTeething: false,
+      bathBeforeBed: false,
+      activeDay: true,
+      tags: ['calm_evening'],
+    },
+    {
+      naps: [{ start: '13:20', end: '15:10' }],
+      room: '19:25',
+      carriedFirst: true,
+      onsetMin: 16,
+      wakings: [{ wake: '02:15', carriedBack: true, asleep: '02:27' }],
+      morning: '06:50',
+      bedtimeMood: 3,
+      morningMood: 4,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: false,
+      tags: ['good_nap'],
+    },
+    {
+      naps: [{ start: '13:15', end: '15:10' }],
+      room: '19:25',
+      carriedFirst: false,
+      onsetMin: 15,
+      wakings: [],
+      morning: '06:55',
+      bedtimeMood: 4,
+      morningMood: 5,
+      isSick: false,
+      dinnerIntake: 'well',
+      isTeething: false,
+      bathBeforeBed: true,
+      activeDay: true,
+      tags: ['calm_evening', 'good_nap'],
+      note: 'Ate well and settled calmly on her own in her wake-window sweet spot.',
+    },
+  ]
+
+  templates.forEach((tpl, idx) => {
+    const offset = templates.length - idx
+    const nightDateKey = addDays(todayKey, -offset)
+    const events: SleepEvent[] = []
+
+    tpl.naps.forEach((nap, nIdx) => {
+      events.push({
+        id: makeId('slp_ev', idx * 20 + 1 + nIdx * 2),
+        type: 'nap_start',
+        timestamp: timeInputToEventTimestamp(nightDateKey, nap.start, 'nap_start'),
+        carried: nap.carried ?? false,
+      })
+      events.push({
+        id: makeId('slp_ev', idx * 20 + 2 + nIdx * 2),
+        type: 'nap_end',
+        timestamp: timeInputToEventTimestamp(nightDateKey, nap.end, 'nap_end'),
+      })
+    })
+
+    const roomTs = timeInputToNightTimestamp(nightDateKey, tpl.room)
+    const firstSleepTs = roomTs + tpl.onsetMin * 60_000
+
+    events.push({
+      id: makeId('slp_ev', idx * 20 + 10),
+      type: 'went_to_room',
+      timestamp: roomTs,
+    })
+
+    if (tpl.carriedFirst) {
+      events.push({
+        id: makeId('slp_ev', idx * 20 + 11),
+        type: 'carried',
+        timestamp: roomTs + 4 * 60_000,
+      })
+    }
+
+    events.push({
+      id: makeId('slp_ev', idx * 20 + 12),
+      type: 'fell_asleep',
+      timestamp: firstSleepTs,
+      carried: tpl.carriedFirst,
+    })
+
+    tpl.wakings.forEach((w, wIdx) => {
+      const wakeTs = timeInputToNightTimestamp(nightDateKey, w.wake)
+      const backAsleepTs = timeInputToNightTimestamp(nightDateKey, w.asleep)
+      events.push({
+        id: makeId('slp_ev', idx * 20 + 13 + wIdx * 3),
+        type: 'woke_up',
+        timestamp: wakeTs,
+      })
+      if (w.carriedBack) {
+        events.push({
+          id: makeId('slp_ev', idx * 20 + 14 + wIdx * 3),
+          type: 'carried',
+          timestamp: wakeTs + 3 * 60_000,
+        })
+      }
+      events.push({
+        id: makeId('slp_ev', idx * 20 + 15 + wIdx * 3),
+        type: 'fell_asleep',
+        timestamp: backAsleepTs,
+        carried: w.carriedBack,
+      })
+    })
+
+    events.push({
+      id: makeId('slp_ev', idx * 20 + 19),
+      type: 'morning_wake',
+      timestamp: timeInputToNightTimestamp(nightDateKey, tpl.morning),
+    })
+
+    nights.push({
+      id: nightDateKey,
+      nightDateKey,
+      events,
+      bedtimeMood: tpl.bedtimeMood,
+      morningMood: tpl.morningMood,
+      isSick: tpl.isSick,
+      dinnerIntake: tpl.dinnerIntake,
+      isTeething: tpl.isTeething,
+      bathBeforeBed: tpl.bathBeforeBed,
+      activeDay: tpl.activeDay,
+      moodTags: tpl.tags,
+      note: tpl.note,
+      updatedAt: Date.now() - offset * 86_400_000,
+    })
+  })
+
+  return nights.sort((a, b) => b.nightDateKey.localeCompare(a.nightDateKey))
+}
+
 /**
  * Generates 24 days of realistic home workouts, unstructured runs, stretching,
- * meditation, and mood check-ins so users can explore Insights & Correlations right away.
+ * meditation, mood check-ins, and 14 nights of daughter sleep logs.
  */
 export function generateSampleDataset(todayKey: string = toLocalDateKey()): {
   activities: ActivityEntry[]
   moods: MoodEntry[]
+  sleepNights: SleepNightLog[]
 } {
   const activities: ActivityEntry[] = []
   const moods: MoodEntry[] = []
 
-  // Deterministic pseudo-pattern across past 24 days (including 1 freeze gap 5 days ago)
   for (let offset = 23; offset >= 0; offset--) {
     const dateKey = addDays(todayKey, -offset)
     const baseDate = parseLocalDateKey(dateKey)
     const morningTs = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 8, 30).getTime()
     const eveningTs = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 18, 15).getTime()
 
-    // Leave offset === 5 empty to showcase automatic Streak Freeze protection!
-    // Leave offset === 19 and offset === 15 as pure rest days earlier in the month
     const isRestDay = offset === 5 || offset === 15 || offset === 19
 
     let didRun = false
@@ -155,7 +592,6 @@ export function generateSampleDataset(todayKey: string = toLocalDateKey()): {
       }
     }
 
-    // Mood check-in on almost all days (realistic positive correlation with movement + meditation + good sleep)
     if (offset !== 14) {
       let rawMood = 3.0
       let rawEnergy = 2.9
@@ -207,5 +643,5 @@ export function generateSampleDataset(todayKey: string = toLocalDateKey()): {
     }
   }
 
-  return { activities, moods }
+  return { activities, moods, sleepNights: generateSampleSleepNights(todayKey) }
 }
