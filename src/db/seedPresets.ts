@@ -1,5 +1,6 @@
 import type {
   ActivityEntry,
+  BathTime,
   DinnerIntake,
   ExercisePreset,
   MoodEntry,
@@ -111,6 +112,12 @@ export const DINNER_INTAKE_OPTIONS: { id: DinnerIntake; label: string; shortLabe
   { id: 'well', label: 'Ate well', shortLabel: 'Ate well' },
 ]
 
+export const BATH_TIME_OPTIONS: { id: BathTime; label: string }[] = [
+  { id: 'morning', label: 'Morning' },
+  { id: 'afternoon', label: 'Afternoon' },
+  { id: 'none', label: 'None' },
+]
+
 export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
   { id: 'calm_evening', label: 'Calm evening' },
   { id: 'good_nap', label: 'Good nap' },
@@ -120,7 +127,7 @@ export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
 
 /**
  * Generates 14 days/nights of realistic modular daughter sleep logs (daytime naps, wake windows,
- * day state modifiers like sick/not sick and dinner intake, dynamic night wakings, and moods).
+ * day state modifiers like sick/not sick, dinner intake, bath timing, dynamic night wakings, and moods).
  */
 export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): SleepNightLog[] {
   const nights: SleepNightLog[] = []
@@ -136,8 +143,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
     morningMood: MoodScore
     isSick: boolean
     dinnerIntake: DinnerIntake
-    isTeething: boolean
-    bathBeforeBed: boolean
+    bathTime: BathTime
     activeDay: boolean
     tags: string[]
     note?: string
@@ -156,8 +162,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'normal',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
     },
@@ -172,8 +177,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 5,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
       note: 'Ate well at dinner, sweet-spot wake window, slept straight through!',
@@ -192,8 +196,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 3,
       isSick: true,
       dinnerIntake: 'little',
-      isTeething: false,
-      bathBeforeBed: false,
+      bathTime: 'none',
       activeDay: false,
       tags: ['overtired', 'skipped_nap'],
     },
@@ -211,8 +214,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'normal',
-      isTeething: false,
-      bathBeforeBed: false,
+      bathTime: 'morning',
       activeDay: true,
       tags: ['good_nap'],
     },
@@ -227,8 +229,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
     },
@@ -243,8 +244,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 5,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
     },
@@ -262,8 +262,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 2,
       isSick: true,
       dinnerIntake: 'little',
-      isTeething: true,
-      bathBeforeBed: false,
+      bathTime: 'none',
       activeDay: false,
       tags: ['overtired'],
       note: 'Runny nose and barely touched dinner; needed extra rocking.',
@@ -282,8 +281,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'normal',
-      isTeething: false,
-      bathBeforeBed: false,
+      bathTime: 'morning',
       activeDay: false,
       tags: ['good_nap'],
     },
@@ -298,8 +296,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'normal',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
     },
@@ -314,8 +311,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 5,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
     },
@@ -333,8 +329,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 3,
       isSick: true,
       dinnerIntake: 'little',
-      isTeething: true,
-      bathBeforeBed: false,
+      bathTime: 'none',
       activeDay: false,
       tags: ['skipped_nap', 'overtired'],
     },
@@ -352,8 +347,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'normal',
-      isTeething: false,
-      bathBeforeBed: false,
+      bathTime: 'morning',
       activeDay: true,
       tags: ['calm_evening'],
     },
@@ -368,8 +362,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 4,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: false,
       tags: ['good_nap'],
     },
@@ -384,8 +377,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: 5,
       isSick: false,
       dinnerIntake: 'well',
-      isTeething: false,
-      bathBeforeBed: true,
+      bathTime: 'afternoon',
       activeDay: true,
       tags: ['calm_evening', 'good_nap'],
       note: 'Ate well and settled calmly on her own in her wake-window sweet spot.',
@@ -472,8 +464,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       morningMood: tpl.morningMood,
       isSick: tpl.isSick,
       dinnerIntake: tpl.dinnerIntake,
-      isTeething: tpl.isTeething,
-      bathBeforeBed: tpl.bathBeforeBed,
+      bathTime: tpl.bathTime,
       activeDay: tpl.activeDay,
       moodTags: tpl.tags,
       note: tpl.note,

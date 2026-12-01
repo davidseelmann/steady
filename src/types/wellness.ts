@@ -156,6 +156,8 @@ export interface SleepEvent {
 
 export type DinnerIntake = 'little' | 'normal' | 'well'
 
+export type BathTime = 'morning' | 'afternoon' | 'none'
+
 export interface SleepNightLog {
   id: string // equals nightDateKey for 1-to-1 per-night lookup
   nightDateKey: string // YYYY-MM-DD of the day/evening this 24h cycle belongs to
@@ -164,8 +166,8 @@ export interface SleepNightLog {
   morningMood?: MoodScore // 1..5
   isSick?: boolean // binary: true = sick, false = not sick
   dinnerIntake?: DinnerIntake // 'little' | 'normal' | 'well'
-  isTeething?: boolean // binary: true = teething, false = not teething
-  bathBeforeBed?: boolean // binary: true = warm bath, false = no bath
+  bathTime?: BathTime // 'morning' | 'afternoon' | 'none'
+  bathBeforeBed?: boolean // legacy fallback if saved prior to BathTime
   activeDay?: boolean // binary: true = active/outdoors, false = quiet/indoor
   moodTags: string[]
   note?: string
@@ -220,8 +222,7 @@ export interface SleepNightMetrics {
   morningMood?: MoodScore
   isSick?: boolean
   dinnerIntake?: DinnerIntake
-  isTeething?: boolean
-  bathBeforeBed?: boolean
+  bathTime?: BathTime
   activeDay?: boolean
   moodTags: string[]
   hasSleepData: boolean

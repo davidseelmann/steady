@@ -1,4 +1,5 @@
 import type {
+  BathTime,
   DinnerIntake,
   DinnerIntakeBucket,
   SleepAnalyticsReport,
@@ -865,12 +866,21 @@ export function analyzeSleepNight(
     morningMood: night.morningMood,
     isSick: night.isSick,
     dinnerIntake: night.dinnerIntake,
-    isTeething: night.isTeething,
-    bathBeforeBed: night.bathBeforeBed,
+    bathTime: resolveBathTime(night),
     activeDay: night.activeDay,
     moodTags: night.moodTags || [],
     hasSleepData: sleepSegments.length > 0 || napSegments.length > 0 || sorted.length > 0,
   }
+}
+
+export function resolveBathTime(
+  night: Pick<SleepNightLog, 'bathTime' | 'bathBeforeBed'> | null | undefined,
+): BathTime | undefined {
+  if (!night) return undefined
+  if (night.bathTime) return night.bathTime
+  if (night.bathBeforeBed === true) return 'afternoon'
+  if (night.bathBeforeBed === false) return 'none'
+  return undefined
 }
 
 function avgOf(values: number[]): number | null {
@@ -1004,7 +1014,6 @@ const TAG_LABELS: Record<string, string> = {
   good_nap: 'Good nap day',
   skipped_nap: 'Skipped nap',
   overtired: 'Overtired',
-  teething: 'Teething',
   unwell: 'Unwell',
 }
 
@@ -1088,7 +1097,7 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
         meta.morningMood !== undefined ||
         meta.isSick !== undefined ||
         meta.dinnerIntake !== undefined ||
-        meta.isTeething !== undefined ||
+        meta.bathTime !== undefined ||
         meta.bathBeforeBed !== undefined ||
         meta.activeDay !== undefined ||
         (meta.moodTags && meta.moodTags.length > 0) ||
@@ -1104,8 +1113,7 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
       morningMood: meta?.morningMood,
       isSick: meta?.isSick,
       dinnerIntake: meta?.dinnerIntake,
-      isTeething: meta?.isTeething,
-      bathBeforeBed: meta?.bathBeforeBed,
+      bathTime: resolveBathTime(meta),
       activeDay: meta?.activeDay,
       moodTags: meta?.moodTags || [],
       note: meta?.note,
@@ -1465,7 +1473,7 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
     }
   }
 
-  // 7. Day State Modifiers: Health (Sick vs. Not Sick), Dinner Intake, Teething, Bath, Active Day
+  // 7. Day State Modifiers: Health (Sick vs. Not Sick), Dinner Intake, Bath Timing, Active Day
   const dinnerLevels: { level: DinnerIntake; label: string }[] = [
     { level: 'little', label: 'Little / nothing' },
     { level: 'normal', label: 'Normal' },
@@ -1584,63 +1592,125 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
     })
   }
 
-  // 7c. Companion Binary Day Modifiers (Teething, Warm Bath, Active / Outdoors)
-  const binaryStates: {
-    key: 'isTeething' | 'bathBeforeBed' | 'activeDay'
-    label: string
-    yesLabel: string
-    noLabel: string
-  }[] = [
-    { key: 'isTeething', label: 'Teething', yesLabel: 'teething', noLabel: 'not teething' },
-    { key: 'bathBeforeBed', label: 'Warm Bath', yesLabel: 'had a bath', noLabel: 'no bath' },
-    { key: 'activeDay', label: 'Active / Outdoors', yesLabel: 'active day', noLabel: 'quiet day' },
-  ]
+  // 7c. Bath Timing (Morning vs. Afternoon vs. None)
+  const afternoonBath = withSleep.filter((m) => m.bathTime === 'afternoon')
+  const morningBath = withSleep.filter((m) => m.bathTime === 'morning')
+  const noBath = withSleep.filter((m) => m.bathTime === 'none')
+  const anyBath = [...afternoonBath, ...morningBath]
 
-  for (const cfg of binaryStates) {
-    const yesGroup = withSleep.filter((m) => m[cfg.key] === true)
-    const explicitNo = withSleep.filter((m) => m[cfg.key] === false)
-    const noGroup = explicitNo.length >= 2 ? explicitNo : withSleep.filter((m) => m[cfg.key] !== true)
-    if (yesGroup.length >= 2 && noGroup.length >= 2) {
-      const sleepYes = computeMedian(yesGroup.map((m) => m.totalSleepMin)) ?? 0
-      const sleepNo = computeMedian(noGroup.map((m) => m.totalSleepMin)) ?? 0
-      const sleepDiff = Math.round(sleepYes - sleepNo)
-      const wakesYes = avgOf(yesGroup.map((m) => m.nightWakings)) ?? 0
-      const wakesNo = avgOf(noGroup.map((m) => m.nightWakings)) ?? 0
-      const wakeDiff = wakesYes - wakesNo
-      const onsetYes = computeMedian(
-        yesGroup.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
-      )
-      const onsetNo = computeMedian(
-        noGroup.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
-      )
-      const onsetDiff =
-        onsetYes !== null && onsetNo !== null ? Math.round(onsetYes - onsetNo) : 0
+  const compareBathGroups = (
+    primary: SleepNightMetrics[],
+    baseline: SleepNightMetrics[],
+    primaryLbl: string,
+    baselineLbl: string,
+  ) => {
+    const sleepA = computeMedian(primary.map((m) => m.totalSleepMin)) ?? 0
+    const sleepB = computeMedian(baseline.map((m) => m.totalSleepMin)) ?? 0
+    const sleepDiff = Math.round(sleepA - sleepB)
+    const wakesA = avgOf(primary.map((m) => m.nightWakings)) ?? 0
+    const wakesB = avgOf(baseline.map((m) => m.nightWakings)) ?? 0
+    const wakeDiff = wakesA - wakesB
+    const onsetA = computeMedian(
+      primary.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetB = computeMedian(
+      baseline.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetDiff = onsetA !== null && onsetB !== null ? Math.round(onsetA - onsetB) : 0
 
-      if (Math.abs(sleepDiff) >= 12 || Math.abs(wakeDiff) >= 0.3 || Math.abs(onsetDiff) >= 4) {
-        const isGood = sleepDiff >= 12 || wakeDiff <= -0.3 || onsetDiff <= -4
-        variableImpacts.push({
-          id: `impact_state_${cfg.key}`,
-          variableLabel: cfg.label,
-          category: 'state',
-          headline: isGood
-            ? `${cfg.label} helps her sleep better`
-            : `${cfg.label} makes nights choppier`,
-          summary: `On ${cfg.yesLabel} nights: ${formatSleepDuration(sleepYes)} sleep, ${wakesYes.toFixed(1)} wakings${onsetYes !== null ? `, ${Math.round(onsetYes)}m onset` : ''} vs ${formatSleepDuration(sleepNo)}, ${wakesNo.toFixed(1)} wakings${onsetNo !== null ? `, ${Math.round(onsetNo)}m onset` : ''} (${cfg.noLabel}).`,
-          impactBadge:
-            Math.abs(sleepDiff) >= 12
+    if (Math.abs(sleepDiff) >= 12 || Math.abs(wakeDiff) >= 0.3 || Math.abs(onsetDiff) >= 4) {
+      const isGood = sleepDiff >= 12 || wakeDiff <= -0.3 || onsetDiff <= -4
+      variableImpacts.push({
+        id: 'impact_state_bathTime',
+        variableLabel: 'Bath Timing',
+        category: 'state',
+        headline: isGood
+          ? `${primaryLbl} links to smoother nights than ${baselineLbl}`
+          : `${baselineLbl} shows slightly calmer nights than ${primaryLbl}`,
+        summary: `${primaryLbl}: ${formatSleepDuration(sleepA)} sleep, ${wakesA.toFixed(1)} wakings${onsetA !== null ? `, ${Math.round(onsetA)}m onset` : ''} vs ${formatSleepDuration(sleepB)}, ${wakesB.toFixed(1)} wakings${onsetB !== null ? `, ${Math.round(onsetB)}m onset` : ''} (${baselineLbl}).`,
+        impactBadge:
+          Math.abs(onsetDiff) >= 4
+            ? `${onsetDiff > 0 ? '+' : ''}${onsetDiff}m onset`
+            : Math.abs(sleepDiff) >= 12
               ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
-              : Math.abs(onsetDiff) >= 4
-                ? `${onsetDiff > 0 ? '+' : ''}${onsetDiff}m onset`
-                : `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
-          secondaryBadge:
-            Math.abs(sleepDiff) >= 12 && Math.abs(wakeDiff) >= 0.3
+              : `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
+        secondaryBadge:
+          Math.abs(onsetDiff) >= 4 && Math.abs(sleepDiff) >= 12
+            ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
+            : Math.abs(wakeDiff) >= 0.3
               ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
               : undefined,
-          sampleLabel: `${yesGroup.length} vs ${noGroup.length} nights`,
-          effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4 + Math.abs(onsetDiff) / 4,
-          tone: isGood ? 'positive' : 'attention',
-        })
-      }
+        sampleLabel: `${primary.length} vs ${baseline.length} nights`,
+        effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4 + Math.abs(onsetDiff) / 3.5,
+        tone: isGood ? 'positive' : 'neutral',
+      })
+    }
+  }
+
+  if (afternoonBath.length >= 2 && (morningBath.length >= 2 || noBath.length >= 2)) {
+    const compareBase =
+      morningBath.length >= 2 && noBath.length >= 2
+        ? [...morningBath, ...noBath]
+        : noBath.length >= 2
+          ? noBath
+          : morningBath
+    const baseLabel =
+      morningBath.length >= 2 && noBath.length >= 2
+        ? 'morning or no bath'
+        : noBath.length >= 2
+          ? 'no bath'
+          : 'morning bath'
+    compareBathGroups(afternoonBath, compareBase, 'Afternoon bath', baseLabel)
+  } else if (anyBath.length >= 2 && noBath.length >= 2) {
+    compareBathGroups(anyBath, noBath, 'Bath day', 'no bath')
+  }
+
+  // 7d. Active / Outdoors Day (binary)
+  const activeYes = withSleep.filter((m) => m.activeDay === true)
+  const activeExplicitNo = withSleep.filter((m) => m.activeDay === false)
+  const activeNo =
+    activeExplicitNo.length >= 2
+      ? activeExplicitNo
+      : withSleep.filter((m) => m.activeDay !== true)
+  if (activeYes.length >= 2 && activeNo.length >= 2) {
+    const sleepYes = computeMedian(activeYes.map((m) => m.totalSleepMin)) ?? 0
+    const sleepNo = computeMedian(activeNo.map((m) => m.totalSleepMin)) ?? 0
+    const sleepDiff = Math.round(sleepYes - sleepNo)
+    const wakesYes = avgOf(activeYes.map((m) => m.nightWakings)) ?? 0
+    const wakesNo = avgOf(activeNo.map((m) => m.nightWakings)) ?? 0
+    const wakeDiff = wakesYes - wakesNo
+    const onsetYes = computeMedian(
+      activeYes.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetNo = computeMedian(
+      activeNo.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetDiff = onsetYes !== null && onsetNo !== null ? Math.round(onsetYes - onsetNo) : 0
+
+    if (Math.abs(sleepDiff) >= 12 || Math.abs(wakeDiff) >= 0.3 || Math.abs(onsetDiff) >= 4) {
+      const isGood = sleepDiff >= 12 || wakeDiff <= -0.3 || onsetDiff <= -4
+      variableImpacts.push({
+        id: 'impact_state_activeDay',
+        variableLabel: 'Active / Outdoors',
+        category: 'state',
+        headline: isGood
+          ? 'Active / Outdoors days help her sleep better'
+          : 'Active / Outdoors days make nights choppier',
+        summary: `On active days: ${formatSleepDuration(sleepYes)} sleep, ${wakesYes.toFixed(1)} wakings${onsetYes !== null ? `, ${Math.round(onsetYes)}m onset` : ''} vs ${formatSleepDuration(sleepNo)}, ${wakesNo.toFixed(1)} wakings${onsetNo !== null ? `, ${Math.round(onsetNo)}m onset` : ''} (quiet days).`,
+        impactBadge:
+          Math.abs(sleepDiff) >= 12
+            ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep`
+            : Math.abs(onsetDiff) >= 4
+              ? `${onsetDiff > 0 ? '+' : ''}${onsetDiff}m onset`
+              : `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`,
+        secondaryBadge:
+          Math.abs(sleepDiff) >= 12 && Math.abs(wakeDiff) >= 0.3
+            ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
+            : undefined,
+        sampleLabel: `${activeYes.length} vs ${activeNo.length} nights`,
+        effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4 + Math.abs(onsetDiff) / 4,
+        tone: isGood ? 'positive' : 'attention',
+      })
     }
   }
 

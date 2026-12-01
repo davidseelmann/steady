@@ -9,6 +9,7 @@ import {
   Clock,
   CloudSun,
   DoorClosed,
+  Droplets,
   Moon,
   Pencil,
   Sparkles,
@@ -19,6 +20,7 @@ import {
   Utensils,
 } from 'lucide-react'
 import type {
+  BathTime,
   DinnerIntake,
   MoodScore,
   SleepAnalyticsReport,
@@ -27,6 +29,7 @@ import type {
   SleepNightLog,
 } from '../types/wellness'
 import {
+  BATH_TIME_OPTIONS,
   DAUGHTER_MOOD_OPTIONS,
   DINNER_INTAKE_OPTIONS,
   SLEEP_CONTEXT_TAGS,
@@ -47,6 +50,7 @@ import {
   formatSleepDuration,
   getCurrentSleepState,
   getEventIntervalAnnotation,
+  resolveBathTime,
   timestampToTimeInput,
 } from '../domain/sleepAnalytics'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
@@ -75,8 +79,7 @@ interface SleepViewProps {
         | 'morningMood'
         | 'isSick'
         | 'dinnerIntake'
-        | 'isTeething'
-        | 'bathBeforeBed'
+        | 'bathTime'
         | 'activeDay'
         | 'moodTags'
         | 'note'
@@ -276,7 +279,7 @@ export function SleepView({
   }
 
   const handleSetBinaryModifier = async (
-    field: 'isSick' | 'isTeething' | 'bathBeforeBed' | 'activeDay',
+    field: 'isSick' | 'activeDay',
     value: boolean,
   ) => {
     const currentVal = currentStateDay?.[field]
@@ -289,6 +292,13 @@ export function SleepView({
     const currentVal = currentStateDay?.dinnerIntake
     await onUpdateNightMeta(stateDateKey, {
       dinnerIntake: currentVal === level ? undefined : level,
+    })
+  }
+
+  const handleSetBathTime = async (time: BathTime) => {
+    const currentVal = resolveBathTime(currentStateDay)
+    await onUpdateNightMeta(stateDateKey, {
+      bathTime: currentVal === time ? undefined : time,
     })
   }
 
@@ -720,40 +730,57 @@ export function SleepView({
                   </div>
                 </div>
 
-                {/* Companion Binary Day Modifiers */}
+                {/* Bath 3-Option Selector: Morning vs Afternoon vs None */}
+                <div className="day-modifier-block">
+                  <span className="day-modifier-label">
+                    <Droplets size={14} />
+                    <span>Bath</span>
+                  </span>
+                  <div className="day-tri-control" role="group" aria-label="Bath timing">
+                    {BATH_TIME_OPTIONS.map((opt) => {
+                      const active = resolveBathTime(currentStateDay) === opt.id
+                      const activeClass =
+                        opt.id === 'afternoon'
+                          ? 'active-good'
+                          : opt.id === 'morning'
+                            ? 'active-neutral'
+                            : 'active-neutral'
+                      return (
+                        <button
+                          key={opt.id}
+                          id={`day-state-bath-${opt.id}`}
+                          type="button"
+                          className={`day-seg-btn ${active ? activeClass : ''}`}
+                          onClick={() => handleSetBathTime(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Companion Binary Day Modifier */}
                 <div className="day-binary-list">
-                  {(
-                    [
-                      { key: 'isTeething', label: 'Teething', yesAlert: true },
-                      { key: 'bathBeforeBed', label: 'Warm bath', yesAlert: false },
-                      { key: 'activeDay', label: 'Active / outdoors', yesAlert: false },
-                    ] as const
-                  ).map((item) => {
-                    const val = currentStateDay?.[item.key]
-                    return (
-                      <div key={item.key} className="day-binary-row">
-                        <span className="day-binary-row-lbl">{item.label}</span>
-                        <div className="day-binary-mini" role="group" aria-label={item.label}>
-                          <button
-                            type="button"
-                            className={`day-mini-btn ${val === false ? 'active-neutral' : ''}`}
-                            onClick={() => handleSetBinaryModifier(item.key, false)}
-                          >
-                            No
-                          </button>
-                          <button
-                            type="button"
-                            className={`day-mini-btn ${
-                              val === true ? (item.yesAlert ? 'active-alert' : 'active-good') : ''
-                            }`}
-                            onClick={() => handleSetBinaryModifier(item.key, true)}
-                          >
-                            Yes
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
+                  <div className="day-binary-row">
+                    <span className="day-binary-row-lbl">Active / outdoors</span>
+                    <div className="day-binary-mini" role="group" aria-label="Active / outdoors">
+                      <button
+                        type="button"
+                        className={`day-mini-btn ${currentStateDay?.activeDay === false ? 'active-neutral' : ''}`}
+                        onClick={() => handleSetBinaryModifier('activeDay', false)}
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        className={`day-mini-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
+                        onClick={() => handleSetBinaryModifier('activeDay', true)}
+                      >
+                        Yes
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div style={{ paddingTop: 6, borderTop: '1px solid var(--hairline)' }}>

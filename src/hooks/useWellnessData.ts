@@ -396,7 +396,7 @@ export function useWellnessData() {
       normalized.morningMood === undefined &&
       normalized.isSick === undefined &&
       normalized.dinnerIntake === undefined &&
-      normalized.isTeething === undefined &&
+      normalized.bathTime === undefined &&
       normalized.bathBeforeBed === undefined &&
       normalized.activeDay === undefined &&
       normalized.moodTags.length === 0 &&
@@ -542,8 +542,7 @@ export function useWellnessData() {
           | 'morningMood'
           | 'isSick'
           | 'dinnerIntake'
-          | 'isTeething'
-          | 'bathBeforeBed'
+          | 'bathTime'
           | 'activeDay'
           | 'moodTags'
           | 'note'

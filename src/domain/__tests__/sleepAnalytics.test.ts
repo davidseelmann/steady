@@ -195,6 +195,7 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(report.variableImpacts.some((v) => v.category === 'wake_window')).toBe(true)
     expect(report.variableImpacts.some((v) => v.id === 'impact_state_sick')).toBe(true)
     expect(report.variableImpacts.some((v) => v.id === 'impact_state_dinner')).toBe(true)
+    expect(report.variableImpacts.some((v) => v.id === 'impact_state_bathTime')).toBe(true)
 
     expect(report.dinnerBreakdown).toHaveLength(3)
     const wellBucket = report.dinnerBreakdown.find((b) => b.level === 'well')!
@@ -211,6 +212,7 @@ describe('Daughter Sleep Analytics Engine', () => {
     const parsed = parseAndValidateBackup(JSON.stringify(backup))
     expect(parsed.sleepNights).toHaveLength(3)
     expect(parsed.sleepNights![0].dinnerIntake).toBeDefined()
+    expect(parsed.sleepNights![0].bathTime).toBeDefined()
     expect(typeof parsed.sleepNights![0].isSick).toBe('boolean')
 
     const store = new Map<string, string>()
