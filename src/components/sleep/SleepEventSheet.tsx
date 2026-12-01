@@ -2,18 +2,19 @@ import { useEffect, useState } from 'react'
 import { Baby, BedDouble, CloudSun, DoorClosed, Moon, Sun, Sunrise, Trash2 } from 'lucide-react'
 import type { SleepEvent, SleepEventType } from '../../types/wellness'
 import { SLEEP_EVENT_META } from '../../db/seedPresets'
+import { addDays, toLocalDateKey } from '../../domain/dateUtils'
 import {
-  timeInputToEventTimestamp,
+  dateAndTimeToTimestamp,
   timestampToTimeInput,
 } from '../../domain/sleepAnalytics'
 import { BottomSheet } from '../loggers/BottomSheet'
 
 interface SleepEventSheetProps {
   isOpen: boolean
-  nightDateKey: string
   editingEvent: SleepEvent | null
   defaultType?: SleepEventType
   defaultCarried?: boolean
+  defaultTimestamp?: number
   onSave: (data: Omit<SleepEvent, 'id'>, existingId?: string) => Promise<void>
   onDelete?: (eventId: string) => Promise<void>
   onClose: () => void
@@ -29,25 +30,18 @@ const EVENT_TYPES: { id: SleepEventType; icon: typeof Moon }[] = [
   { id: 'morning_wake', icon: Sun },
 ]
 
-function nudgeHhmm(hhmm: string, deltaMin: number): string {
-  const [h, m] = hhmm.split(':').map(Number)
-  const total = (((h || 0) * 60 + (m || 0) + deltaMin) % 1440 + 1440) % 1440
-  const nh = Math.floor(total / 60)
-  const nm = total % 60
-  return `${String(nh).padStart(2, '0')}:${String(nm).padStart(2, '0')}`
-}
-
 export function SleepEventSheet({
   isOpen,
-  nightDateKey,
   editingEvent,
   defaultType = 'fell_asleep',
   defaultCarried = false,
+  defaultTimestamp,
   onSave,
   onDelete,
   onClose,
 }: SleepEventSheetProps) {
   const [type, setType] = useState<SleepEventType>(defaultType)
+  const [dateKey, setDateKey] = useState(() => toLocalDateKey())
   const [timeStr, setTimeStr] = useState(() => timestampToTimeInput(Date.now()))
   const [carried, setCarried] = useState<boolean>(defaultCarried)
   const [note, setNote] = useState('')
@@ -57,23 +51,39 @@ export function SleepEventSheet({
     if (!isOpen) return
     if (editingEvent) {
       setType(editingEvent.type)
+      setDateKey(toLocalDateKey(new Date(editingEvent.timestamp)))
       setTimeStr(timestampToTimeInput(editingEvent.timestamp))
       setCarried(editingEvent.carried ?? editingEvent.type === 'carried')
       setNote(editingEvent.note || '')
     } else {
+      const ts = defaultTimestamp ?? Date.now()
       setType(defaultType)
-      setTimeStr(timestampToTimeInput(Date.now()))
+      setDateKey(toLocalDateKey(new Date(ts)))
+      setTimeStr(timestampToTimeInput(ts))
       setCarried(defaultCarried)
       setNote('')
     }
-  }, [isOpen, editingEvent, defaultType, defaultCarried])
+  }, [isOpen, editingEvent, defaultType, defaultCarried, defaultTimestamp])
+
+  const nudgeMinutes = (deltaMin: number) => {
+    const currTs = dateAndTimeToTimestamp(dateKey, timeStr)
+    const nextTs = currTs + deltaMin * 60_000
+    setDateKey(toLocalDateKey(new Date(nextTs)))
+    setTimeStr(timestampToTimeInput(nextTs))
+  }
+
+  const handleSetNow = () => {
+    const now = Date.now()
+    setDateKey(toLocalDateKey(new Date(now)))
+    setTimeStr(timestampToTimeInput(now))
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isSaving) return
     setIsSaving(true)
     try {
-      const timestamp = timeInputToEventTimestamp(nightDateKey, timeStr, type)
+      const timestamp = dateAndTimeToTimestamp(dateKey, timeStr)
       const supportsCarried = type === 'fell_asleep' || type === 'nap_start'
       const payload: Omit<SleepEvent, 'id'> = {
         type,
@@ -88,12 +98,13 @@ export function SleepEventSheet({
     }
   }
 
-  const isNapType = type === 'nap_start' || type === 'nap_end'
+  const today = toLocalDateKey()
+  const yesterday = addDays(today, -1)
 
   return (
     <BottomSheet
       isOpen={isOpen}
-      title={editingEvent ? 'Edit Sleep Event' : 'Log Sleep Event'}
+      title={editingEvent ? 'Edit Sleep Event' : 'Add Sleep Event'}
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="sleep-sheet-form">
@@ -118,10 +129,39 @@ export function SleepEventSheet({
         </div>
 
         <div>
+          <label className="field-label" htmlFor="sleep-event-date">
+            Date (auto-filled · change anytime)
+          </label>
+          <div className="sleep-time-row">
+            <input
+              id="sleep-event-date"
+              type="date"
+              className="text-input mono-num sleep-time-input"
+              value={dateKey}
+              max={today}
+              onChange={(e) => e.target.value && setDateKey(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className={`choice-chip ${dateKey === yesterday ? 'selected' : ''}`}
+              onClick={() => setDateKey(yesterday)}
+            >
+              Yesterday
+            </button>
+            <button
+              type="button"
+              className={`choice-chip ${dateKey === today ? 'selected' : ''}`}
+              onClick={() => setDateKey(today)}
+            >
+              Today
+            </button>
+          </div>
+        </div>
+
+        <div>
           <label className="field-label" htmlFor="sleep-event-time">
-            {isNapType
-              ? 'Daytime nap clock time'
-              : 'Time (evening 12p–11:59p · overnight 12a–11:59a)'}
+            Clock time
           </label>
           <div className="sleep-time-row">
             <input
@@ -135,7 +175,7 @@ export function SleepEventSheet({
             <button
               type="button"
               className="choice-chip"
-              onClick={() => setTimeStr(timestampToTimeInput(Date.now()))}
+              onClick={handleSetNow}
             >
               Now
             </button>
@@ -146,7 +186,7 @@ export function SleepEventSheet({
                 key={delta}
                 type="button"
                 className="sleep-nudge-btn mono-num"
-                onClick={() => setTimeStr((prev) => nudgeHhmm(prev, delta))}
+                onClick={() => nudgeMinutes(delta)}
               >
                 {delta > 0 ? `+${delta}m` : `${delta}m`}
               </button>
@@ -170,7 +210,7 @@ export function SleepEventSheet({
                 className={`choice-chip ${!carried ? 'selected' : ''}`}
                 onClick={() => setCarried(false)}
               >
-                Not carried (independent)
+                Not carried (solo)
               </button>
             </div>
           </div>

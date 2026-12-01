@@ -435,11 +435,9 @@ export function useWellnessData() {
   }, [])
 
   const addSleepEvent = useCallback(
-    async (
-      nightDateKey: string,
-      input: Omit<SleepEvent, 'id'>,
-    ) => {
-      const night = getOrCreateNight(nightDateKey)
+    async (input: Omit<SleepEvent, 'id'>) => {
+      const targetDateKey = toLocalDateKey(new Date(input.timestamp))
+      const night = getOrCreateNight(targetDateKey)
       const newEvent: SleepEvent = {
         ...input,
         id: createUuid('slp_ev'),
@@ -464,17 +462,39 @@ export function useWellnessData() {
 
   const updateSleepEvent = useCallback(
     async (
-      nightDateKey: string,
       eventId: string,
       patch: Partial<Omit<SleepEvent, 'id'>>,
       options?: { silent?: boolean },
     ) => {
-      const night = getOrCreateNight(nightDateKey)
-      const nextEvents = night.events.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev))
-      await upsertSleepNight({
-        ...night,
-        events: nextEvents,
-      })
+      const sourceNight = sleepNightsRef.current.find((n) =>
+        n.events.some((ev) => ev.id === eventId),
+      )
+      if (!sourceNight) return
+
+      const existing = sourceNight.events.find((ev) => ev.id === eventId)
+      if (!existing) return
+
+      const updated: SleepEvent = { ...existing, ...patch }
+      const targetDateKey = toLocalDateKey(new Date(updated.timestamp))
+
+      if (targetDateKey === sourceNight.nightDateKey) {
+        await upsertSleepNight({
+          ...sourceNight,
+          events: sourceNight.events.map((ev) => (ev.id === eventId ? updated : ev)),
+        })
+      } else {
+        // Move event cleanly to the new calendar date record while preserving both records
+        await upsertSleepNight({
+          ...sourceNight,
+          events: sourceNight.events.filter((ev) => ev.id !== eventId),
+        })
+        const destNight = getOrCreateNight(targetDateKey)
+        await upsertSleepNight({
+          ...destNight,
+          events: [...destNight.events.filter((ev) => ev.id !== eventId), updated],
+        })
+      }
+
       triggerSubtleHaptic(10)
       if (!options?.silent) {
         showToast('Updated sleep event')
@@ -484,21 +504,24 @@ export function useWellnessData() {
   )
 
   const removeSleepEvent = useCallback(
-    async (nightDateKey: string, eventId: string) => {
-      const night = sleepNightsRef.current.find((n) => n.nightDateKey === nightDateKey)
-      if (!night) return
-      const removed = night.events.find((ev) => ev.id === eventId)
+    async (eventId: string) => {
+      const sourceNight = sleepNightsRef.current.find((n) =>
+        n.events.some((ev) => ev.id === eventId),
+      )
+      if (!sourceNight) return
+      const removed = sourceNight.events.find((ev) => ev.id === eventId)
       if (!removed) return
 
+      const originalKey = sourceNight.nightDateKey
       await upsertSleepNight({
-        ...night,
-        events: night.events.filter((ev) => ev.id !== eventId),
+        ...sourceNight,
+        events: sourceNight.events.filter((ev) => ev.id !== eventId),
       })
 
       showToast(`Removed ${SLEEP_EVENT_META[removed.type].shortLabel}`, {
         label: 'Undo',
         fn: () => {
-          const currentNight = getOrCreateNight(nightDateKey)
+          const currentNight = getOrCreateNight(originalKey)
           upsertSleepNight({
             ...currentNight,
             events: [...currentNight.events, removed],

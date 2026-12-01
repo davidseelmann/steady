@@ -3,6 +3,9 @@ import {
   analyzeSleepNight,
   computeMedian,
   computeSleepAnalytics,
+  dateAndTimeToTimestamp,
+  extractContinuousFlow,
+  flattenSleepEvents,
   formatNightMinutes,
   formatSleepDuration,
   getCurrentSleepState,
@@ -234,5 +237,71 @@ describe('Daughter Sleep Analytics Engine', () => {
     const loaded = await loadAllWellnessData()
     expect(loaded.sleepNights).toHaveLength(3)
     expect(loaded.sleepNights[0].events.length).toBeGreaterThan(0)
+  })
+
+  it('seamlessly pairs continuous events stored on separate calendar dates across midnight without losing data', () => {
+    const nov30: SleepNightLog = {
+      id: '2026-11-30',
+      nightDateKey: '2026-11-30',
+      moodTags: [],
+      isSick: false,
+      dinnerIntake: 'well',
+      updatedAt: Date.now(),
+      events: [
+        { id: 'c1', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-11-30', '19:30') },
+        {
+          id: 'c2',
+          type: 'fell_asleep',
+          timestamp: dateAndTimeToTimestamp('2026-11-30', '19:50'),
+          carried: false,
+        },
+      ],
+    }
+
+    // Overnight waking (02:15), 7:00 AM wake-up, and morning nap all stored under Dec 1 calendar date!
+    const dec01: SleepNightLog = {
+      id: '2026-12-01',
+      nightDateKey: '2026-12-01',
+      moodTags: [],
+      updatedAt: Date.now(),
+      events: [
+        { id: 'c3', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-01', '02:15') },
+        {
+          id: 'c4',
+          type: 'fell_asleep',
+          timestamp: dateAndTimeToTimestamp('2026-12-01', '02:30'),
+          carried: true,
+        },
+        { id: 'c5', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-01', '07:00') },
+        {
+          id: 'c6',
+          type: 'nap_start',
+          timestamp: dateAndTimeToTimestamp('2026-12-01', '10:15'),
+          carried: false,
+        },
+        { id: 'c7', type: 'nap_end', timestamp: dateAndTimeToTimestamp('2026-12-01', '11:30') },
+      ],
+    }
+
+    const flat = flattenSleepEvents([nov30, dec01])
+    expect(flat).toHaveLength(7)
+
+    const flow = extractContinuousFlow(flat, dateAndTimeToTimestamp('2026-12-01', '12:00'))
+    expect(flow.segments).toHaveLength(3) // 2 night stretches + 1 nap
+    expect(flow.wakeBands[0].durationMin).toBe(195) // 07:00 -> 10:15 = 3h 15m
+
+    const report = computeSleepAnalytics([nov30, dec01])
+    const nov30Metrics = report.nightMetrics.find((m) => m.nightDateKey === '2026-11-30')!
+    const dec01Metrics = report.nightMetrics.find((m) => m.nightDateKey === '2026-12-01')!
+
+    // Nov 30 night: 19:50->02:15 (385m) + 02:30->07:00 (270m) = 655m (10h 55m), 1 waking, 20m onset
+    expect(nov30Metrics.totalSleepMin).toBe(655)
+    expect(nov30Metrics.nightWakings).toBe(1)
+    expect(nov30Metrics.onsetLatencyMin).toBe(20)
+    expect(nov30Metrics.dinnerIntake).toBe('well')
+
+    // Dec 1 day: 75m nap + 3h 15m WW1 linked from 7:00 AM wake-up!
+    expect(dec01Metrics.totalNapMin).toBe(75)
+    expect(dec01Metrics.wakeWindows[0].durationMin).toBe(195)
   })
 })

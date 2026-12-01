@@ -1,155 +1,210 @@
-import type { SleepEvent, SleepNightMetrics } from '../../types/wellness'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { SleepEvent } from '../../types/wellness'
 import { formatTimeOfDay } from '../../domain/dateUtils'
 import {
+  type ContinuousFlowSummary,
+  type LiveSleepState,
   formatSleepDuration,
-  timestampToDayClockMinutes,
 } from '../../domain/sleepAnalytics'
 
-export type RibbonScope = 'all' | 'day' | 'night'
+export type FlowWindowHours = 24 | 48
 
 interface DayNightRibbonProps {
-  nightDateKey: string
-  metrics: SleepNightMetrics | null
-  sortedEvents: SleepEvent[]
-  scope: RibbonScope
-  onChangeScope: (scope: RibbonScope) => void
-  optimalWindow?: { minMinutes: number; maxMinutes: number; label: string } | null
+  allSortedEvents: SleepEvent[]
+  flow: ContinuousFlowSummary
+  liveState: LiveSleepState
+  windowHours: FlowWindowHours
+  onChangeWindowHours: (hours: FlowWindowHours) => void
+  shiftHours: number // 0 = ending Now; -24 = 24h earlier, etc.
+  onChangeShiftHours: (shift: number) => void
+  nowMs: number
   selectedEventId: string | null
   onSelectEvent: (eventId: string) => void
 }
 
+function formatAxisTick(ts: number): string {
+  const dt = new Date(ts)
+  const h = dt.getHours()
+  if (h === 0) return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  if (h === 12) return '12p'
+  return h > 12 ? `${h - 12}p` : `${h}a`
+}
+
 export function DayNightRibbon({
-  nightDateKey,
-  metrics,
-  sortedEvents,
-  scope,
-  onChangeScope,
-  optimalWindow,
+  allSortedEvents,
+  flow,
+  liveState,
+  windowHours,
+  onChangeWindowHours,
+  shiftHours,
+  onChangeShiftHours,
+  nowMs,
   selectedEventId,
   onSelectEvent,
 }: DayNightRibbonProps) {
-  // Coordinate bounds in minutes since nightDateKey 00:00:
-  // 'all'   = 6:00 AM (360) -> next day 8:00 AM (1920) [26h span]
-  // 'day'   = 6:00 AM (360) -> 8:00 PM (1200)          [14h span]
-  // 'night' = 6:00 PM (1080) -> next day 8:00 AM (1920)[14h span]
-  const startMin = scope === 'night' ? 1080 : 360
-  const endMin = scope === 'day' ? 1200 : 1920
-  const span = endMin - startMin
+  const windowEndTs = nowMs + shiftHours * 3_600_000
+  const windowStartTs = windowEndTs - windowHours * 3_600_000
+  const spanMs = windowEndTs - windowStartTs
 
-  const toPct = (clockMin: number) =>
-    Math.max(0, Math.min(100, ((clockMin - startMin) / span) * 100))
+  const toPct = (ts: number) =>
+    Math.max(0, Math.min(100, ((ts - windowStartTs) / spanMs) * 100))
 
-  const tickHours =
-    scope === 'all'
-      ? [
-          { min: 360, lbl: '6a' },
-          { min: 720, lbl: '12p' },
-          { min: 1080, lbl: '6p' },
-          { min: 1440, lbl: '12a' },
-          { min: 1800, lbl: '6a' },
-        ]
-      : scope === 'day'
-        ? [
-            { min: 360, lbl: '6a' },
-            { min: 540, lbl: '9a' },
-            { min: 720, lbl: '12p' },
-            { min: 900, lbl: '3p' },
-            { min: 1080, lbl: '6p' },
-          ]
-        : [
-            { min: 1080, lbl: '6p' },
-            { min: 1260, lbl: '9p' },
-            { min: 1440, lbl: '12a' },
-            { min: 1620, lbl: '3a' },
-            { min: 1800, lbl: '6a' },
-          ]
+  // Compute subtle nighttime bands (7:00 PM -> 7:00 AM) that overlap [windowStartTs, windowEndTs]
+  const nightBands: { left: number; width: number; key: string }[] = []
+  const scanStart = new Date(windowStartTs)
+  scanStart.setHours(0, 0, 0, 0)
+  scanStart.setDate(scanStart.getDate() - 1)
+  for (let d = 0; d < 5; d++) {
+    const evening = new Date(scanStart)
+    evening.setDate(scanStart.getDate() + d)
+    evening.setHours(19, 0, 0, 0)
+    const nextMorning = new Date(evening.getTime() + 12 * 3_600_000)
+    const ovStart = Math.max(evening.getTime(), windowStartTs)
+    const ovEnd = Math.min(nextMorning.getTime(), windowEndTs)
+    if (ovEnd > ovStart) {
+      const l = toPct(ovStart)
+      const r = toPct(ovEnd)
+      nightBands.push({ left: l, width: r - l, key: `nb_${d}` })
+    }
+  }
 
-  const allSegments = [
-    ...(metrics?.napSegments || []),
-    ...(metrics?.sleepSegments || []),
-  ]
+  // Generate clean 6-hour (for 24h) or 12-hour (for 48h) axis ticks aligned to clock boundaries
+  const stepHours = windowHours === 24 ? 6 : 12
+  const ticks: { ts: number; label: string }[] = []
+  const firstTick = new Date(windowStartTs)
+  firstTick.setMinutes(0, 0, 0)
+  const rem = firstTick.getHours() % stepHours
+  if (rem !== 0) {
+    firstTick.setHours(firstTick.getHours() + (stepHours - rem))
+  } else if (firstTick.getTime() < windowStartTs) {
+    firstTick.setHours(firstTick.getHours() + stepHours)
+  }
+  for (let t = firstTick.getTime(); t <= windowEndTs; t += stepHours * 3_600_000) {
+    ticks.push({ ts: t, label: formatAxisTick(t) })
+  }
 
-  const wakingEvents = sortedEvents.filter(
-    (e) => e.type === 'woke_up' || e.type === 'went_to_room' || e.type === 'carried',
+  // Compute totals for the currently visible 24h slice (ending at windowEndTs)
+  const sliceStartTs = windowEndTs - 24 * 3_600_000
+  let sliceTotalSleepMin = 0
+  let sliceNapMin = 0
+  for (const seg of flow.segments) {
+    const ovS = Math.max(seg.startTs, sliceStartTs)
+    const ovE = Math.min(seg.endTs, windowEndTs)
+    if (ovE > ovS) {
+      const m = Math.round((ovE - ovS) / 60_000)
+      sliceTotalSleepMin += m
+      if (seg.isNap) sliceNapMin += m
+    }
+  }
+  const sliceWakings = allSortedEvents.filter(
+    (e) => e.type === 'woke_up' && e.timestamp >= sliceStartTs && e.timestamp <= windowEndTs,
+  ).length
+
+  const pointEvents = allSortedEvents.filter(
+    (e) =>
+      e.timestamp >= windowStartTs &&
+      e.timestamp <= windowEndTs &&
+      (e.type === 'woke_up' || e.type === 'went_to_room' || e.type === 'carried'),
   )
 
-  const preBedInSweetSpot =
-    optimalWindow &&
-    metrics?.preBedWakeWindowMin !== null &&
-    metrics?.preBedWakeWindowMin !== undefined &&
-    metrics.preBedWakeWindowMin >= optimalWindow.minMinutes &&
-    metrics.preBedWakeWindowMin <= optimalWindow.maxMinutes
+  const rangeSubtitle =
+    shiftHours === 0
+      ? `Continuous · ending now`
+      : `${new Date(windowStartTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${new Date(windowEndTs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
 
   return (
-    <section className="surface-card" aria-label="Visual day and night sleep overview">
+    <section className="surface-card" aria-label="Continuous sleep flow overview">
       <div className="section-header" style={{ alignItems: 'center' }}>
         <div>
-          <h2 className="section-title">Day & Night Overview</h2>
-          <span className="section-subtitle">Tap any block to adjust time</span>
+          <h2 className="section-title">Sleep Flow</h2>
+          <span className="section-subtitle">{rangeSubtitle}</span>
         </div>
-        <div className="sleep-chart-toggle" role="tablist" aria-label="Overview range">
-          {(['all', 'day', 'night'] as RibbonScope[]).map((s) => (
+
+        <div className="flow-header-controls">
+          <button
+            type="button"
+            className="flow-step-btn"
+            onClick={() => onChangeShiftHours(shiftHours - 24)}
+            aria-label="Earlier 24 hours"
+          >
+            <ChevronLeft size={16} />
+          </button>
+          {shiftHours < 0 && (
             <button
-              key={s}
               type="button"
-              role="tab"
-              aria-selected={scope === s}
-              className={`sleep-toggle-btn ${scope === s ? 'active' : ''}`}
-              onClick={() => onChangeScope(s)}
+              className="flow-live-btn"
+              onClick={() => onChangeShiftHours(0)}
             >
-              {s === 'all' ? '24h' : s === 'day' ? 'Day' : 'Night'}
+              Now
             </button>
-          ))}
+          )}
+          <button
+            type="button"
+            className="flow-step-btn"
+            disabled={shiftHours >= 0}
+            onClick={() => onChangeShiftHours(Math.min(0, shiftHours + 24))}
+            aria-label="Later 24 hours"
+          >
+            <ChevronRight size={16} />
+          </button>
+          <div className="sleep-chart-toggle" role="tablist" aria-label="Window span">
+            {([24, 48] as FlowWindowHours[]).map((hrs) => (
+              <button
+                key={hrs}
+                type="button"
+                role="tab"
+                aria-selected={windowHours === hrs}
+                className={`sleep-toggle-btn ${windowHours === hrs ? 'active' : ''}`}
+                onClick={() => onChangeWindowHours(hrs)}
+              >
+                {hrs}h
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* 24h / Day / Night Visual Ribbon */}
+      {/* Continuous Rolling Ribbon */}
       <div className="sleep-ribbon-wrap">
         <div className="sleep-ribbon-track">
-          {/* Subtle night background shading from 7:00 PM (1140) to 7:00 AM (1860) */}
-          {scope !== 'day' && (
+          {/* Nighttime shading (7 PM – 7 AM) */}
+          {nightBands.map((b) => (
             <div
+              key={b.key}
               className="sleep-ribbon-night-bg"
-              style={{
-                left: `${toPct(1140)}%`,
-                width: `${Math.max(0, toPct(1860) - toPct(1140))}%`,
-              }}
+              style={{ left: `${b.left}%`, width: `${b.width}%` }}
             />
-          )}
+          ))}
 
-          {/* Wake window subtle bands */}
-          {metrics?.wakeWindows.map((ww) => {
-            const sMin = timestampToDayClockMinutes(nightDateKey, ww.startTs)
-            const eMin = timestampToDayClockMinutes(nightDateKey, ww.endTs)
-            if (eMin <= startMin || sMin >= endMin) return null
-            const left = toPct(sMin)
-            const right = toPct(eMin)
-            const w = right - left
+          {/* Wake window bands */}
+          {flow.wakeBands.map((ww, idx) => {
+            if (ww.endTs <= windowStartTs || ww.startTs >= windowEndTs) return null
+            const l = toPct(ww.startTs)
+            const r = toPct(ww.endTs)
+            const w = r - l
             if (w < 2) return null
             return (
               <div
-                key={`ww_${ww.index}`}
+                key={`ww_${idx}`}
                 className={`sleep-ribbon-ww ${ww.isPreBed ? 'prebed' : ''}`}
-                style={{ left: `${left}%`, width: `${w}%` }}
-                title={`${ww.label}: ${formatSleepDuration(ww.durationMin)}`}
+                style={{ left: `${l}%`, width: `${w}%` }}
+                title={`Wake window: ${formatSleepDuration(ww.durationMin)}`}
               >
-                {w >= 13 && (
+                {w >= 14 && (
                   <span className="sleep-ribbon-ww-lbl mono-num">
-                    {formatSleepDuration(ww.durationMin)}
+                    WW {formatSleepDuration(ww.durationMin)}
                   </span>
                 )}
               </div>
             )
           })}
 
-          {/* Sleep & Nap blocks (interactive tap to jump to inline time editor) */}
-          {allSegments.map((seg, idx) => {
-            const sMin = timestampToDayClockMinutes(nightDateKey, seg.startTs)
-            const eMin = timestampToDayClockMinutes(nightDateKey, seg.endTs)
-            if (eMin <= startMin || sMin >= endMin) return null
-            const left = toPct(sMin)
-            const right = toPct(eMin)
-            const widthPct = Math.max(2.2, right - left)
+          {/* Sleep & Nap blocks (including live in-progress sleep) */}
+          {flow.segments.map((seg, idx) => {
+            if (seg.endTs <= windowStartTs || seg.startTs >= windowEndTs) return null
+            const l = toPct(seg.startTs)
+            const r = toPct(seg.endTs)
+            const w = Math.max(2.2, r - l)
             const isSelected =
               selectedEventId !== null &&
               (selectedEventId === seg.startEventId || selectedEventId === seg.endEventId)
@@ -157,14 +212,14 @@ export function DayNightRibbon({
 
             return (
               <button
-                key={`seg_${idx}`}
+                key={`seg_${idx}_${seg.startEventId}`}
                 type="button"
-                className={`sleep-ribbon-block ${toneClass} ${isSelected ? 'selected' : ''}`}
-                style={{ left: `${left}%`, width: `${widthPct}%` }}
-                onClick={() => seg.startEventId && onSelectEvent(seg.startEventId)}
-                aria-label={`${seg.isNap ? 'Nap' : 'Night sleep'} ${formatTimeOfDay(seg.startTs)} to ${formatTimeOfDay(seg.endTs)}, ${formatSleepDuration(seg.durationMin)}`}
+                className={`sleep-ribbon-block ${toneClass} ${seg.isLive ? 'is-live' : ''} ${isSelected ? 'selected' : ''}`}
+                style={{ left: `${l}%`, width: `${w}%` }}
+                onClick={() => onSelectEvent(seg.startEventId)}
+                aria-label={`${seg.isNap ? 'Nap' : 'Sleep'} ${formatTimeOfDay(seg.startTs)}${seg.isLive ? ' (in progress)' : ` to ${formatTimeOfDay(seg.endTs)}`}, ${formatSleepDuration(seg.durationMin)}`}
               >
-                {widthPct >= 14 && (
+                {w >= 13 && (
                   <span className="sleep-ribbon-block-lbl mono-num">
                     {formatSleepDuration(seg.durationMin)}
                   </span>
@@ -173,11 +228,9 @@ export function DayNightRibbon({
             )
           })}
 
-          {/* Point event markers (night wakings, went to room) */}
-          {wakingEvents.map((ev) => {
-            const cMin = timestampToDayClockMinutes(nightDateKey, ev.timestamp)
-            if (cMin < startMin || cMin > endMin) return null
-            const left = toPct(cMin)
+          {/* Point pins for night wakings, bedtime room entry, carrying */}
+          {pointEvents.map((ev) => {
+            const left = toPct(ev.timestamp)
             const isSel = selectedEventId === ev.id
             return (
               <button
@@ -193,111 +246,79 @@ export function DayNightRibbon({
           })}
         </div>
 
-        {/* Hour tick ruler */}
+        {/* Clock Axis Ruler */}
         <div className="sleep-ribbon-ruler">
-          {tickHours.map((t) => (
+          {ticks.map((t) => (
             <span
-              key={t.min}
+              key={t.ts}
               className="sleep-ribbon-tick mono-num"
-              style={{ left: `${toPct(t.min)}%` }}
+              style={{ left: `${toPct(t.ts)}%` }}
             >
-              {t.lbl}
+              {t.label}
             </span>
           ))}
         </div>
       </div>
 
-      {/* Compact Day & Night Summary Strip */}
+      {/* Compact Continuous Summary Strip */}
       <div className="sleep-night-pills" style={{ marginTop: 12, marginBottom: 0 }}>
         <div className="sleep-mini-pill">
           <span className="sleep-mini-pill-val mono-num">
-            {metrics && metrics.totalNapMin > 0
-              ? formatSleepDuration(metrics.totalNapMin)
-              : '—'}
+            {sliceTotalSleepMin > 0 ? formatSleepDuration(sliceTotalSleepMin) : '—'}
           </span>
-          <span className="sleep-mini-pill-lbl">
-            {metrics && metrics.napCount > 0
-              ? `${metrics.napCount} ${metrics.napCount === 1 ? 'nap' : 'naps'}`
-              : 'Day naps'}
-          </span>
-        </div>
-
-        <div className={`sleep-mini-pill ${preBedInSweetSpot ? 'is-sweet-spot' : ''}`}>
-          <span className="sleep-mini-pill-val mono-num">
-            {metrics?.preBedWakeWindowMin !== null && metrics?.preBedWakeWindowMin !== undefined
-              ? formatSleepDuration(metrics.preBedWakeWindowMin)
-              : '—'}
-          </span>
-          <span className="sleep-mini-pill-lbl">
-            {preBedInSweetSpot ? 'Pre-bed ✓' : 'Pre-bed WW'}
-          </span>
+          <span className="sleep-mini-pill-lbl">24h sleep</span>
         </div>
 
         <div className="sleep-mini-pill">
           <span className="sleep-mini-pill-val mono-num">
-            {metrics && metrics.totalSleepMin > 0
-              ? formatSleepDuration(metrics.totalSleepMin)
-              : '—'}
+            {sliceNapMin > 0 ? formatSleepDuration(sliceNapMin) : '—'}
           </span>
-          <span className="sleep-mini-pill-lbl">Night sleep</span>
+          <span className="sleep-mini-pill-lbl">24h naps</span>
         </div>
 
         <div className="sleep-mini-pill">
-          <span className="sleep-mini-pill-val mono-num">
-            {metrics ? metrics.nightWakings : 0}
-          </span>
+          <span className="sleep-mini-pill-val mono-num">{sliceWakings}</span>
           <span className="sleep-mini-pill-lbl">Wakings</span>
+        </div>
+
+        <div className="sleep-mini-pill">
+          <span className="sleep-mini-pill-val mono-num">
+            {liveState.elapsedMin !== null ? formatSleepDuration(liveState.elapsedMin) : '—'}
+          </span>
+          <span className="sleep-mini-pill-lbl">
+            {liveState.phase === 'asleep_night'
+              ? 'Asleep'
+              : liveState.phase === 'napping'
+                ? 'Napping'
+                : liveState.phase === 'in_room'
+                  ? 'In room'
+                  : 'Awake WW'}
+          </span>
         </div>
       </div>
 
-      {/* Wake window & day state chips when available */}
-      {metrics &&
-        (metrics.wakeWindows.length > 0 ||
-          metrics.isSick !== undefined ||
-          metrics.dinnerIntake !== undefined ||
-          metrics.isTeething === true) && (
-          <div className="sleep-ww-strip">
-            {metrics.wakeWindows.map((ww) => (
-              <span
-                key={ww.index}
-                className={`sleep-ww-chip ${ww.isPreBed ? 'prebed' : ''}`}
-              >
-                <span className="sleep-ww-chip-name">{ww.label}</span>
-                <strong className="mono-num">{formatSleepDuration(ww.durationMin)}</strong>
-              </span>
-            ))}
-            {metrics.isSick === true && (
-              <span className="sleep-ww-chip state-alert">
-                <strong>Sick</strong>
-              </span>
-            )}
-            {metrics.dinnerIntake && (
-              <span
-                className={`sleep-ww-chip ${
-                  metrics.dinnerIntake === 'well'
-                    ? 'state-good'
-                    : metrics.dinnerIntake === 'little'
-                      ? 'state-alert'
-                      : ''
-                }`}
-              >
-                <span className="sleep-ww-chip-name">Dinner</span>
-                <strong>
-                  {metrics.dinnerIntake === 'well'
-                    ? 'Ate well'
-                    : metrics.dinnerIntake === 'little'
-                      ? 'Little'
-                      : 'Normal'}
-                </strong>
-              </span>
-            )}
-            {metrics.isTeething === true && (
-              <span className="sleep-ww-chip state-alert">
-                <strong>Teething</strong>
-              </span>
-            )}
-          </div>
-        )}
+      {/* Ribbon Legend */}
+      <div className="heatmap-legend" style={{ marginTop: 10 }}>
+        <span className="legend-swatch">
+          <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
+          Solo sleep
+        </span>
+        <span className="legend-swatch">
+          <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
+          Carried
+        </span>
+        <span className="legend-swatch">
+          <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
+          Nap
+        </span>
+        <span className="legend-swatch">
+          <span
+            className="swatch-box"
+            style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
+          />
+          Waking
+        </span>
+      </div>
     </section>
   )
 }

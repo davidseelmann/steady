@@ -94,6 +94,18 @@ export function timeInputToEventTimestamp(
 }
 
 /**
+ * Converts an explicit calendar date (YYYY-MM-DD) and local HH:MM string into an epoch timestamp.
+ * Completely unambiguous across midnight.
+ */
+export function dateAndTimeToTimestamp(dateKey: string, hhmm: string): number {
+  const [rawH, rawM] = hhmm.split(':').map(Number)
+  const hours = Number.isFinite(rawH) ? Math.max(0, Math.min(23, rawH)) : 20
+  const mins = Number.isFinite(rawM) ? Math.max(0, Math.min(59, rawM)) : 0
+  const dt = parseLocalDateKey(dateKey)
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), hours, mins, 0, 0).getTime()
+}
+
+/**
  * Formats an epoch timestamp as HH:MM (24h) for `<input type="time" />`.
  */
 export function timestampToTimeInput(timestamp: number): string {
@@ -101,6 +113,22 @@ export function timestampToTimeInput(timestamp: number): string {
   const h = String(dt.getHours()).padStart(2, '0')
   const m = String(dt.getMinutes()).padStart(2, '0')
   return `${h}:${m}`
+}
+
+/**
+ * Flattens all modular sleep events across every stored SleepNightLog into a single
+ * deduplicated, chronologically sorted continuous stream (preserving 100% of legacy & new data).
+ */
+export function flattenSleepEvents(nights: SleepNightLog[]): SleepEvent[] {
+  const seen = new Map<string, SleepEvent>()
+  for (const night of nights) {
+    for (const ev of night.events) {
+      if (!seen.has(ev.id)) {
+        seen.set(ev.id, ev)
+      }
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.timestamp - b.timestamp)
 }
 
 /**
@@ -172,7 +200,7 @@ export function sortSleepEvents(events: SleepEvent[]): SleepEvent[] {
 }
 
 /**
- * Computes per-event interval labels for displaying on the timeline
+ * Computes per-event interval labels for displaying on the continuous timeline
  * (e.g., "1h 15m nap", "3h 40m wake window", "18m to sleep", "5h 40m stretch").
  */
 export function getEventIntervalAnnotation(
@@ -197,16 +225,19 @@ export function getEventIntervalAnnotation(
 
   const prev = sortedEvents[index - 1]
   const diffMin = Math.round((curr.timestamp - prev.timestamp) / 60_000)
-  if (diffMin <= 0) return null
+  if (diffMin <= 0 || diffMin > 24 * 60) return null
 
   if (curr.type === 'nap_end' && prev.type === 'nap_start') {
     return `${formatSleepDuration(diffMin)} nap`
   }
   if (
     (curr.type === 'nap_start' || curr.type === 'went_to_room' || curr.type === 'fell_asleep') &&
-    prev.type === 'nap_end'
+    (prev.type === 'nap_end' || prev.type === 'morning_wake')
   ) {
-    return `${formatSleepDuration(diffMin)} wake window`
+    if (diffMin <= 16 * 60) {
+      return `${formatSleepDuration(diffMin)} wake window`
+    }
+    return null
   }
   if (curr.type === 'fell_asleep' && (prev.type === 'went_to_room' || prev.type === 'carried')) {
     return `${formatSleepDuration(diffMin)} to sleep`
@@ -220,12 +251,222 @@ export function getEventIntervalAnnotation(
   return `${formatSleepDuration(diffMin)} later`
 }
 
+export interface ContinuousFlowSegment {
+  startEventId: string
+  endEventId?: string
+  startTs: number
+  endTs: number
+  durationMin: number
+  carried: boolean
+  isNap: boolean
+  isLive?: boolean
+}
+
+export interface ContinuousWakeBand {
+  startTs: number
+  endTs: number
+  durationMin: number
+  isPreBed: boolean
+  isLive?: boolean
+}
+
+export interface ContinuousFlowSummary {
+  segments: ContinuousFlowSegment[]
+  wakeBands: ContinuousWakeBand[]
+  totalSleepLast24hMin: number
+  totalNapsLast24hMin: number
+  wakingsLast24h: number
+}
+
 /**
- * Determines her live state for the context-aware One-Thumb Action Dock.
+ * Extracts continuous sleep/nap segments and wake windows across any span of timestamps
+ * without artificial day/night splits, including live in-progress sleep or wake windows.
+ */
+export function extractContinuousFlow(
+  allSortedEvents: SleepEvent[],
+  nowMs: number = Date.now(),
+): ContinuousFlowSummary {
+  const segments: ContinuousFlowSegment[] = []
+  const wakeBands: ContinuousWakeBand[] = []
+
+  let currentNap: SleepEvent | null = null
+  let currentNightSleep: { event: SleepEvent; carried: boolean } | null = null
+  let pendingCarried = false
+  let lastDayWakeTs: number | null = null
+
+  for (const ev of allSortedEvents) {
+    if (ev.type === 'nap_start') {
+      if (lastDayWakeTs !== null) {
+        const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
+        if (wwMin >= 20 && wwMin <= 16 * 60) {
+          wakeBands.push({
+            startTs: lastDayWakeTs,
+            endTs: ev.timestamp,
+            durationMin: wwMin,
+            isPreBed: false,
+          })
+        }
+        lastDayWakeTs = null
+      }
+      if (!currentNap) currentNap = ev
+      pendingCarried = false
+    } else if (ev.type === 'nap_end') {
+      if (currentNap) {
+        const durationMin = Math.max(0, Math.round((ev.timestamp - currentNap.timestamp) / 60_000))
+        if (durationMin > 0 && durationMin <= 8 * 60) {
+          segments.push({
+            startEventId: currentNap.id,
+            endEventId: ev.id,
+            startTs: currentNap.timestamp,
+            endTs: ev.timestamp,
+            durationMin,
+            carried: Boolean(currentNap.carried),
+            isNap: true,
+          })
+        }
+        currentNap = null
+      }
+      lastDayWakeTs = ev.timestamp
+      pendingCarried = false
+    } else if (ev.type === 'went_to_room') {
+      pendingCarried = false
+    } else if (ev.type === 'carried') {
+      pendingCarried = true
+    } else if (ev.type === 'fell_asleep') {
+      const wasCarried = ev.carried !== undefined ? ev.carried : pendingCarried
+      if (lastDayWakeTs !== null) {
+        const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
+        if (wwMin >= 30 && wwMin <= 16 * 60) {
+          wakeBands.push({
+            startTs: lastDayWakeTs,
+            endTs: ev.timestamp,
+            durationMin: wwMin,
+            isPreBed: true,
+          })
+        }
+        lastDayWakeTs = null
+      }
+      if (!currentNightSleep) {
+        currentNightSleep = { event: ev, carried: wasCarried }
+      }
+      pendingCarried = false
+    } else if (ev.type === 'woke_up') {
+      if (currentNightSleep) {
+        const durationMin = Math.max(
+          0,
+          Math.round((ev.timestamp - currentNightSleep.event.timestamp) / 60_000),
+        )
+        if (durationMin > 0 && durationMin <= 16 * 60) {
+          segments.push({
+            startEventId: currentNightSleep.event.id,
+            endEventId: ev.id,
+            startTs: currentNightSleep.event.timestamp,
+            endTs: ev.timestamp,
+            durationMin,
+            carried: currentNightSleep.carried,
+            isNap: false,
+          })
+        }
+        currentNightSleep = null
+      }
+      pendingCarried = false
+    } else if (ev.type === 'morning_wake') {
+      if (currentNightSleep) {
+        const durationMin = Math.max(
+          0,
+          Math.round((ev.timestamp - currentNightSleep.event.timestamp) / 60_000),
+        )
+        if (durationMin > 0 && durationMin <= 16 * 60) {
+          segments.push({
+            startEventId: currentNightSleep.event.id,
+            endEventId: ev.id,
+            startTs: currentNightSleep.event.timestamp,
+            endTs: ev.timestamp,
+            durationMin,
+            carried: currentNightSleep.carried,
+            isNap: false,
+          })
+        }
+        currentNightSleep = null
+      }
+      currentNap = null
+      lastDayWakeTs = ev.timestamp
+      pendingCarried = false
+    }
+  }
+
+  // Add live ongoing nap or night sleep segment if currently in progress (within sensible bounds)
+  if (currentNap && nowMs > currentNap.timestamp) {
+    const durationMin = Math.round((nowMs - currentNap.timestamp) / 60_000)
+    if (durationMin >= 1 && durationMin <= 6 * 60) {
+      segments.push({
+        startEventId: currentNap.id,
+        startTs: currentNap.timestamp,
+        endTs: nowMs,
+        durationMin,
+        carried: Boolean(currentNap.carried),
+        isNap: true,
+        isLive: true,
+      })
+    }
+  } else if (currentNightSleep && nowMs > currentNightSleep.event.timestamp) {
+    const durationMin = Math.round((nowMs - currentNightSleep.event.timestamp) / 60_000)
+    if (durationMin >= 1 && durationMin <= 15 * 60) {
+      segments.push({
+        startEventId: currentNightSleep.event.id,
+        startTs: currentNightSleep.event.timestamp,
+        endTs: nowMs,
+        durationMin,
+        carried: currentNightSleep.carried,
+        isNap: false,
+        isLive: true,
+      })
+    }
+  } else if (lastDayWakeTs !== null && nowMs > lastDayWakeTs) {
+    const wwMin = Math.round((nowMs - lastDayWakeTs) / 60_000)
+    if (wwMin >= 5 && wwMin <= 16 * 60) {
+      wakeBands.push({
+        startTs: lastDayWakeTs,
+        endTs: nowMs,
+        durationMin: wwMin,
+        isPreBed: false,
+        isLive: true,
+      })
+    }
+  }
+
+  const windowStart = nowMs - 24 * 60 * 60_000
+  let totalSleepLast24hMin = 0
+  let totalNapsLast24hMin = 0
+  for (const seg of segments) {
+    const overlapStart = Math.max(seg.startTs, windowStart)
+    const overlapEnd = Math.min(seg.endTs, nowMs)
+    if (overlapEnd > overlapStart) {
+      const mins = Math.round((overlapEnd - overlapStart) / 60_000)
+      totalSleepLast24hMin += mins
+      if (seg.isNap) totalNapsLast24hMin += mins
+    }
+  }
+
+  const wakingsLast24h = allSortedEvents.filter(
+    (e) => e.type === 'woke_up' && e.timestamp >= windowStart && e.timestamp <= nowMs,
+  ).length
+
+  return {
+    segments,
+    wakeBands,
+    totalSleepLast24hMin,
+    totalNapsLast24hMin,
+    wakingsLast24h,
+  }
+}
+
+/**
+ * Determines her live state for the context-aware One-Thumb Action Dock from the continuous event stream.
  */
 export function getCurrentSleepState(
   sortedEvents: SleepEvent[],
-  prevMorningWakeTs: number | null,
+  prevMorningWakeTs: number | null = null,
   nowMs: number = Date.now(),
 ): LiveSleepState {
   const last = sortedEvents[sortedEvents.length - 1]
@@ -284,9 +525,10 @@ export function getCurrentSleepState(
   }
 
   if (last.type === 'went_to_room') {
-    // Find last wake time before bedtime to still show wake window if helpful
-    const lastNapEnd = [...sortedEvents].reverse().find((e) => e.type === 'nap_end')
-    const wakeAnchor = lastNapEnd?.timestamp ?? prevMorningWakeTs
+    const lastDayWake = [...sortedEvents]
+      .reverse()
+      .find((e) => e.type === 'nap_end' || e.type === 'morning_wake')
+    const wakeAnchor = lastDayWake?.timestamp ?? prevMorningWakeTs
     const wwMin =
       wakeAnchor && nowMs > wakeAnchor ? Math.round((nowMs - wakeAnchor) / 60_000) : null
     return {
@@ -304,22 +546,28 @@ export function getCurrentSleepState(
   }
 
   if (last.type === 'carried') {
-    const hasFallenAsleepEarlier = sortedEvents.some((e) => e.type === 'fell_asleep')
+    // Check if the most recent non-carried event was a night waking (meaning middle of the night)
+    const prevNonCarry = [...sortedEvents]
+      .slice(0, -1)
+      .reverse()
+      .find((e) => e.type !== 'carried')
+    const isMiddleOfNight = prevNonCarry?.type === 'woke_up'
     return {
-      phase: hasFallenAsleepEarlier ? 'awake_night' : 'in_room',
+      phase: isMiddleOfNight ? 'awake_night' : 'in_room',
       statusLabel:
         elapsedMin !== null ? `Carrying · ${formatSleepDuration(elapsedMin)}` : 'Carrying',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: 'fell_asleep',
-      suggestedPrimaryLabel: hasFallenAsleepEarlier ? 'Back Asleep' : 'Fell Asleep',
-      suggestedSecondary: hasFallenAsleepEarlier ? 'morning_wake' : 'woke_up',
-      suggestedSecondaryLabel: hasFallenAsleepEarlier ? 'Up for Day' : 'Woke Up',
+      suggestedPrimaryLabel: isMiddleOfNight ? 'Back Asleep' : 'Fell Asleep',
+      suggestedSecondary: isMiddleOfNight ? 'morning_wake' : 'woke_up',
+      suggestedSecondaryLabel: isMiddleOfNight ? 'Up for Day' : 'Woke Up',
     }
   }
 
   if (last.type === 'fell_asleep') {
+    const isMorningHours = nowHour >= 5 && nowHour < 11 && (elapsedMin ?? 0) >= 60
     return {
       phase: 'asleep_night',
       statusLabel:
@@ -327,10 +575,10 @@ export function getCurrentSleepState(
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
-      suggestedPrimary: 'woke_up',
-      suggestedPrimaryLabel: 'Woke Up',
-      suggestedSecondary: 'morning_wake',
-      suggestedSecondaryLabel: 'Up for Day',
+      suggestedPrimary: isMorningHours ? 'morning_wake' : 'woke_up',
+      suggestedPrimaryLabel: isMorningHours ? 'Up for Day' : 'Woke Up',
+      suggestedSecondary: isMorningHours ? 'woke_up' : 'morning_wake',
+      suggestedSecondaryLabel: isMorningHours ? 'Woke Up' : 'Up for Day',
     }
   }
 
@@ -350,17 +598,19 @@ export function getCurrentSleepState(
   }
 
   // morning_wake
+  const isBedtimeHours = nowHour >= 17 || nowHour < 5
+  const validWw = elapsedMin !== null && elapsedMin <= 16 * 60 ? elapsedMin : null
   return {
     phase: 'morning_up',
     statusLabel:
-      elapsedMin !== null ? `Up for day · ${formatSleepDuration(elapsedMin)}` : 'Up for the day',
+      validWw !== null ? `Awake · WW ${formatSleepDuration(validWw)}` : 'Up for the day',
     sinceTs: last.timestamp,
-    elapsedMin,
-    currentWakeWindowMin: elapsedMin,
-    suggestedPrimary: 'nap_start',
-    suggestedPrimaryLabel: 'Start Nap',
-    suggestedSecondary: 'went_to_room',
-    suggestedSecondaryLabel: 'Bedtime',
+    elapsedMin: validWw,
+    currentWakeWindowMin: validWw,
+    suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
+    suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+    suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
+    suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
   }
 }
 
@@ -759,11 +1009,119 @@ const TAG_LABELS: Record<string, string> = {
 }
 
 /**
+ * Reconstructs natural 24h analytical cycles (evening bedtime + overnight wakings + next morning wake + same-day naps)
+ * from the unified continuous event stream, regardless of which calendar date record stored each event.
+ * Guarantees 100% backward compatibility with legacy night-bucketed logs AND new calendar-date continuous logs.
+ */
+function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNightLog[] {
+  const allEvents = flattenSleepEvents(nights)
+  const metaByKey = new Map<string, SleepNightLog>()
+  for (const n of nights) {
+    metaByKey.set(n.nightDateKey, n)
+  }
+
+  const eventsByCycle = new Map<string, SleepEvent[]>()
+  const pushToCycle = (cycleKey: string, ev: SleepEvent) => {
+    const arr = eventsByCycle.get(cycleKey)
+    if (arr) arr.push(ev)
+    else eventsByCycle.set(cycleKey, [ev])
+  }
+
+  let activeNightCycleKey: string | null = null
+  let lastNightEventTs: number | null = null
+
+  for (const ev of allEvents) {
+    const dt = new Date(ev.timestamp)
+    const calKey = toLocalDateKey(dt)
+    const hour = dt.getHours()
+
+    if (ev.type === 'nap_start' || ev.type === 'nap_end') {
+      pushToCycle(calKey, ev)
+      continue
+    }
+
+    const defaultNightKey = hour < 12 ? addDays(calKey, -1) : calKey
+    const withinActiveNight: boolean =
+      activeNightCycleKey !== null &&
+      lastNightEventTs !== null &&
+      ev.timestamp - lastNightEventTs <= 16 * 60 * 60_000
+
+    if (ev.type === 'went_to_room') {
+      activeNightCycleKey = defaultNightKey
+      lastNightEventTs = ev.timestamp
+      pushToCycle(activeNightCycleKey, ev)
+    } else if (ev.type === 'carried') {
+      const targetKey: string =
+        withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
+      if (withinActiveNight) lastNightEventTs = ev.timestamp
+      pushToCycle(targetKey, ev)
+    } else if (ev.type === 'fell_asleep') {
+      if (!withinActiveNight || !activeNightCycleKey) {
+        activeNightCycleKey = defaultNightKey
+      }
+      lastNightEventTs = ev.timestamp
+      pushToCycle(activeNightCycleKey, ev)
+    } else if (ev.type === 'woke_up') {
+      const targetKey: string =
+        withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
+      activeNightCycleKey = targetKey
+      lastNightEventTs = ev.timestamp
+      pushToCycle(targetKey, ev)
+    } else if (ev.type === 'morning_wake') {
+      const targetKey: string =
+        withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
+      pushToCycle(targetKey, ev)
+      activeNightCycleKey = null
+      lastNightEventTs = null
+    }
+  }
+
+  const allCycleKeys = new Set<string>([...eventsByCycle.keys(), ...metaByKey.keys()])
+  const reconstructed: SleepNightLog[] = []
+
+  for (const key of allCycleKeys) {
+    const meta = metaByKey.get(key)
+    const evs = eventsByCycle.get(key) || []
+    const hasMeta =
+      meta !== undefined &&
+      (meta.bedtimeMood !== undefined ||
+        meta.morningMood !== undefined ||
+        meta.isSick !== undefined ||
+        meta.dinnerIntake !== undefined ||
+        meta.isTeething !== undefined ||
+        meta.bathBeforeBed !== undefined ||
+        meta.activeDay !== undefined ||
+        (meta.moodTags && meta.moodTags.length > 0) ||
+        Boolean(meta.note?.trim()))
+
+    if (evs.length === 0 && !hasMeta) continue
+
+    reconstructed.push({
+      id: key,
+      nightDateKey: key,
+      events: evs,
+      bedtimeMood: meta?.bedtimeMood,
+      morningMood: meta?.morningMood,
+      isSick: meta?.isSick,
+      dinnerIntake: meta?.dinnerIntake,
+      isTeething: meta?.isTeething,
+      bathBeforeBed: meta?.bathBeforeBed,
+      activeDay: meta?.activeDay,
+      moodTags: meta?.moodTags || [],
+      note: meta?.note,
+      updatedAt: meta?.updatedAt ?? Date.now(),
+    })
+  }
+
+  return reconstructed.sort((a, b) => a.nightDateKey.localeCompare(b.nightDateKey))
+}
+
+/**
  * Computes aggregate medians, wake-window sweet-spot buckets, multi-variable impacts,
- * and automated pattern insights across all tracked days/nights.
+ * and automated pattern insights across all tracked days/nights from the continuous stream.
  */
 export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsReport {
-  const ordered = [...nights].sort((a, b) => a.nightDateKey.localeCompare(b.nightDateKey))
+  const ordered = reconstructCyclesFromContinuousStream(nights)
   const byKey = new Map<string, SleepNightLog>()
   for (const n of ordered) {
     byKey.set(n.nightDateKey, n)

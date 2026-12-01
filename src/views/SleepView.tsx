@@ -3,6 +3,7 @@ import {
   Baby,
   BarChart3,
   BedDouble,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -36,22 +37,21 @@ import {
   formatFriendlyDate,
   formatTimeOfDay,
   parseLocalDateKey,
+  toLocalDateKey,
 } from '../domain/dateUtils'
 import {
-  analyzeSleepNight,
-  extractMorningWakeTimestamp,
+  dateAndTimeToTimestamp,
+  extractContinuousFlow,
+  flattenSleepEvents,
   formatNightMinutes,
   formatSleepDuration,
   getCurrentSleepState,
-  getDefaultNightDateKey,
   getEventIntervalAnnotation,
-  sortSleepEvents,
-  timeInputToEventTimestamp,
   timestampToTimeInput,
 } from '../domain/sleepAnalytics'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
 import { SleepCharts } from '../components/sleep/SleepCharts'
-import { DayNightRibbon, type RibbonScope } from '../components/sleep/DayNightRibbon'
+import { DayNightRibbon, type FlowWindowHours } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
 import { SleepVariableAnalysis } from '../components/sleep/SleepVariableAnalysis'
 
@@ -59,14 +59,13 @@ interface SleepViewProps {
   todayKey: string
   sleepNights: SleepNightLog[]
   analytics: SleepAnalyticsReport
-  onAddEvent: (nightDateKey: string, input: Omit<SleepEvent, 'id'>) => Promise<unknown>
+  onAddEvent: (input: Omit<SleepEvent, 'id'>) => Promise<unknown>
   onUpdateEvent: (
-    nightDateKey: string,
     eventId: string,
     patch: Partial<Omit<SleepEvent, 'id'>>,
     options?: { silent?: boolean },
   ) => Promise<void>
-  onRemoveEvent: (nightDateKey: string, eventId: string) => Promise<void>
+  onRemoveEvent: (eventId: string) => Promise<void>
   onUpdateNightMeta: (
     nightDateKey: string,
     patch: Partial<
@@ -88,6 +87,7 @@ interface SleepViewProps {
 }
 
 type SleepSubTab = 'log' | 'analysis'
+type FeedFilter = 'all' | 'naps' | 'night'
 
 function getEventIcon(type: SleepEventType) {
   switch (type) {
@@ -118,6 +118,16 @@ function getEventToneClass(type: SleepEventType, carried?: boolean): string {
   return 'sleep'
 }
 
+function formatDividerDate(dateKey: string, todayKey: string): string {
+  const friendly = formatFriendlyDate(dateKey, todayKey)
+  const dt = parseLocalDateKey(dateKey)
+  const full = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+  if (friendly === 'Today' || friendly === 'Yesterday') {
+    return `${friendly} · ${full}`
+  }
+  return full
+}
+
 export function SleepView({
   todayKey,
   sleepNights,
@@ -128,15 +138,17 @@ export function SleepView({
   onUpdateNightMeta,
   onLoadSampleSleep,
 }: SleepViewProps) {
-  const defaultNightKey = useMemo(() => getDefaultNightDateKey(), [])
   const [subTab, setSubTab] = useState<SleepSubTab>('log')
-  const [selectedNightKey, setSelectedNightKey] = useState<string>(defaultNightKey)
-  const [ribbonScope, setRibbonScope] = useState<RibbonScope>('all')
+  const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
+  const [shiftHours, setShiftHours] = useState<number>(0)
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
+  const [visibleCount, setVisibleCount] = useState<number>(16)
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null)
   const [carriedMode, setCarriedMode] = useState<boolean>(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetDefaultType, setSheetDefaultType] = useState<SleepEventType>('fell_asleep')
   const [editingEvent, setEditingEvent] = useState<SleepEvent | null>(null)
+  const [stateDateKey, setStateDateKey] = useState<string>(todayKey)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   // Refresh live wake window / sleep stretch timers every 30s
@@ -145,69 +157,70 @@ export function SleepView({
     return () => window.clearInterval(id)
   }, [])
 
-  const currentNight = useMemo(
-    () => sleepNights.find((n) => n.nightDateKey === selectedNightKey) || null,
-    [sleepNights, selectedNightKey],
-  )
-
-  const prevNight = useMemo(() => {
-    const prevKey = addDays(selectedNightKey, -1)
-    return sleepNights.find((n) => n.nightDateKey === prevKey) || null
-  }, [sleepNights, selectedNightKey])
-
-  const prevMorningWakeTs = useMemo(() => extractMorningWakeTimestamp(prevNight), [prevNight])
-
-  const [noteDraft, setNoteDraft] = useState(currentNight?.note || '')
+  // Keep stateDateKey synced if today rolls over while still on previous today
   useEffect(() => {
-    setNoteDraft(currentNight?.note || '')
-    setExpandedEventId(null)
-  }, [currentNight?.note, selectedNightKey])
+    setStateDateKey((prev) => (prev > todayKey ? todayKey : prev))
+  }, [todayKey])
 
-  const sortedEvents = useMemo(
-    () => (currentNight ? sortSleepEvents(currentNight.events) : []),
-    [currentNight],
+  // Unified chronological stream across ALL stored sessions (zero split, zero data loss!)
+  const allSortedEvents = useMemo(() => flattenSleepEvents(sleepNights), [sleepNights])
+
+  // Continuous flow segments & wake bands for the rolling 24h / 48h ribbon
+  const continuousFlow = useMemo(
+    () => extractContinuousFlow(allSortedEvents, nowMs),
+    [allSortedEvents, nowMs],
   )
 
-  const visibleEvents = useMemo(() => {
-    if (ribbonScope === 'all') return sortedEvents
-    if (ribbonScope === 'day') {
-      return sortedEvents.filter((e) => e.type === 'nap_start' || e.type === 'nap_end')
-    }
-    return sortedEvents.filter((e) => e.type !== 'nap_start' && e.type !== 'nap_end')
-  }, [sortedEvents, ribbonScope])
-
-  const nightMetrics = useMemo(
-    () => (currentNight ? analyzeSleepNight(currentNight, prevNight) : null),
-    [currentNight, prevNight],
-  )
-
+  // Live current state derived from the entire continuous stream
   const liveState = useMemo(
-    () => getCurrentSleepState(sortedEvents, prevMorningWakeTs, nowMs),
-    [sortedEvents, prevMorningWakeTs, nowMs],
+    () => getCurrentSleepState(allSortedEvents, null, nowMs),
+    [allSortedEvents, nowMs],
   )
 
-  const isLiveNight = selectedNightKey === defaultNightKey || selectedNightKey === todayKey
-  const canGoNext = selectedNightKey < todayKey
+  // Reverse-chronological feed (newest at top for instant 1-thumb inspection & time editing)
+  const filteredFeedEvents = useMemo(() => {
+    const filtered = allSortedEvents.filter((ev) => {
+      if (feedFilter === 'naps') return ev.type === 'nap_start' || ev.type === 'nap_end'
+      if (feedFilter === 'night') return ev.type !== 'nap_start' && ev.type !== 'nap_end'
+      return true
+    })
+    return [...filtered].reverse()
+  }, [allSortedEvents, feedFilter])
 
-  const nightDateLabel = useMemo(() => {
-    if (selectedNightKey === todayKey) return 'Today & Tonight'
-    if (selectedNightKey === addDays(todayKey, -1)) return 'Yesterday & Last Night'
-    return formatFriendlyDate(selectedNightKey, todayKey)
-  }, [selectedNightKey, todayKey])
+  const shownFeedEvents = useMemo(
+    () => filteredFeedEvents.slice(0, visibleCount),
+    [filteredFeedEvents, visibleCount],
+  )
 
-  const fullNightSubtitle = useMemo(() => {
-    const dt = parseLocalDateKey(selectedNightKey)
-    return dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-  }, [selectedNightKey])
+  // Index lookup for interval annotations against the full chronological stream
+  const chronologicalIndexById = useMemo(() => {
+    const map = new Map<string, number>()
+    allSortedEvents.forEach((ev, idx) => map.set(ev.id, idx))
+    return map
+  }, [allSortedEvents])
+
+  // Day State & Mood record for stateDateKey
+  const currentStateDay = useMemo(
+    () => sleepNights.find((n) => n.nightDateKey === stateDateKey) || null,
+    [sleepNights, stateDateKey],
+  )
+
+  const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
+  useEffect(() => {
+    setNoteDraft(currentStateDay?.note || '')
+  }, [currentStateDay?.note, stateDateKey])
+
+  const canAdvanceStateDate = stateDateKey < todayKey
 
   const handleDockQuickLog = async (type: SleepEventType, offsetMinutes: number) => {
     const timestamp = Date.now() + offsetMinutes * 60_000
     const supportsCarried = type === 'fell_asleep' || type === 'nap_start'
-    await onAddEvent(selectedNightKey, {
+    await onAddEvent({
       type,
       timestamp,
       carried: supportsCarried ? carriedMode : type === 'carried' ? true : undefined,
     })
+    setShiftHours(0)
   }
 
   const handleOpenCustomSheet = (type: SleepEventType = 'fell_asleep') => {
@@ -223,34 +236,41 @@ export function SleepView({
 
   const handleNudgeEventTime = async (ev: SleepEvent, deltaMinutes: number) => {
     await onUpdateEvent(
-      selectedNightKey,
       ev.id,
       { timestamp: ev.timestamp + deltaMinutes * 60_000 },
       { silent: true },
     )
   }
 
+  const handleDirectDateChange = async (ev: SleepEvent, nextDateKey: string) => {
+    if (!nextDateKey) return
+    const currentTimeStr = timestampToTimeInput(ev.timestamp)
+    const nextTs = dateAndTimeToTimestamp(nextDateKey, currentTimeStr)
+    await onUpdateEvent(ev.id, { timestamp: nextTs }, { silent: true })
+  }
+
   const handleDirectTimeChange = async (ev: SleepEvent, hhmm: string) => {
     if (!hhmm) return
-    const nextTs = timeInputToEventTimestamp(selectedNightKey, hhmm, ev.type)
-    await onUpdateEvent(selectedNightKey, ev.id, { timestamp: nextTs }, { silent: true })
+    const currentDateKey = toLocalDateKey(new Date(ev.timestamp))
+    const nextTs = dateAndTimeToTimestamp(currentDateKey, hhmm)
+    await onUpdateEvent(ev.id, { timestamp: nextTs }, { silent: true })
   }
 
   const handleToggleEventCarried = async (ev: SleepEvent) => {
-    await onUpdateEvent(selectedNightKey, ev.id, { carried: !ev.carried }, { silent: true })
+    await onUpdateEvent(ev.id, { carried: !ev.carried }, { silent: true })
   }
 
   const handleSaveSheet = async (data: Omit<SleepEvent, 'id'>, existingId?: string) => {
     if (existingId) {
-      await onUpdateEvent(selectedNightKey, existingId, data)
+      await onUpdateEvent(existingId, data)
     } else {
-      await onAddEvent(selectedNightKey, data)
+      await onAddEvent(data)
     }
   }
 
   const handleToggleMood = async (field: 'bedtimeMood' | 'morningMood', score: MoodScore) => {
-    const currentVal = currentNight?.[field]
-    await onUpdateNightMeta(selectedNightKey, {
+    const currentVal = currentStateDay?.[field]
+    await onUpdateNightMeta(stateDateKey, {
       [field]: currentVal === score ? undefined : score,
     })
   }
@@ -259,39 +279,59 @@ export function SleepView({
     field: 'isSick' | 'isTeething' | 'bathBeforeBed' | 'activeDay',
     value: boolean,
   ) => {
-    const currentVal = currentNight?.[field]
-    await onUpdateNightMeta(selectedNightKey, {
+    const currentVal = currentStateDay?.[field]
+    await onUpdateNightMeta(stateDateKey, {
       [field]: currentVal === value ? undefined : value,
     })
   }
 
   const handleSetDinnerIntake = async (level: DinnerIntake) => {
-    const currentVal = currentNight?.dinnerIntake
-    await onUpdateNightMeta(selectedNightKey, {
+    const currentVal = currentStateDay?.dinnerIntake
+    await onUpdateNightMeta(stateDateKey, {
       dinnerIntake: currentVal === level ? undefined : level,
     })
   }
 
   const handleToggleTag = async (tagId: string) => {
-    const existingTags = currentNight?.moodTags || []
+    const existingTags = currentStateDay?.moodTags || []
     const nextTags = existingTags.includes(tagId)
       ? existingTags.filter((t) => t !== tagId)
       : [...existingTags, tagId]
-    await onUpdateNightMeta(selectedNightKey, { moodTags: nextTags })
+    await onUpdateNightMeta(stateDateKey, { moodTags: nextTags })
   }
 
   const handleSaveNote = async () => {
     const trimmed = noteDraft.trim()
-    if (trimmed === (currentNight?.note || '')) return
-    await onUpdateNightMeta(selectedNightKey, { note: trimmed || undefined })
+    if (trimmed === (currentStateDay?.note || '')) return
+    await onUpdateNightMeta(stateDateKey, { note: trimmed || undefined })
   }
 
   const handleSelectRibbonEvent = (eventId: string) => {
-    setExpandedEventId((prev) => (prev === eventId ? null : eventId))
-    const el = document.getElementById(`sleep-ev-row-${eventId}`)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // Ensure event is visible in the feed before scrolling to it
+    const idxInFeed = filteredFeedEvents.findIndex((e) => e.id === eventId)
+    if (idxInFeed >= visibleCount) {
+      setVisibleCount(idxInFeed + 8)
     }
+    if (idxInFeed === -1) {
+      setFeedFilter('all')
+    }
+    setExpandedEventId((prev) => (prev === eventId ? null : eventId))
+    window.setTimeout(() => {
+      const el = document.getElementById(`sleep-ev-row-${eventId}`)
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }, 60)
+  }
+
+  const handleOpenNightFromChart = (nightDateKey: string) => {
+    // Shift the continuous ribbon so the selected night is in view, and set Day State date to it
+    const targetEndMs = parseLocalDateKey(addDays(nightDateKey, 1)).setHours(12, 0, 0, 0)
+    const diffHrs = Math.round((targetEndMs - Date.now()) / 3_600_000)
+    setShiftHours(Math.min(0, diffHrs))
+    setStateDateKey(nightDateKey)
+    setSubTab('log')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   return (
@@ -304,13 +344,13 @@ export function SleepView({
         <div className="streak-cluster">
           <span className="stat-pill sleep-pill">
             <Moon size={15} />
-            <span className="mono-num">{analytics.nightsTracked}</span>
-            <span>{analytics.nightsTracked === 1 ? 'day' : 'days'}</span>
+            <span className="mono-num">{allSortedEvents.length}</span>
+            <span>{allSortedEvents.length === 1 ? 'event' : 'events'}</span>
           </span>
         </div>
       </header>
 
-      {/* Clean Sub-tab Switcher: Log & Overview vs Analysis */}
+      {/* Clean Sub-tab Switcher: Log & Flow vs Analysis */}
       <div className="sleep-subtab-wrap">
         <div className="sleep-subtab-bar" role="tablist" aria-label="Sleep section view">
           <button
@@ -322,7 +362,7 @@ export function SleepView({
             onClick={() => setSubTab('log')}
           >
             <Clock size={15} />
-            <span>Log & Overview</span>
+            <span>Flow & Log</span>
           </button>
           <button
             id="sleep-subtab-analysis"
@@ -341,72 +381,29 @@ export function SleepView({
       <main className={`view-container animate-view ${subTab === 'log' ? 'has-thumb-dock' : ''}`}>
         {subTab === 'log' ? (
           <>
-            {/* Day / Night Date Navigator */}
-            <section className="night-nav-bar" aria-label="Select sleep day">
-              <button
-                type="button"
-                className="night-nav-arrow"
-                onClick={() => setSelectedNightKey((prev) => addDays(prev, -1))}
-                aria-label="Previous day"
-              >
-                <ChevronLeft size={18} />
-              </button>
-
-              <div className="night-nav-center">
-                <span className="night-nav-title">{nightDateLabel}</span>
-                <span className="night-nav-date">{fullNightSubtitle}</span>
-              </div>
-
-              <div className="night-nav-right">
-                {selectedNightKey !== defaultNightKey && (
-                  <button
-                    type="button"
-                    className="choice-chip"
-                    style={{ padding: '4px 10px', minHeight: 28, fontSize: '0.74rem' }}
-                    onClick={() => setSelectedNightKey(defaultNightKey)}
-                  >
-                    Today
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="night-nav-arrow"
-                  disabled={!canGoNext}
-                  onClick={() => canGoNext && setSelectedNightKey((prev) => addDays(prev, 1))}
-                  aria-label="Next day"
-                >
-                  <ChevronRight size={18} />
-                </button>
-              </div>
-            </section>
-
-            {/* Visual Day & Night 24h Interactive Overview Ribbon */}
+            {/* Continuous 24h / 48h Visual Flow Ribbon (No artificial day/night split!) */}
             <DayNightRibbon
-              nightDateKey={selectedNightKey}
-              metrics={nightMetrics}
-              sortedEvents={sortedEvents}
-              scope={ribbonScope}
-              onChangeScope={setRibbonScope}
-              optimalWindow={analytics.optimalPreBedWindow}
+              allSortedEvents={allSortedEvents}
+              flow={continuousFlow}
+              liveState={liveState}
+              windowHours={windowHours}
+              onChangeWindowHours={setWindowHours}
+              shiftHours={shiftHours}
+              onChangeShiftHours={setShiftHours}
+              nowMs={nowMs}
               selectedEventId={expandedEventId}
               onSelectEvent={handleSelectRibbonEvent}
             />
 
-            {/* Interactive Timeline with Inline 1-Thumb Time Adjuster */}
-            <section className="surface-card" aria-label="Modular sleep events timeline">
+            {/* Single Continuous Timeline Feed with Automatic Date Dividers & Inline Date+Time Adjuster */}
+            <section className="surface-card" aria-label="Continuous sleep events feed">
               <div className="section-header" style={{ alignItems: 'center' }}>
                 <div>
-                  <h2 className="section-title">
-                    {ribbonScope === 'day'
-                      ? 'Daytime Naps'
-                      : ribbonScope === 'night'
-                        ? 'Night Timeline'
-                        : 'Events Timeline'}
-                  </h2>
+                  <h2 className="section-title">Timeline</h2>
                   <span className="section-subtitle">
-                    {visibleEvents.length > 0
-                      ? 'Tap any event to change time'
-                      : 'Use the thumb bar below to log'}
+                    {allSortedEvents.length > 0
+                      ? 'Auto-dated · tap any row to edit date/time'
+                      : 'Tap the thumb bar below to stamp now'}
                   </span>
                 </div>
                 <button
@@ -416,160 +413,254 @@ export function SleepView({
                   onClick={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
                 >
                   <Clock size={14} />
-                  <span>Add time</span>
+                  <span>Add</span>
                 </button>
               </div>
 
-              {visibleEvents.length === 0 ? (
+              {allSortedEvents.length > 0 && (
+                <div className="chip-group" style={{ marginBottom: 10 }}>
+                  {(
+                    [
+                      { id: 'all', label: 'All flow' },
+                      { id: 'night', label: 'Bedtime & Night' },
+                      { id: 'naps', label: 'Naps' },
+                    ] as { id: FeedFilter; label: string }[]
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
+                      style={{ padding: '4px 11px', minHeight: 30, fontSize: '0.75rem' }}
+                      onClick={() => setFeedFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {shownFeedEvents.length === 0 ? (
                 <div className="empty-state">
                   <p className="empty-state-text">
-                    {sortedEvents.length === 0
-                      ? `No events logged for ${nightDateLabel.toLowerCase()} yet. Tap the thumb button below to log a nap, bedtime, carry, or waking.`
-                      : `No ${ribbonScope === 'day' ? 'daytime nap' : 'night'} events logged yet.`}
+                    {allSortedEvents.length === 0
+                      ? 'No sleep events logged yet. Just tap the thumb bar below whenever she naps, goes to room, is carried, falls asleep, or wakes up — the date and time are added automatically.'
+                      : 'No matching events in this filter.'}
                   </p>
-                  {analytics.nightsTracked === 0 && (
+                  {allSortedEvents.length === 0 && (
                     <button
                       id="load-sample-sleep-btn"
                       type="button"
                       className="secondary-btn"
                       onClick={onLoadSampleSleep}
                     >
-                      Load 14 Sample Days & Nights
+                      Load 14 Sample Days
                     </button>
                   )}
                 </div>
               ) : (
                 <div className="timeline-list">
-                  {visibleEvents.map((ev) => {
-                    const fullIdx = sortedEvents.findIndex((e) => e.id === ev.id)
+                  {shownFeedEvents.map((ev, idx) => {
+                    const evDateKey = toLocalDateKey(new Date(ev.timestamp))
+                    const prevShownDateKey =
+                      idx > 0
+                        ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
+                        : null
+                    const showDateDivider = evDateKey !== prevShownDateKey
+
+                    const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
                     const Icon = getEventIcon(ev.type)
                     const tone = getEventToneClass(ev.type, ev.carried)
-                    const intervalText = getEventIntervalAnnotation(
-                      sortedEvents,
-                      fullIdx,
-                      prevMorningWakeTs,
-                    )
+                    const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
                     const isExpanded = expandedEventId === ev.id
                     const supportsCarried = ev.type === 'fell_asleep' || ev.type === 'nap_start'
 
                     return (
-                      <div
-                        key={ev.id}
-                        id={`sleep-ev-row-${ev.id}`}
-                        className={`sleep-timeline-item ${isExpanded ? 'expanded' : ''}`}
-                      >
-                        <div
-                          className="sleep-timeline-main"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault()
-                              setExpandedEventId(isExpanded ? null : ev.id)
-                            }
-                          }}
-                          aria-expanded={isExpanded}
-                        >
-                          <div className="timeline-left">
-                            <span className={`timeline-marker ${tone}`}>
-                              <Icon size={16} />
-                            </span>
-                            <div className="timeline-body">
-                              <span className="timeline-title">
-                                {SLEEP_EVENT_META[ev.type].label}
-                                {supportsCarried && ev.carried !== undefined && (
-                                  <span
-                                    className={`sleep-inline-badge ${ev.carried ? 'carried' : 'independent'}`}
-                                  >
-                                    {ev.carried ? 'Carried' : 'Solo'}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="timeline-meta">
-                                {intervalText || SLEEP_EVENT_META[ev.type].hint}
-                              </span>
-                              {ev.note && <span className="timeline-note">“{ev.note}”</span>}
-                            </div>
-                          </div>
-
-                          <span className={`sleep-time-pill mono-num ${isExpanded ? 'active' : ''}`}>
-                            {formatTimeOfDay(ev.timestamp)}
-                          </span>
-                        </div>
-
-                        {/* Inline One-Thumb Time Adjuster Drawer */}
-                        {isExpanded && (
-                          <div className="sleep-inline-editor">
-                            <div className="sleep-nudge-bar">
-                              {[-15, -5, -1, 1, 5, 15].map((delta) => (
-                                <button
-                                  key={delta}
-                                  type="button"
-                                  className="sleep-nudge-btn mono-num"
-                                  onClick={() => handleNudgeEventTime(ev, delta)}
-                                >
-                                  {delta > 0 ? `+${delta}m` : `${delta}m`}
-                                </button>
-                              ))}
-                            </div>
-
-                            <div className="sleep-inline-controls">
-                              <label className="sleep-inline-time-picker">
-                                <Clock size={13} />
-                                <input
-                                  type="time"
-                                  className="mono-num"
-                                  value={timestampToTimeInput(ev.timestamp)}
-                                  onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
-                                  aria-label={`Exact time for ${SLEEP_EVENT_META[ev.type].label}`}
-                                />
-                              </label>
-
-                              {supportsCarried && (
-                                <button
-                                  type="button"
-                                  className={`choice-chip ${ev.carried ? 'selected' : ''}`}
-                                  style={{ padding: '6px 10px', minHeight: 34, fontSize: '0.76rem' }}
-                                  onClick={() => handleToggleEventCarried(ev)}
-                                >
-                                  <Baby size={13} />
-                                  <span>{ev.carried ? 'Carried' : 'Solo'}</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                className="icon-ghost-btn sleep-edit-btn"
-                                onClick={() => handleEditEvent(ev)}
-                                aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
-                              >
-                                <Pencil size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                className="icon-ghost-btn"
-                                onClick={() => onRemoveEvent(selectedNightKey, ev.id)}
-                                aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
+                      <div key={ev.id}>
+                        {showDateDivider && (
+                          <div className="flow-date-divider">
+                            <span>{formatDividerDate(evDateKey, todayKey)}</span>
                           </div>
                         )}
+
+                        <div
+                          id={`sleep-ev-row-${ev.id}`}
+                          className={`sleep-timeline-item ${isExpanded ? 'expanded' : ''}`}
+                        >
+                          <div
+                            className="sleep-timeline-main"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                setExpandedEventId(isExpanded ? null : ev.id)
+                              }
+                            }}
+                            aria-expanded={isExpanded}
+                          >
+                            <div className="timeline-left">
+                              <span className={`timeline-marker ${tone}`}>
+                                <Icon size={16} />
+                              </span>
+                              <div className="timeline-body">
+                                <span className="timeline-title">
+                                  {SLEEP_EVENT_META[ev.type].label}
+                                  {supportsCarried && ev.carried !== undefined && (
+                                    <span
+                                      className={`sleep-inline-badge ${ev.carried ? 'carried' : 'independent'}`}
+                                    >
+                                      {ev.carried ? 'Carried' : 'Solo'}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="timeline-meta">
+                                  {intervalText || SLEEP_EVENT_META[ev.type].hint}
+                                </span>
+                                {ev.note && <span className="timeline-note">“{ev.note}”</span>}
+                              </div>
+                            </div>
+
+                            <span className={`sleep-time-pill mono-num ${isExpanded ? 'active' : ''}`}>
+                              {formatTimeOfDay(ev.timestamp)}
+                            </span>
+                          </div>
+
+                          {/* Inline One-Thumb Date & Time Adjuster Drawer */}
+                          {isExpanded && (
+                            <div className="sleep-inline-editor">
+                              <div className="sleep-nudge-bar">
+                                {[-15, -5, -1, 1, 5, 15].map((delta) => (
+                                  <button
+                                    key={delta}
+                                    type="button"
+                                    className="sleep-nudge-btn mono-num"
+                                    onClick={() => handleNudgeEventTime(ev, delta)}
+                                  >
+                                    {delta > 0 ? `+${delta}m` : `${delta}m`}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="sleep-inline-controls">
+                                <label className="sleep-inline-time-picker">
+                                  <Calendar size={13} />
+                                  <input
+                                    type="date"
+                                    className="mono-num"
+                                    value={evDateKey}
+                                    max={todayKey}
+                                    onChange={(e) => handleDirectDateChange(ev, e.target.value)}
+                                    aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
+                                  />
+                                </label>
+
+                                <label className="sleep-inline-time-picker">
+                                  <Clock size={13} />
+                                  <input
+                                    type="time"
+                                    className="mono-num"
+                                    value={timestampToTimeInput(ev.timestamp)}
+                                    onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
+                                    aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="sleep-inline-controls">
+                                {supportsCarried && (
+                                  <button
+                                    type="button"
+                                    className={`choice-chip ${ev.carried ? 'selected' : ''}`}
+                                    style={{
+                                      padding: '6px 10px',
+                                      minHeight: 34,
+                                      fontSize: '0.76rem',
+                                      flex: 1,
+                                    }}
+                                    onClick={() => handleToggleEventCarried(ev)}
+                                  >
+                                    <Baby size={13} />
+                                    <span>{ev.carried ? 'Carried' : 'Not carried (Solo)'}</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  className="icon-ghost-btn sleep-edit-btn"
+                                  onClick={() => handleEditEvent(ev)}
+                                  aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
+                                >
+                                  <Pencil size={15} />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="icon-ghost-btn"
+                                  onClick={() => onRemoveEvent(ev.id)}
+                                  aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )
                   })}
+
+                  {filteredFeedEvents.length > visibleCount && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      style={{ marginTop: 10, width: '100%', justifyContent: 'center' }}
+                      onClick={() => setVisibleCount((c) => c + 20)}
+                    >
+                      Show older events ({filteredFeedEvents.length - visibleCount} more)
+                    </button>
+                  )}
                 </div>
               )}
             </section>
 
-            {/* Day State Modifiers Card (Binary & Dinner Intake) */}
-            <section className="surface-card" aria-label="Day state modifiers">
-              <div className="section-header">
-                <h2 className="section-title">Day State</h2>
-                <span className="section-subtitle">1-tap variables</span>
+            {/* Day State Modifiers & Mood Card (Simple calendar date selector, decoupled from sleep flow) */}
+            <section className="surface-card" aria-label="Day state modifiers and mood">
+              <div className="section-header" style={{ alignItems: 'center' }}>
+                <div>
+                  <h2 className="section-title">Day State & Mood</h2>
+                  <span className="section-subtitle">
+                    {formatDividerDate(stateDateKey, todayKey)}
+                  </span>
+                </div>
+                <div className="flow-header-controls">
+                  <button
+                    type="button"
+                    className="flow-step-btn"
+                    onClick={() => setStateDateKey((d) => addDays(d, -1))}
+                    aria-label="Previous day state"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  {stateDateKey !== todayKey && (
+                    <button
+                      type="button"
+                      className="flow-live-btn"
+                      onClick={() => setStateDateKey(todayKey)}
+                    >
+                      Today
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="flow-step-btn"
+                    disabled={!canAdvanceStateDate}
+                    onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
+                    aria-label="Next day state"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
               </div>
 
               <div className="day-modifiers-stack">
@@ -583,7 +674,7 @@ export function SleepView({
                     <button
                       id="day-state-not-sick"
                       type="button"
-                      className={`day-seg-btn ${currentNight?.isSick === false ? 'active-good' : ''}`}
+                      className={`day-seg-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
                       onClick={() => handleSetBinaryModifier('isSick', false)}
                     >
                       Not sick
@@ -591,7 +682,7 @@ export function SleepView({
                     <button
                       id="day-state-sick"
                       type="button"
-                      className={`day-seg-btn ${currentNight?.isSick === true ? 'active-alert' : ''}`}
+                      className={`day-seg-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
                       onClick={() => handleSetBinaryModifier('isSick', true)}
                     >
                       Sick
@@ -607,7 +698,7 @@ export function SleepView({
                   </span>
                   <div className="day-tri-control" role="group" aria-label="Dinner intake">
                     {DINNER_INTAKE_OPTIONS.map((opt) => {
-                      const active = currentNight?.dinnerIntake === opt.id
+                      const active = currentStateDay?.dinnerIntake === opt.id
                       const activeClass =
                         opt.id === 'well'
                           ? 'active-good'
@@ -638,7 +729,7 @@ export function SleepView({
                       { key: 'activeDay', label: 'Active / outdoors', yesAlert: false },
                     ] as const
                   ).map((item) => {
-                    const val = currentNight?.[item.key]
+                    const val = currentStateDay?.[item.key]
                     return (
                       <div key={item.key} className="day-binary-row">
                         <span className="day-binary-row-lbl">{item.label}</span>
@@ -664,22 +755,12 @@ export function SleepView({
                     )
                   })}
                 </div>
-              </div>
-            </section>
 
-            {/* Daughter's Mood & Context Card */}
-            <section className="surface-card" aria-label="Daughter mood for this night">
-              <div className="section-header">
-                <h2 className="section-title">Her Mood & Context</h2>
-                <span className="section-subtitle">{fullNightSubtitle}</span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div>
+                <div style={{ paddingTop: 6, borderTop: '1px solid var(--hairline)' }}>
                   <span className="field-label">Bedtime mood</span>
                   <div className="sleep-mood-row">
                     {DAUGHTER_MOOD_OPTIONS.map((opt) => {
-                      const selected = currentNight?.bedtimeMood === opt.score
+                      const selected = currentStateDay?.bedtimeMood === opt.score
                       return (
                         <button
                           key={`bed_${opt.score}`}
@@ -699,7 +780,7 @@ export function SleepView({
                   <span className="field-label">Morning wake-up mood</span>
                   <div className="sleep-mood-row">
                     {DAUGHTER_MOOD_OPTIONS.map((opt) => {
-                      const selected = currentNight?.morningMood === opt.score
+                      const selected = currentStateDay?.morningMood === opt.score
                       return (
                         <button
                           key={`am_${opt.score}`}
@@ -716,10 +797,10 @@ export function SleepView({
                 </div>
 
                 <div>
-                  <span className="field-label">Variables & context tags</span>
+                  <span className="field-label">Context tags</span>
                   <div className="chip-group">
                     {SLEEP_CONTEXT_TAGS.map((tag) => {
-                      const active = currentNight?.moodTags.includes(tag.id) ?? false
+                      const active = currentStateDay?.moodTags.includes(tag.id) ?? false
                       return (
                         <button
                           key={tag.id}
@@ -817,7 +898,7 @@ export function SleepView({
               </div>
             </section>
 
-            {/* Automatic Wake-Window Sweet Spot & Multi-Variable Impact Engine */}
+            {/* Automatic Wake-Window Sweet Spot, Dinner Breakdown & Multi-Variable Impact Engine */}
             <SleepVariableAnalysis
               analytics={analytics}
               onLoadSampleSleep={onLoadSampleSleep}
@@ -827,11 +908,7 @@ export function SleepView({
             <SleepCharts
               analytics={analytics}
               todayKey={todayKey}
-              onSelectNight={(dk) => {
-                setSelectedNightKey(dk)
-                setSubTab('log')
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
+              onSelectNight={handleOpenNightFromChart}
             />
 
             {/* Additional Summary Patterns */}
@@ -861,12 +938,10 @@ export function SleepView({
         )}
       </main>
 
-      {/* Inventive Context-Aware One-Thumb Bottom Action Dock */}
+      {/* Always-Live One-Thumb Bottom Action Dock */}
       {subTab === 'log' && (
         <OneThumbSleepDock
           liveState={liveState}
-          isLiveNight={isLiveNight}
-          nightLabel={fullNightSubtitle}
           carriedMode={carriedMode}
           onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
           onQuickLog={handleDockQuickLog}
@@ -876,12 +951,11 @@ export function SleepView({
 
       <SleepEventSheet
         isOpen={sheetOpen}
-        nightDateKey={selectedNightKey}
         editingEvent={editingEvent}
         defaultType={sheetDefaultType}
         defaultCarried={carriedMode}
         onSave={handleSaveSheet}
-        onDelete={(evId) => onRemoveEvent(selectedNightKey, evId)}
+        onDelete={onRemoveEvent}
         onClose={() => {
           setSheetOpen(false)
           setEditingEvent(null)

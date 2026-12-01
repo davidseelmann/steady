@@ -16,8 +16,6 @@ import type { LiveSleepState } from '../../domain/sleepAnalytics'
 
 interface OneThumbSleepDockProps {
   liveState: LiveSleepState
-  isLiveNight: boolean
-  nightLabel: string
   carriedMode: boolean
   onToggleCarriedMode: () => void
   onQuickLog: (type: SleepEventType, offsetMinutes: number) => Promise<void>
@@ -53,8 +51,6 @@ function iconForType(type: SleepEventType) {
 
 export function OneThumbSleepDock({
   liveState,
-  isLiveNight,
-  nightLabel,
   carriedMode,
   onToggleCarriedMode,
   onQuickLog,
@@ -70,11 +66,6 @@ export function OneThumbSleepDock({
     padOpen
 
   const handleTapEvent = async (type: SleepEventType) => {
-    if (!isLiveNight) {
-      setPadOpen(false)
-      onOpenCustomSheet(type)
-      return
-    }
     await onQuickLog(type, offsetMin)
     setOffsetMin(0)
     setPadOpen(false)
@@ -86,9 +77,7 @@ export function OneThumbSleepDock({
       {padOpen && (
         <div className="thumb-pad-sheet">
           <div className="thumb-pad-header">
-            <span className="thumb-pad-title">
-              {isLiveNight ? 'Quick Stamp Any Event' : `Add Event (${nightLabel})`}
-            </span>
+            <span className="thumb-pad-title">Stamp Any Event (auto-dated)</span>
             <button
               type="button"
               className="thumb-method-pill"
@@ -100,31 +89,29 @@ export function OneThumbSleepDock({
             </button>
           </div>
 
-          {isLiveNight && (
-            <div className="thumb-offset-strip" role="group" aria-label="Time offset">
-              {TIME_OFFSETS.map((o) => (
-                <button
-                  key={o.mins}
-                  type="button"
-                  className={`thumb-offset-chip ${offsetMin === o.mins ? 'active' : ''}`}
-                  onClick={() => setOffsetMin(o.mins)}
-                >
-                  {o.label}
-                </button>
-              ))}
+          <div className="thumb-offset-strip" role="group" aria-label="Time offset">
+            {TIME_OFFSETS.map((o) => (
               <button
+                key={o.mins}
                 type="button"
-                className="thumb-offset-chip"
-                onClick={() => {
-                  setPadOpen(false)
-                  onOpenCustomSheet(liveState.suggestedPrimary)
-                }}
+                className={`thumb-offset-chip ${offsetMin === o.mins ? 'active' : ''}`}
+                onClick={() => setOffsetMin(o.mins)}
               >
-                <Clock size={12} />
-                <span>Pick</span>
+                {o.label}
               </button>
-            </div>
-          )}
+            ))}
+            <button
+              type="button"
+              className="thumb-offset-chip"
+              onClick={() => {
+                setPadOpen(false)
+                onOpenCustomSheet(liveState.suggestedPrimary)
+              }}
+            >
+              <Clock size={12} />
+              <span>Pick</span>
+            </button>
+          </div>
 
           <div className="thumb-pad-grid">
             <button
@@ -199,7 +186,7 @@ export function OneThumbSleepDock({
         <div className="thumb-dock-status-row">
           <span className="thumb-dock-status">
             <span className={`thumb-status-dot phase-${liveState.phase}`} />
-            {isLiveNight ? liveState.statusLabel : `Viewing ${nightLabel}`}
+            {liveState.statusLabel}
           </span>
 
           {showMethodToggle && !padOpen && (
