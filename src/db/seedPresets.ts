@@ -5,6 +5,7 @@ import type {
   DinnerIntake,
   ExercisePreset,
   MoodEntry,
+  MoodExerciseContext,
   MoodScore,
   RunFeel,
   SleepEvent,
@@ -45,6 +46,17 @@ export const MOOD_CONTEXT_TAGS: { id: string; label: string }[] = [
   { id: 'calm_morning', label: 'Calm start' },
   { id: 'sore', label: 'Muscle soreness' },
   { id: 'social', label: 'Good company' },
+]
+
+export const MOOD_EXERCISE_CONTEXT_OPTIONS: {
+  id: MoodExerciseContext
+  label: string
+  shortLabel: string
+}[] = [
+  { id: 'general', label: 'General', shortLabel: 'General' },
+  { id: 'before_exercise', label: 'Before exercise', shortLabel: 'Before exercise' },
+  { id: 'after_exercise', label: 'After exercise', shortLabel: 'After exercise' },
+  { id: 'no_exercise', label: 'No exercise', shortLabel: 'No exercise' },
 ]
 
 export const RUN_FEEL_OPTIONS: { id: RunFeel; label: string; hint: string }[] = [
@@ -607,53 +619,124 @@ export function generateSampleDataset(todayKey: string = toLocalDateKey()): {
     }
 
     if (offset !== 14) {
-      let rawMood = 3.0
-      let rawEnergy = 2.9
+      let baseMood = 3.0
+      let baseEnergy = 2.9
       const tags: string[] = []
 
       if (didRun) {
-        rawMood += 0.9
-        rawEnergy += 0.85
+        baseMood += 0.9
+        baseEnergy += 0.85
         tags.push('outdoors')
       }
       if (didStrength) {
-        rawMood += 0.45
-        rawEnergy += 0.5
+        baseMood += 0.45
+        baseEnergy += 0.5
       }
       if (didMeditate) {
-        rawMood += 0.55
+        baseMood += 0.55
         tags.push('calm_morning')
       }
       if (didStretch) {
-        rawMood += 0.25
+        baseMood += 0.25
       }
       if (offset % 6 === 5) {
-        rawMood -= 0.7
-        rawEnergy -= 0.8
+        baseMood -= 0.7
+        baseEnergy -= 0.8
         tags.push('poor_sleep')
       } else if (offset % 4 === 0) {
-        rawMood += 0.35
-        rawEnergy += 0.4
+        baseMood += 0.35
+        baseEnergy += 0.4
         tags.push('slept_well')
       }
 
       const clampScore = (v: number): MoodScore =>
         Math.max(1, Math.min(5, Math.round(v))) as MoodScore
 
-      moods.push({
-        id: makeId('mood', offset),
-        dateKey,
-        timestamp: eveningTs + 1800000,
-        mood: clampScore(rawMood),
-        energy: clampScore(rawEnergy),
-        tags,
-        note:
-          didRun && didMeditate
-            ? 'Clear head after run and breathing.'
-            : isRestDay
-              ? 'Quiet low-key day at home.'
+      const preTs = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 7, 50).getTime()
+      const middayTs = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 13, 15).getTime()
+      const postEveningTs = eveningTs + 1500000 // ~18:40
+
+      const dayActs = activities.filter((a) => a.dateKey === dateKey)
+      const runAct = dayActs.find((a) => a.category === 'run')
+      const strengthAct = dayActs.find((a) => a.category === 'strength')
+
+      if (isRestDay) {
+        // Rest day: morning + evening check-ins with no_exercise context
+        moods.push({
+          id: makeId('mood', offset * 10 + 1),
+          dateKey,
+          timestamp: preTs + 30 * 60_000,
+          mood: clampScore(baseMood),
+          energy: clampScore(baseEnergy - 0.2),
+          tags: tags.filter((t) => t === 'slept_well' || t === 'poor_sleep'),
+          exerciseContext: 'no_exercise',
+        })
+        moods.push({
+          id: makeId('mood', offset * 10 + 2),
+          dateKey,
+          timestamp: postEveningTs,
+          mood: clampScore(baseMood - 0.1),
+          energy: clampScore(baseEnergy - 0.3),
+          tags,
+          exerciseContext: 'no_exercise',
+          note: 'Quiet low-key day at home.',
+        })
+      } else {
+        // Morning check-in (before exercise)
+        const preMood = clampScore(baseMood - (didRun ? 0.9 : didStrength ? 0.6 : 0.3))
+        const preEnergy = clampScore(baseEnergy - (didRun ? 0.8 : didStrength ? 0.6 : 0.3))
+        moods.push({
+          id: makeId('mood', offset * 10 + 1),
+          dateKey,
+          timestamp: preTs,
+          mood: preMood,
+          energy: preEnergy,
+          tags: tags.filter((t) => t === 'slept_well' || t === 'poor_sleep' || t === 'calm_morning'),
+          exerciseContext: didRun || didStrength ? 'before_exercise' : 'no_exercise',
+        })
+
+        // Post-run midday check-in on run days
+        if (didRun) {
+          moods.push({
+            id: makeId('mood', offset * 10 + 2),
+            dateKey,
+            timestamp: morningTs + 45 * 60_000,
+            mood: clampScore(baseMood + 0.35),
+            energy: clampScore(baseEnergy + 0.35),
+            tags: ['outdoors'],
+            exerciseContext: 'after_exercise',
+            linkedActivityId: runAct?.id,
+            note: didMeditate ? 'Clear head after run and breathing.' : 'Energized after the run.',
+          })
+        } else if (offset % 2 === 0) {
+          // Midday pulse check on alternating non-run days
+          moods.push({
+            id: makeId('mood', offset * 10 + 2),
+            dateKey,
+            timestamp: middayTs,
+            mood: clampScore(baseMood - 0.2),
+            energy: clampScore(baseEnergy - 0.1),
+            tags: offset % 4 === 2 ? ['busy_work'] : [],
+            exerciseContext: didStrength ? 'before_exercise' : 'general',
+          })
+        }
+
+        // Evening check-in (after evening strength or general wind-down)
+        moods.push({
+          id: makeId('mood', offset * 10 + 3),
+          dateKey,
+          timestamp: postEveningTs,
+          mood: clampScore(baseMood + (didStrength ? 0.25 : 0)),
+          energy: clampScore(baseEnergy + (didStrength ? 0.2 : -0.1)),
+          tags,
+          exerciseContext: didStrength ? 'after_exercise' : didRun ? 'after_exercise' : 'general',
+          linkedActivityId: strengthAct?.id,
+          note:
+            didStrength && !didRun
+              ? 'Feeling looser and steadier after home strength.'
               : undefined,
-      })
+        })
+      }
     }
   }
 

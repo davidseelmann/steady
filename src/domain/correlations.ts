@@ -2,9 +2,15 @@ import type {
   ActivityEntry,
   CorrelationFactorResult,
   CorrelationReport,
+  IntradayMoodReport,
+  MoodContextBucket,
   MoodEntry,
+  MoodExerciseContext,
+  PairedExerciseShift,
+  TimeOfDayBucket,
+  TimeOfDayMoodBucket,
 } from '../types/wellness'
-import { addDays } from './dateUtils'
+import { addDays, getTimeOfDayBucket } from './dateUtils'
 
 interface DailySummary {
   dateKey: string
@@ -27,10 +33,182 @@ function round2(val: number): number {
   return Math.round(val * 100) / 100
 }
 
+/**
+ * Resolves whether a mood check-in occurred before exercise, after exercise,
+ * or on a no-exercise day. Explicit user tags take priority; untagged or 'general'
+ * check-ins fall back to comparing timestamp against same-day Move (run/strength) sessions.
+ */
+export function resolveMoodExerciseContext(
+  mood: MoodEntry,
+  dayActivities: ActivityEntry[],
+): Exclude<MoodExerciseContext, 'general'> {
+  if (mood.exerciseContext && mood.exerciseContext !== 'general') {
+    return mood.exerciseContext
+  }
+  if (mood.linkedActivityId) {
+    return 'after_exercise'
+  }
+  const exerciseActs = dayActivities.filter(
+    (a) => a.category === 'run' || a.category === 'strength',
+  )
+  if (exerciseActs.length === 0) {
+    return 'no_exercise'
+  }
+  const earliestExerciseTs = Math.min(...exerciseActs.map((a) => a.timestamp))
+  return mood.timestamp < earliestExerciseTs ? 'before_exercise' : 'after_exercise'
+}
+
+export function computeIntradayMoodReport(
+  activities: ActivityEntry[],
+  moods: MoodEntry[],
+): IntradayMoodReport {
+  const actsByDate = new Map<string, ActivityEntry[]>()
+  for (const a of activities) {
+    const list = actsByDate.get(a.dateKey)
+    if (list) list.push(a)
+    else actsByDate.set(a.dateKey, [a])
+  }
+
+  const moodsByDate = new Map<string, MoodEntry[]>()
+  for (const m of moods) {
+    const list = moodsByDate.get(m.dateKey)
+    if (list) list.push(m)
+    else moodsByDate.set(m.dateKey, [m])
+  }
+
+  let multiCheckinDays = 0
+  for (const list of moodsByDate.values()) {
+    if (list.length >= 2) multiCheckinDays += 1
+  }
+
+  const ctxAccum: Record<
+    'after_exercise' | 'before_exercise' | 'no_exercise',
+    { moodSum: number; energySum: number; count: number }
+  > = {
+    after_exercise: { moodSum: 0, energySum: 0, count: 0 },
+    before_exercise: { moodSum: 0, energySum: 0, count: 0 },
+    no_exercise: { moodSum: 0, energySum: 0, count: 0 },
+  }
+
+  const todAccum: Record<TimeOfDayBucket, { moodSum: number; energySum: number; count: number }> = {
+    morning: { moodSum: 0, energySum: 0, count: 0 },
+    afternoon: { moodSum: 0, energySum: 0, count: 0 },
+    evening: { moodSum: 0, energySum: 0, count: 0 },
+  }
+
+  // Track same-day before vs. after pairs for within-day shift analysis
+  const pairedDayShifts: {
+    beforeMood: number
+    afterMood: number
+    beforeEnergy: number
+    afterEnergy: number
+  }[] = []
+
+  for (const [dateKey, dayMoods] of moodsByDate.entries()) {
+    const dayActs = actsByDate.get(dateKey) || []
+    const dayBefore: MoodEntry[] = []
+    const dayAfter: MoodEntry[] = []
+
+    for (const m of dayMoods) {
+      const resolved = resolveMoodExerciseContext(m, dayActs)
+      ctxAccum[resolved].moodSum += m.mood
+      ctxAccum[resolved].energySum += m.energy
+      ctxAccum[resolved].count += 1
+
+      if (resolved === 'before_exercise') dayBefore.push(m)
+      else if (resolved === 'after_exercise') dayAfter.push(m)
+
+      const tod = getTimeOfDayBucket(m.timestamp)
+      todAccum[tod].moodSum += m.mood
+      todAccum[tod].energySum += m.energy
+      todAccum[tod].count += 1
+    }
+
+    if (dayBefore.length > 0 && dayAfter.length > 0) {
+      const beforeMood = dayBefore.reduce((s, x) => s + x.mood, 0) / dayBefore.length
+      const afterMood = dayAfter.reduce((s, x) => s + x.mood, 0) / dayAfter.length
+      const beforeEnergy = dayBefore.reduce((s, x) => s + x.energy, 0) / dayBefore.length
+      const afterEnergy = dayAfter.reduce((s, x) => s + x.energy, 0) / dayAfter.length
+      pairedDayShifts.push({ beforeMood, afterMood, beforeEnergy, afterEnergy })
+    }
+  }
+
+  const contextSpecs: {
+    id: 'after_exercise' | 'before_exercise' | 'no_exercise'
+    label: string
+  }[] = [
+    { id: 'after_exercise', label: 'After exercise' },
+    { id: 'before_exercise', label: 'Before exercise' },
+    { id: 'no_exercise', label: 'No exercise' },
+  ]
+
+  const contextBuckets: MoodContextBucket[] = contextSpecs
+    .filter((s) => ctxAccum[s.id].count > 0)
+    .map((s) => {
+      const acc = ctxAccum[s.id]
+      return {
+        id: s.id,
+        label: s.label,
+        avgMood: round1(acc.moodSum / acc.count),
+        avgEnergy: round1(acc.energySum / acc.count),
+        count: acc.count,
+      }
+    })
+
+  let pairedShift: PairedExerciseShift | null = null
+  if (pairedDayShifts.length > 0) {
+    const n = pairedDayShifts.length
+    const beforeAvgMood = pairedDayShifts.reduce((s, d) => s + d.beforeMood, 0) / n
+    const afterAvgMood = pairedDayShifts.reduce((s, d) => s + d.afterMood, 0) / n
+    const beforeAvgEnergy = pairedDayShifts.reduce((s, d) => s + d.beforeEnergy, 0) / n
+    const afterAvgEnergy = pairedDayShifts.reduce((s, d) => s + d.afterEnergy, 0) / n
+    const improvedMoodDays = pairedDayShifts.filter((d) => d.afterMood > d.beforeMood).length
+
+    pairedShift = {
+      pairedDays: n,
+      beforeAvgMood: round1(beforeAvgMood),
+      afterAvgMood: round1(afterAvgMood),
+      moodLift: round2(afterAvgMood - beforeAvgMood),
+      beforeAvgEnergy: round1(beforeAvgEnergy),
+      afterAvgEnergy: round1(afterAvgEnergy),
+      energyLift: round2(afterAvgEnergy - beforeAvgEnergy),
+      improvedMoodDays,
+    }
+  }
+
+  const todSpecs: { bucket: TimeOfDayBucket; label: string; windowLabel: string }[] = [
+    { bucket: 'morning', label: 'Morning', windowLabel: '5am–12pm' },
+    { bucket: 'afternoon', label: 'Afternoon', windowLabel: '12pm–5pm' },
+    { bucket: 'evening', label: 'Evening', windowLabel: '5pm+' },
+  ]
+
+  const timeOfDayBuckets: TimeOfDayMoodBucket[] = todSpecs.map((spec) => {
+    const acc = todAccum[spec.bucket]
+    return {
+      bucket: spec.bucket,
+      label: spec.label,
+      windowLabel: spec.windowLabel,
+      avgMood: acc.count > 0 ? round1(acc.moodSum / acc.count) : null,
+      avgEnergy: acc.count > 0 ? round1(acc.energySum / acc.count) : null,
+      count: acc.count,
+    }
+  })
+
+  return {
+    totalCheckins: moods.length,
+    multiCheckinDays,
+    contextBuckets,
+    pairedShift,
+    timeOfDayBuckets,
+  }
+}
+
 export function computeCorrelationReport(
   activities: ActivityEntry[],
   moods: MoodEntry[],
 ): CorrelationReport {
+  const intraday = computeIntradayMoodReport(activities, moods)
+
   // Group moods by dateKey
   const moodBuckets = new Map<string, { moods: number[]; energies: number[]; tags: Set<string> }>()
   for (const m of moods) {
@@ -93,6 +271,7 @@ export function computeCorrelationReport(
       overallAvgMood: 0,
       overallAvgEnergy: 0,
       factors: [],
+      intraday,
     }
   }
 
@@ -110,6 +289,7 @@ export function computeCorrelationReport(
       overallAvgMood,
       overallAvgEnergy,
       factors: [],
+      intraday,
     }
   }
 
@@ -249,5 +429,6 @@ export function computeCorrelationReport(
     overallAvgMood,
     overallAvgEnergy,
     factors,
+    intraday,
   }
 }

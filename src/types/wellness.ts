@@ -30,6 +30,12 @@ export interface ActivityEntry {
 
 export type MoodScore = 1 | 2 | 3 | 4 | 5
 
+export type MoodExerciseContext =
+  | 'before_exercise'
+  | 'after_exercise'
+  | 'no_exercise'
+  | 'general'
+
 export interface MoodEntry {
   id: string
   dateKey: string // YYYY-MM-DD in local time
@@ -37,6 +43,7 @@ export interface MoodEntry {
   mood: MoodScore
   energy: MoodScore
   tags: string[]
+  exerciseContext?: MoodExerciseContext
   linkedActivityId?: string
   note?: string
 }
@@ -125,12 +132,51 @@ export interface CorrelationFactorResult {
   summaryText: string
 }
 
+export type TimeOfDayBucket = 'morning' | 'afternoon' | 'evening'
+
+export interface MoodContextBucket {
+  id: 'before_exercise' | 'after_exercise' | 'no_exercise'
+  label: string
+  avgMood: number
+  avgEnergy: number
+  count: number
+}
+
+export interface PairedExerciseShift {
+  pairedDays: number
+  beforeAvgMood: number
+  afterAvgMood: number
+  moodLift: number
+  beforeAvgEnergy: number
+  afterAvgEnergy: number
+  energyLift: number
+  improvedMoodDays: number
+}
+
+export interface TimeOfDayMoodBucket {
+  bucket: TimeOfDayBucket
+  label: string
+  windowLabel: string
+  avgMood: number | null
+  avgEnergy: number | null
+  count: number
+}
+
+export interface IntradayMoodReport {
+  totalCheckins: number
+  multiCheckinDays: number
+  contextBuckets: MoodContextBucket[]
+  pairedShift: PairedExerciseShift | null
+  timeOfDayBuckets: TimeOfDayMoodBucket[]
+}
+
 export interface CorrelationReport {
   totalTrackedMoodDays: number
   isReady: boolean // >= 5 days with mood check-ins
   overallAvgMood: number
   overallAvgEnergy: number
   factors: CorrelationFactorResult[]
+  intraday: IntradayMoodReport
 }
 
 /* ==========================================================================

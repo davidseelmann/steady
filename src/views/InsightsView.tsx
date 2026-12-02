@@ -6,6 +6,7 @@ import type {
 } from '../types/wellness'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { MoodTrendChart } from '../components/insights/MoodTrendChart'
+import { IntradayMoodPatterns } from '../components/insights/IntradayMoodPatterns'
 import { CorrelationCards } from '../components/insights/CorrelationCards'
 
 interface InsightsViewProps {
@@ -34,7 +35,10 @@ export function InsightsView({
         <section className="surface-card" aria-label="Mood baseline summary">
           <div className="section-header">
             <h2 className="section-title">Overall Baseline</h2>
-            <span className="section-subtitle">All check-ins</span>
+            <span className="section-subtitle mono-num">
+              {correlations.intraday.totalCheckins} check-in
+              {correlations.intraday.totalCheckins === 1 ? '' : 's'}
+            </span>
           </div>
 
           <div className="stats-summary-strip" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
@@ -60,6 +64,13 @@ export function InsightsView({
             </div>
           </div>
         </section>
+
+        <IntradayMoodPatterns
+          todayKey={todayKey}
+          activities={activities}
+          moods={moods}
+          intraday={correlations.intraday}
+        />
 
         <MoodTrendChart activities={activities} moods={moods} todayKey={todayKey} />
 

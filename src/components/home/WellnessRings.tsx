@@ -131,7 +131,9 @@ export function WellnessRings({ rings, level, streak }: WellnessRingsProps) {
               <span className="ring-name">Reflect</span>
             </div>
             <span className="ring-status">
-              {rings.reflectDone ? 'Checked in' : 'Mood check-in'}
+              {rings.reflectDone
+                ? `${rings.reflectCount} check-in${rings.reflectCount === 1 ? '' : 's'}`
+                : 'Mood check-in'}
             </span>
           </div>
         </div>

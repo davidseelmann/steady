@@ -275,13 +275,20 @@ export function useWellnessData() {
   )
 
   const logMood = useCallback(
-    async (input: Omit<MoodEntry, 'id' | 'dateKey' | 'timestamp'> & { dateKey?: string }) => {
+    async (
+      input: Omit<MoodEntry, 'id' | 'dateKey' | 'timestamp'> & {
+        dateKey?: string
+        timestamp?: number
+      },
+    ) => {
       const now = Date.now()
       const targetDateKey = input.dateKey || toLocalDateKey(new Date(now))
       const entryTs =
-        targetDateKey === toLocalDateKey(new Date(now))
-          ? now
-          : parseLocalDateKey(targetDateKey).setHours(20, 30, 0, 0)
+        typeof input.timestamp === 'number'
+          ? input.timestamp
+          : targetDateKey === toLocalDateKey(new Date(now))
+            ? now
+            : parseLocalDateKey(targetDateKey).setHours(20, 30, 0, 0)
 
       const entry: MoodEntry = {
         ...input,
@@ -292,10 +299,14 @@ export function useWellnessData() {
       await putMood(entry)
       setMoods((prev) => [entry, ...prev].sort((a, b) => b.timestamp - a.timestamp))
       triggerSubtleHaptic(14)
-      showToast('Mood check-in saved')
+      showToast(
+        targetDateKey === todayKey
+          ? 'Mood check-in saved'
+          : `Mood check-in saved (${formatFriendlyDate(targetDateKey, todayKey)})`,
+      )
       return entry
     },
-    [showToast],
+    [showToast, todayKey],
   )
 
   const removeMood = useCallback(

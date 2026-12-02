@@ -6,7 +6,7 @@ import { StrengthLogger } from './components/loggers/StrengthLogger'
 import { RunLogger } from './components/loggers/RunLogger'
 import { StretchLogger } from './components/loggers/StretchLogger'
 import { MeditateLogger } from './components/loggers/MeditateLogger'
-import { MoodCheckin } from './components/loggers/MoodCheckin'
+import { MoodCheckin, type MoodCheckinPreset } from './components/loggers/MoodCheckin'
 import { TodayView, type LoggerModalType } from './views/TodayView'
 import { SleepView } from './views/SleepView'
 import { ProgressView } from './views/ProgressView'
@@ -31,6 +31,7 @@ export function App() {
   const store = useWellnessData()
   const [activeTab, setActiveTab] = useState<AppTab>('today')
   const [activeModal, setActiveModal] = useState<LoggerModalType>(null)
+  const [moodPreset, setMoodPreset] = useState<MoodCheckinPreset | null>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
 
   useEffect(() => {
@@ -56,7 +57,14 @@ export function App() {
 
   const handleOpenLogger = (modal: Exclude<LoggerModalType, null>) => {
     store.dismissToast()
+    setMoodPreset(null)
     setActiveModal(modal)
+  }
+
+  const handleOpenMoodCheckin = (preset?: MoodCheckinPreset) => {
+    store.dismissToast()
+    setMoodPreset(preset ?? null)
+    setActiveModal('mood')
   }
 
   const handleQuickRepeat = async (act: ActivityEntry) => {
@@ -92,6 +100,7 @@ export function App() {
           todayRings={store.todayRings}
           level={store.level}
           onOpenLogger={handleOpenLogger}
+          onOpenMoodCheckin={handleOpenMoodCheckin}
           onQuickRepeat={handleQuickRepeat}
           onDeleteActivity={store.removeActivity}
           onDeleteMood={store.removeMood}
@@ -201,8 +210,14 @@ export function App() {
         {activeModal === 'mood' && (
           <MoodCheckin
             todayKey={store.todayKey}
+            activities={store.activities}
+            moods={store.moods}
+            preset={moodPreset}
             onLogMood={store.logMood}
-            onDone={() => setActiveModal(null)}
+            onDone={() => {
+              setMoodPreset(null)
+              setActiveModal(null)
+            }}
           />
         )}
       </BottomSheet>

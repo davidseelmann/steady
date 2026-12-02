@@ -100,6 +100,19 @@ export function TodayTimeline({
         }
 
         const mood = item.data
+        const linkedAct = mood.linkedActivityId
+          ? activities.find((a) => a.id === mood.linkedActivityId)
+          : undefined
+        const ctxLabel = linkedAct
+          ? `After ${linkedAct.label}`
+          : mood.exerciseContext === 'before_exercise'
+            ? 'Before exercise'
+            : mood.exerciseContext === 'after_exercise'
+              ? 'After exercise'
+              : mood.exerciseContext === 'no_exercise'
+                ? 'No exercise'
+                : null
+
         return (
           <div key={mood.id} className="timeline-row">
             <div className="timeline-left">
@@ -112,6 +125,7 @@ export function TodayTimeline({
                 </span>
                 <span className="timeline-meta">
                   {[
+                    ...(ctxLabel ? [ctxLabel] : []),
                     ...(mood.tags.length > 0
                       ? [mood.tags.map((t) => t.replace(/_/g, ' ')).join(', ')]
                       : []),

@@ -68,3 +68,33 @@ export function getGreetingForHour(hour: number = new Date().getHours()): string
   if (hour < 17) return 'Good afternoon'
   return 'Good evening'
 }
+
+export function toTimeInputValue(timestamp: number): string {
+  const dt = new Date(timestamp)
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+export function combineDateKeyAndTime(dateKey: string, timeHHMM: string): number {
+  const base = parseLocalDateKey(dateKey)
+  const [hRaw, mRaw] = timeHHMM.split(':').map(Number)
+  const hours = Number.isFinite(hRaw) ? Math.max(0, Math.min(23, hRaw)) : 12
+  const minutes = Number.isFinite(mRaw) ? Math.max(0, Math.min(59, mRaw)) : 0
+  return new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    hours,
+    minutes,
+    0,
+    0,
+  ).getTime()
+}
+
+export function getTimeOfDayBucket(timestamp: number): 'morning' | 'afternoon' | 'evening' {
+  const hour = new Date(timestamp).getHours()
+  if (hour >= 5 && hour < 12) return 'morning'
+  if (hour >= 12 && hour < 17) return 'afternoon'
+  return 'evening'
+}

@@ -10,6 +10,8 @@ import { formatDurationShort } from '../domain/dateUtils'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { WellnessRings } from '../components/home/WellnessRings'
 import { TodayTimeline } from '../components/home/TodayTimeline'
+import { DayMoodChart } from '../components/insights/DayMoodChart'
+import type { MoodCheckinPreset } from '../components/loggers/MoodCheckin'
 
 export type LoggerModalType = 'strength' | 'run' | 'stretch' | 'meditation' | 'mood' | null
 
@@ -22,6 +24,7 @@ interface TodayViewProps {
   todayRings: DailyRingsStatus
   level: LevelSummary
   onOpenLogger: (modal: Exclude<LoggerModalType, null>) => void
+  onOpenMoodCheckin: (preset?: MoodCheckinPreset) => void
   onQuickRepeat: (act: ActivityEntry) => void
   onDeleteActivity: (id: string) => void
   onDeleteMood: (id: string) => void
@@ -37,6 +40,7 @@ export function TodayView({
   todayRings,
   level,
   onOpenLogger,
+  onOpenMoodCheckin,
   onQuickRepeat,
   onDeleteActivity,
   onDeleteMood,
@@ -45,10 +49,14 @@ export function TodayView({
   const todayActivities = activities.filter((a) => a.dateKey === todayKey)
   const todayMoods = moods.filter((m) => m.dateKey === todayKey)
 
+  const latestTodayActivity = todayActivities[0]
+  const latestTodayMood = todayMoods[0]
+
   const lastStrength = activities.find((a) => a.category === 'strength')
   const isBrandNew = activities.length === 0 && moods.length === 0
   const showReflectNudge =
-    (todayRings.moveDone || todayRings.restoreDone) && !todayRings.reflectDone
+    Boolean(latestTodayActivity) &&
+    (!latestTodayMood || latestTodayActivity.timestamp > latestTodayMood.timestamp)
 
   return (
     <>
@@ -58,16 +66,21 @@ export function TodayView({
         <WellnessRings rings={todayRings} level={level} streak={streak} />
 
         {/* Post-Activity Mood Reflection Nudge */}
-        {showReflectNudge && (
+        {showReflectNudge && latestTodayActivity && (
           <div className="instant-repeat-bar reflect-nudge">
             <span className="instant-repeat-label">
-              <strong>Nice work today.</strong> How are your mood & energy feeling?
+              <strong>After {latestTodayActivity.label}:</strong> How are your mood & energy now?
             </span>
             <button
               id="nudge-checkin-btn"
               type="button"
               className="pill-action-btn"
-              onClick={() => onOpenLogger('mood')}
+              onClick={() =>
+                onOpenMoodCheckin({
+                  exerciseContext: 'after_exercise',
+                  linkedActivityId: latestTodayActivity.id,
+                })
+              }
             >
               <Sparkles size={13} strokeWidth={2.3} />
               <span>Check in</span>
@@ -147,7 +160,7 @@ export function TodayView({
               id="open-mood-logger-btn"
               type="button"
               className="quick-action-btn span-full"
-              onClick={() => onOpenLogger('mood')}
+              onClick={() => onOpenMoodCheckin()}
             >
               <div className="qa-icon-box reflect">
                 <Sparkles size={20} strokeWidth={2.1} />
@@ -155,9 +168,11 @@ export function TodayView({
               <div className="qa-text">
                 <span className="qa-title">Mood & Energy Check-in</span>
                 <span className="qa-hint">
-                  {todayRings.reflectDone
-                    ? 'Add another reflection anytime'
-                    : '5-second check-in for habit correlations'}
+                  {todayMoods.length === 0
+                    ? 'Track mood along the day & around workouts'
+                    : todayMoods.length === 1
+                      ? '1 check-in today · tap to log another'
+                      : `${todayMoods.length} check-ins today · tap to add another`}
                 </span>
               </div>
             </button>
@@ -196,6 +211,13 @@ export function TodayView({
               {todayActivities.length + todayMoods.length} entries
             </span>
           </div>
+
+          {(todayMoods.length >= 2 ||
+            (todayMoods.length >= 1 && todayActivities.length >= 1)) && (
+            <div className="today-mood-arc">
+              <DayMoodChart moods={todayMoods} activities={todayActivities} compact />
+            </div>
+          )}
 
           <TodayTimeline
             activities={todayActivities}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ActivityEntry, MoodEntry } from '../../types/wellness'
 import {
   formatFriendlyDate,
+  formatTimeOfDay,
   getRecentDateKeys,
   parseLocalDateKey,
   toLocalDateKey,
@@ -24,11 +25,17 @@ export function MoodTrendChart({
   const moodSumByDate = new Map<string, number>()
   const energySumByDate = new Map<string, number>()
   const countsByDate = new Map<string, number>()
+  const minMoodByDate = new Map<string, number>()
+  const maxMoodByDate = new Map<string, number>()
 
   for (const m of moods) {
     moodSumByDate.set(m.dateKey, (moodSumByDate.get(m.dateKey) || 0) + m.mood)
     energySumByDate.set(m.dateKey, (energySumByDate.get(m.dateKey) || 0) + m.energy)
     countsByDate.set(m.dateKey, (countsByDate.get(m.dateKey) || 0) + 1)
+    const prevMin = minMoodByDate.get(m.dateKey)
+    const prevMax = maxMoodByDate.get(m.dateKey)
+    minMoodByDate.set(m.dateKey, prevMin === undefined ? m.mood : Math.min(prevMin, m.mood))
+    maxMoodByDate.set(m.dateKey, prevMax === undefined ? m.mood : Math.max(prevMax, m.mood))
   }
 
   const moveDates = new Set<string>()
@@ -47,7 +54,16 @@ export function MoodTrendChart({
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
 
-  const moodPoints: { x: number; y: number; val: number; energyVal: number; dateKey: string }[] = []
+  const moodPoints: {
+    x: number
+    y: number
+    yMin: number
+    yMax: number
+    val: number
+    energyVal: number
+    count: number
+    dateKey: string
+  }[] = []
   const energyPoints: { x: number; y: number; dateKey: string }[] = []
 
   keys.forEach((dk, idx) => {
@@ -56,9 +72,13 @@ export function MoodTrendChart({
     if (c > 0) {
       const avgM = (moodSumByDate.get(dk) || 0) / c
       const avgE = (energySumByDate.get(dk) || 0) / c
+      const minM = minMoodByDate.get(dk) ?? avgM
+      const maxM = maxMoodByDate.get(dk) ?? avgM
       const yM = padTop + ((5 - avgM) / 4) * plotH
       const yE = padTop + ((5 - avgE) / 4) * plotH
-      moodPoints.push({ x, y: yM, val: avgM, energyVal: avgE, dateKey: dk })
+      const yMin = padTop + ((5 - minM) / 4) * plotH
+      const yMax = padTop + ((5 - maxM) / 4) * plotH
+      moodPoints.push({ x, y: yM, yMin, yMax, val: avgM, energyVal: avgE, count: c, dateKey: dk })
       energyPoints.push({ x, y: yE, dateKey: dk })
     }
   })
@@ -71,6 +91,11 @@ export function MoodTrendChart({
     : null
   const activeDayActs = selectedDayKey
     ? activities.filter((a) => a.dateKey === selectedDayKey)
+    : []
+  const activeDayMoods = selectedDayKey
+    ? moods
+        .filter((m) => m.dateKey === selectedDayKey)
+        .sort((a, b) => a.timestamp - b.timestamp)
     : []
 
   return (
@@ -150,7 +175,7 @@ export function MoodTrendChart({
           />
         )}
 
-        {/* Mood points & generous invisible touch targets */}
+        {/* Mood points, intraday range bars & generous invisible touch targets */}
         {moodPoints.map((p) => {
           const isSel = p.dateKey === selectedDayKey
           return (
@@ -161,6 +186,18 @@ export function MoodTrendChart({
                 setSelectedDayKey((prev) => (prev === p.dateKey ? null : p.dateKey))
               }
             >
+              {p.count > 1 && p.yMin !== p.yMax && (
+                <line
+                  x1={p.x}
+                  y1={p.yMax}
+                  x2={p.x}
+                  y2={p.yMin}
+                  stroke="var(--reflect-solid)"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  opacity="0.32"
+                />
+              )}
               <circle cx={p.x} cy={p.y} r="11" fill="transparent" />
               <circle
                 cx={p.x}
@@ -230,11 +267,19 @@ export function MoodTrendChart({
 
       {activePoint && (
         <div className="instant-repeat-bar" style={{ marginTop: 12 }}>
-          <div className="timeline-body">
+          <div className="timeline-body" style={{ width: '100%' }}>
             <span className="timeline-title">
               {formatFriendlyDate(activePoint.dateKey, todayKey)} · Mood{' '}
               {activePoint.val.toFixed(1)} · Energy {activePoint.energyVal.toFixed(1)}
+              {activePoint.count > 1 ? ` (${activePoint.count} check-ins)` : ''}
             </span>
+            {activeDayMoods.length > 1 && (
+              <span className="timeline-meta mono-num">
+                {activeDayMoods
+                  .map((m) => `${formatTimeOfDay(m.timestamp)}: ${m.mood}/5`)
+                  .join(' → ')}
+              </span>
+            )}
             <span className="timeline-meta">
               {activeDayActs.length > 0
                 ? activeDayActs.map((a) => a.label).join(', ')
