@@ -12,6 +12,7 @@ import type {
   SleepVariableImpact,
   WakeWindowBucket,
   WakeWindowSegment,
+  WalkingSegment,
 } from '../types/wellness'
 import { addDays, parseLocalDateKey, toLocalDateKey } from './dateUtils'
 
@@ -19,6 +20,7 @@ export type LiveSleepPhase =
   | 'awake_day'
   | 'napping'
   | 'in_room'
+  | 'walking'
   | 'asleep_night'
   | 'awake_night'
   | 'morning_up'
@@ -240,6 +242,12 @@ export function getEventIntervalAnnotation(
     }
     return null
   }
+  if (curr.type === 'carried_end' && prev.type === 'carried') {
+    return `${formatSleepDuration(diffMin)} walked`
+  }
+  if (curr.type === 'fell_asleep' && prev.type === 'carried_end') {
+    return `${formatSleepDuration(diffMin)} after walking`
+  }
   if (curr.type === 'fell_asleep' && (prev.type === 'went_to_room' || prev.type === 'carried')) {
     return `${formatSleepDuration(diffMin)} to sleep`
   }
@@ -273,6 +281,7 @@ export interface ContinuousWakeBand {
 
 export interface ContinuousFlowSummary {
   segments: ContinuousFlowSegment[]
+  walkingSegments: WalkingSegment[]
   wakeBands: ContinuousWakeBand[]
   totalSleepLast24hMin: number
   totalNapsLast24hMin: number
@@ -280,23 +289,41 @@ export interface ContinuousFlowSummary {
 }
 
 /**
- * Extracts continuous sleep/nap segments and wake windows across any span of timestamps
- * without artificial day/night splits, including live in-progress sleep or wake windows.
+ * Extracts continuous sleep/nap segments, walking stretches, and wake windows across any span of timestamps
+ * without artificial day/night splits, including live in-progress sleep, walking, or wake windows.
  */
 export function extractContinuousFlow(
   allSortedEvents: SleepEvent[],
   nowMs: number = Date.now(),
 ): ContinuousFlowSummary {
   const segments: ContinuousFlowSegment[] = []
+  const walkingSegments: WalkingSegment[] = []
   const wakeBands: ContinuousWakeBand[] = []
 
   let currentNap: SleepEvent | null = null
   let currentNightSleep: { event: SleepEvent; carried: boolean } | null = null
+  let currentWalk: SleepEvent | null = null
   let pendingCarried = false
   let lastDayWakeTs: number | null = null
 
+  const closeCurrentWalk = (endTs: number, endEventId?: string) => {
+    if (!currentWalk) return
+    const durationMin = Math.max(0, Math.round((endTs - currentWalk.timestamp) / 60_000))
+    if (durationMin > 0 && durationMin <= 4 * 60) {
+      walkingSegments.push({
+        startEventId: currentWalk.id,
+        endEventId,
+        startTs: currentWalk.timestamp,
+        endTs,
+        durationMin,
+      })
+    }
+    currentWalk = null
+  }
+
   for (const ev of allSortedEvents) {
     if (ev.type === 'nap_start') {
+      closeCurrentWalk(ev.timestamp, ev.id)
       if (lastDayWakeTs !== null) {
         const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
         if (wwMin >= 20 && wwMin <= 16 * 60) {
@@ -332,9 +359,16 @@ export function extractContinuousFlow(
     } else if (ev.type === 'went_to_room') {
       pendingCarried = false
     } else if (ev.type === 'carried') {
+      if (!currentWalk) currentWalk = ev
       pendingCarried = true
+    } else if (ev.type === 'carried_end') {
+      closeCurrentWalk(ev.timestamp, ev.id)
+      pendingCarried = false
     } else if (ev.type === 'fell_asleep') {
-      const wasCarried = ev.carried !== undefined ? ev.carried : pendingCarried
+      const wasWalkingIntoSleep = currentWalk !== null
+      closeCurrentWalk(ev.timestamp, ev.id)
+      const wasCarried =
+        ev.carried !== undefined ? ev.carried : pendingCarried || wasWalkingIntoSleep
       if (lastDayWakeTs !== null) {
         const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
         if (wwMin >= 30 && wwMin <= 16 * 60) {
@@ -372,6 +406,7 @@ export function extractContinuousFlow(
       }
       pendingCarried = false
     } else if (ev.type === 'morning_wake') {
+      closeCurrentWalk(ev.timestamp, ev.id)
       if (currentNightSleep) {
         const durationMin = Math.max(
           0,
@@ -393,6 +428,20 @@ export function extractContinuousFlow(
       currentNap = null
       lastDayWakeTs = ev.timestamp
       pendingCarried = false
+    }
+  }
+
+  // Add live ongoing walking stretch if currently walking
+  if (currentWalk && nowMs > currentWalk.timestamp) {
+    const walkMin = Math.round((nowMs - currentWalk.timestamp) / 60_000)
+    if (walkMin >= 1 && walkMin <= 4 * 60) {
+      walkingSegments.push({
+        startEventId: currentWalk.id,
+        startTs: currentWalk.timestamp,
+        endTs: nowMs,
+        durationMin: walkMin,
+        isLive: true,
+      })
     }
   }
 
@@ -455,6 +504,7 @@ export function extractContinuousFlow(
 
   return {
     segments,
+    walkingSegments,
     wakeBands,
     totalSleepLast24hMin,
     totalNapsLast24hMin,
@@ -542,28 +592,81 @@ export function getCurrentSleepState(
       suggestedPrimary: 'fell_asleep',
       suggestedPrimaryLabel: 'Fell Asleep',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Carried',
+      suggestedSecondaryLabel: 'Start Walking',
     }
   }
 
   if (last.type === 'carried') {
-    // Check if the most recent non-carried event was a night waking (meaning middle of the night)
-    const prevNonCarry = [...sortedEvents]
+    const prevNonWalk = [...sortedEvents]
       .slice(0, -1)
       .reverse()
-      .find((e) => e.type !== 'carried')
-    const isMiddleOfNight = prevNonCarry?.type === 'woke_up'
+      .find((e) => e.type !== 'carried' && e.type !== 'carried_end')
+    const isMiddleOfNight = prevNonWalk?.type === 'woke_up'
     return {
-      phase: isMiddleOfNight ? 'awake_night' : 'in_room',
+      phase: 'walking',
       statusLabel:
-        elapsedMin !== null ? `Carrying · ${formatSleepDuration(elapsedMin)}` : 'Carrying',
+        elapsedMin !== null ? `Walking · ${formatSleepDuration(elapsedMin)}` : 'Walking',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
-      suggestedPrimary: 'fell_asleep',
-      suggestedPrimaryLabel: isMiddleOfNight ? 'Back Asleep' : 'Fell Asleep',
-      suggestedSecondary: isMiddleOfNight ? 'morning_wake' : 'woke_up',
-      suggestedSecondaryLabel: isMiddleOfNight ? 'Up for Day' : 'Woke Up',
+      suggestedPrimary: 'carried_end',
+      suggestedPrimaryLabel: 'Stop Walking',
+      suggestedSecondary: 'fell_asleep',
+      suggestedSecondaryLabel: isMiddleOfNight ? 'Back Asleep' : 'Fell Asleep',
+    }
+  }
+
+  if (last.type === 'carried_end') {
+    const prevNonWalk = [...sortedEvents]
+      .slice(0, -1)
+      .reverse()
+      .find((e) => e.type !== 'carried' && e.type !== 'carried_end')
+    if (prevNonWalk?.type === 'woke_up') {
+      return {
+        phase: 'awake_night',
+        statusLabel:
+          elapsedMin !== null
+            ? `Awake (not walking) · ${formatSleepDuration(elapsedMin)}`
+            : 'Awake (not walking)',
+        sinceTs: last.timestamp,
+        elapsedMin,
+        currentWakeWindowMin: null,
+        suggestedPrimary: 'fell_asleep',
+        suggestedPrimaryLabel: 'Back Asleep',
+        suggestedSecondary: 'carried',
+        suggestedSecondaryLabel: 'Walk Again',
+      }
+    }
+    if (prevNonWalk?.type === 'went_to_room') {
+      return {
+        phase: 'in_room',
+        statusLabel:
+          elapsedMin !== null
+            ? `In room (not walking) · ${formatSleepDuration(elapsedMin)}`
+            : 'In room (not walking)',
+        sinceTs: last.timestamp,
+        elapsedMin,
+        currentWakeWindowMin: null,
+        suggestedPrimary: 'fell_asleep',
+        suggestedPrimaryLabel: 'Fell Asleep',
+        suggestedSecondary: 'carried',
+        suggestedSecondaryLabel: 'Walk Again',
+      }
+    }
+    const isBedtimeHours = nowHour >= 17 || nowHour < 5
+    return {
+      phase: 'awake_day',
+      statusLabel:
+        elapsedMin !== null
+          ? `Awake (not walking) · ${formatSleepDuration(elapsedMin)}`
+          : 'Awake (not walking)',
+      sinceTs: last.timestamp,
+      elapsedMin,
+      currentWakeWindowMin: null,
+      suggestedPrimary: isBedtimeHours ? 'fell_asleep' : 'nap_start',
+      suggestedPrimaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Start Nap',
+      suggestedSecondary: 'carried',
+      suggestedSecondaryLabel: 'Walk Again',
     }
   }
 
@@ -594,7 +697,7 @@ export function getCurrentSleepState(
       suggestedPrimary: 'fell_asleep',
       suggestedPrimaryLabel: 'Back Asleep',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Carried',
+      suggestedSecondaryLabel: 'Start Walking',
     }
   }
 
@@ -646,6 +749,7 @@ export function analyzeSleepNight(
 
   const sleepSegments: SleepSegment[] = []
   const napSegments: SleepSegment[] = []
+  const walkingSegments: WalkingSegment[] = []
   const wakingTimesMin: number[] = []
   let totalAwakeNightMin = 0
   let nightWakings = 0
@@ -654,13 +758,30 @@ export function analyzeSleepNight(
   let currentSleepStart: SleepEvent | null = null
   let currentSleepCarried = false
   let currentNapStart: SleepEvent | null = null
+  let currentWalkStart: SleepEvent | null = null
   let pendingCarriedBeforeSleep = false
   let lastNightWakeTs: number | null = null
+
+  const closeWalk = (endTs: number, endEventId?: string) => {
+    if (!currentWalkStart) return
+    const durationMin = Math.max(0, Math.round((endTs - currentWalkStart.timestamp) / 60_000))
+    if (durationMin > 0 && durationMin <= 4 * 60) {
+      walkingSegments.push({
+        startEventId: currentWalkStart.id,
+        endEventId,
+        startTs: currentWalkStart.timestamp,
+        endTs,
+        durationMin,
+      })
+    }
+    currentWalkStart = null
+  }
 
   for (const ev of sorted) {
     const minFromNoon = timestampToNightMinutes(nightDateKey, ev.timestamp)
 
     if (ev.type === 'nap_start') {
+      closeWalk(ev.timestamp, ev.id)
       if (!currentNapStart) {
         currentNapStart = ev
       }
@@ -690,10 +811,17 @@ export function analyzeSleepNight(
       pendingCarriedBeforeSleep = false
     } else if (ev.type === 'carried') {
       carriedEventsCount++
+      if (!currentWalkStart) currentWalkStart = ev
       pendingCarriedBeforeSleep = true
+    } else if (ev.type === 'carried_end') {
+      closeWalk(ev.timestamp, ev.id)
+      pendingCarriedBeforeSleep = false
     } else if (ev.type === 'fell_asleep') {
-      const wasCarried = ev.carried !== undefined ? ev.carried : pendingCarriedBeforeSleep
-      if (ev.carried === true && !pendingCarriedBeforeSleep) {
+      const wasWalkingIntoSleep = currentWalkStart !== null
+      closeWalk(ev.timestamp, ev.id)
+      const wasCarried =
+        ev.carried !== undefined ? ev.carried : pendingCarriedBeforeSleep || wasWalkingIntoSleep
+      if (ev.carried === true && !pendingCarriedBeforeSleep && !wasWalkingIntoSleep) {
         carriedEventsCount++
       }
       if (firstAsleepMin === null) {
@@ -824,6 +952,7 @@ export function analyzeSleepNight(
   const totalSleepMin = sleepSegments.reduce((sum, seg) => sum + seg.durationMin, 0)
   const longestStretchMin = sleepSegments.reduce((max, seg) => Math.max(max, seg.durationMin), 0)
   const totalNapMin = napSegments.reduce((sum, seg) => sum + seg.durationMin, 0)
+  const totalWalkingMin = walkingSegments.reduce((sum, w) => sum + w.durationMin, 0)
   const lastNapEndMin =
     napSegments.length > 0 ? napSegments[napSegments.length - 1].endMinFromNoon : null
 
@@ -850,6 +979,8 @@ export function analyzeSleepNight(
     nightWakings,
     totalAwakeNightMin,
     carriedEventsCount,
+    totalWalkingMin,
+    walkingSegments,
     anyCarried,
     carriedFirstSleep,
     sleepSegments,
@@ -1059,7 +1190,7 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
       activeNightCycleKey = defaultNightKey
       lastNightEventTs = ev.timestamp
       pushToCycle(activeNightCycleKey, ev)
-    } else if (ev.type === 'carried') {
+    } else if (ev.type === 'carried' || ev.type === 'carried_end') {
       const targetKey: string =
         withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
       if (withinActiveNight) lastNightEventTs = ev.timestamp

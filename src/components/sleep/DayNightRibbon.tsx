@@ -104,7 +104,7 @@ export function DayNightRibbon({
     (e) =>
       e.timestamp >= windowStartTs &&
       e.timestamp <= windowEndTs &&
-      (e.type === 'woke_up' || e.type === 'went_to_room' || e.type === 'carried'),
+      (e.type === 'woke_up' || e.type === 'went_to_room'),
   )
 
   const rangeSubtitle =
@@ -199,6 +199,33 @@ export function DayNightRibbon({
             )
           })}
 
+          {/* Continuous Walking stretches (start -> stop walking) */}
+          {flow.walkingSegments.map((walk, idx) => {
+            if (walk.endTs <= windowStartTs || walk.startTs >= windowEndTs) return null
+            const l = toPct(walk.startTs)
+            const r = toPct(walk.endTs)
+            const w = Math.max(1.8, r - l)
+            const isSelected =
+              selectedEventId !== null &&
+              (selectedEventId === walk.startEventId || selectedEventId === walk.endEventId)
+            return (
+              <button
+                key={`walk_${idx}_${walk.startEventId}`}
+                type="button"
+                className={`sleep-ribbon-block walking ${walk.isLive ? 'is-live' : ''} ${isSelected ? 'selected' : ''}`}
+                style={{ left: `${l}%`, width: `${w}%` }}
+                onClick={() => onSelectEvent(walk.startEventId)}
+                aria-label={`Walking ${formatTimeOfDay(walk.startTs)}${walk.isLive ? ' (in progress)' : ` to ${formatTimeOfDay(walk.endTs)}`}, ${formatSleepDuration(walk.durationMin)}`}
+              >
+                {w >= 10 && (
+                  <span className="sleep-ribbon-block-lbl mono-num">
+                    {formatSleepDuration(walk.durationMin)}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+
           {/* Sleep & Nap blocks (including live in-progress sleep) */}
           {flow.segments.map((seg, idx) => {
             if (seg.endTs <= windowStartTs || seg.startTs >= windowEndTs) return null
@@ -228,7 +255,7 @@ export function DayNightRibbon({
             )
           })}
 
-          {/* Point pins for night wakings, bedtime room entry, carrying */}
+          {/* Point pins for night wakings and bedtime room entry */}
           {pointEvents.map((ev) => {
             const left = toPct(ev.timestamp)
             const isSel = selectedEventId === ev.id
@@ -290,9 +317,11 @@ export function DayNightRibbon({
               ? 'Asleep'
               : liveState.phase === 'napping'
                 ? 'Napping'
-                : liveState.phase === 'in_room'
-                  ? 'In room'
-                  : 'Awake WW'}
+                : liveState.phase === 'walking'
+                  ? 'Walking'
+                  : liveState.phase === 'in_room'
+                    ? 'In room'
+                    : 'Awake WW'}
           </span>
         </div>
       </div>
@@ -305,7 +334,7 @@ export function DayNightRibbon({
         </span>
         <span className="legend-swatch">
           <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-          Carried
+          Walked
         </span>
         <span className="legend-swatch">
           <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />

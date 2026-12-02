@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import {
-  Baby,
   BedDouble,
+  CircleStop,
   Clock,
   CloudSun,
   DoorClosed,
+  Footprints,
   Moon,
   Plus,
   Sun,
@@ -39,7 +40,9 @@ function iconForType(type: SleepEventType) {
     case 'went_to_room':
       return DoorClosed
     case 'carried':
-      return Baby
+      return Footprints
+    case 'carried_end':
+      return CircleStop
     case 'fell_asleep':
       return Moon
     case 'woke_up':
@@ -84,8 +87,8 @@ export function OneThumbSleepDock({
               onClick={onToggleCarriedMode}
               data-carried={carriedMode ? 'true' : 'false'}
             >
-              <Baby size={13} />
-              <span>{carriedMode ? 'Carried' : 'Not carried'}</span>
+              <Footprints size={13} />
+              <span>{carriedMode ? 'Walked' : 'By herself'}</span>
             </button>
           </div>
 
@@ -121,7 +124,7 @@ export function OneThumbSleepDock({
               onClick={() => handleTapEvent('nap_start')}
             >
               <CloudSun size={16} className="tone-restore" />
-              <span>Nap start</span>
+              <span>Nap ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
               id="thumb-pad-nap_end"
@@ -133,6 +136,24 @@ export function OneThumbSleepDock({
               <span>Nap wake</span>
             </button>
             <button
+              id="thumb-pad-carried"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('carried')}
+            >
+              <Footprints size={16} className="tone-move" />
+              <span>Start walking</span>
+            </button>
+            <button
+              id="thumb-pad-carried_end"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('carried_end')}
+            >
+              <CircleStop size={16} className="tone-move" />
+              <span>Stop walking</span>
+            </button>
+            <button
               id="thumb-pad-went_to_room"
               type="button"
               className="thumb-pad-btn"
@@ -142,22 +163,13 @@ export function OneThumbSleepDock({
               <span>Went to room</span>
             </button>
             <button
-              id="thumb-pad-carried"
-              type="button"
-              className="thumb-pad-btn"
-              onClick={() => handleTapEvent('carried')}
-            >
-              <Baby size={16} className="tone-move" />
-              <span>Carried</span>
-            </button>
-            <button
               id="thumb-pad-fell_asleep"
               type="button"
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('fell_asleep')}
             >
               <Moon size={16} className={carriedMode ? 'tone-move' : 'tone-sleep'} />
-              <span>Asleep ({carriedMode ? 'Carried' : 'Solo'})</span>
+              <span>Asleep ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
               id="thumb-pad-woke_up"
@@ -171,11 +183,11 @@ export function OneThumbSleepDock({
             <button
               id="thumb-pad-morning_wake"
               type="button"
-              className="thumb-pad-btn span-2"
+              className="thumb-pad-btn"
               onClick={() => handleTapEvent('morning_wake')}
             >
               <Sun size={16} className="tone-restore" />
-              <span>Up for the day (morning wake)</span>
+              <span>Up for day</span>
             </button>
           </div>
         </div>
@@ -195,10 +207,10 @@ export function OneThumbSleepDock({
               className="thumb-method-pill"
               onClick={onToggleCarriedMode}
               data-carried={carriedMode ? 'true' : 'false'}
-              aria-label="Toggle carried or not carried"
+              aria-label="Toggle walked or by herself"
             >
-              <Baby size={12} />
-              <span>{carriedMode ? 'Carried' : 'Solo'}</span>
+              <Footprints size={12} />
+              <span>{carriedMode ? 'Walked' : 'By herself'}</span>
             </button>
           )}
         </div>
@@ -208,16 +220,22 @@ export function OneThumbSleepDock({
             id="thumb-primary-action"
             type="button"
             className={`thumb-primary-btn ${
-              liveState.suggestedPrimary === 'fell_asleep' && carriedMode ? 'is-carried' : ''
+              liveState.suggestedPrimary === 'carried_end' ||
+              ((liveState.suggestedPrimary === 'fell_asleep' ||
+                liveState.suggestedPrimary === 'nap_start') &&
+                carriedMode)
+                ? 'is-carried'
+                : ''
             }`}
             onClick={() => handleTapEvent(liveState.suggestedPrimary)}
           >
             <PrimaryIcon size={18} />
             <span>
               {liveState.suggestedPrimaryLabel}
-              {liveState.suggestedPrimary === 'fell_asleep'
+              {liveState.suggestedPrimary === 'fell_asleep' ||
+              liveState.suggestedPrimary === 'nap_start'
                 ? carriedMode
-                  ? ' · Carried'
+                  ? ' · Walked'
                   : ' · Solo'
                 : ''}
             </span>

@@ -142,6 +142,7 @@ export type SleepEventType =
   | 'nap_end'
   | 'went_to_room'
   | 'carried'
+  | 'carried_end'
   | 'fell_asleep'
   | 'woke_up'
   | 'morning_wake'
@@ -150,7 +151,7 @@ export interface SleepEvent {
   id: string
   type: SleepEventType
   timestamp: number // epoch ms
-  carried?: boolean // for fell_asleep / nap_start: true = carried, false = not carried (independent)
+  carried?: boolean // for fell_asleep / nap_start: true = walked/carried, false = by herself (solo)
   note?: string
 }
 
@@ -186,6 +187,15 @@ export interface SleepSegment {
   isNap?: boolean
 }
 
+export interface WalkingSegment {
+  startEventId: string
+  endEventId?: string
+  startTs: number
+  endTs: number
+  durationMin: number
+  isLive?: boolean
+}
+
 export interface WakeWindowSegment {
   index: number // 1-based wake window of the day
   label: string // e.g., "WW 1", "Pre-bed WW"
@@ -205,9 +215,11 @@ export interface SleepNightMetrics {
   longestStretchMin: number
   nightWakings: number // count of 'woke_up' events
   totalAwakeNightMin: number // sum of night awake gaps
-  carriedEventsCount: number // count of 'carried' events + carried fell_asleep events
+  carriedEventsCount: number // count of 'carried' events + walked fell_asleep events
+  totalWalkingMin: number // sum of completed walking stretches
+  walkingSegments: WalkingSegment[]
   anyCarried: boolean
-  carriedFirstSleep: boolean | null // whether initial night sleep onset involved carrying
+  carriedFirstSleep: boolean | null // whether initial night sleep onset involved walking/carrying
   sleepSegments: SleepSegment[]
   napSegments: SleepSegment[]
   totalNapMin: number

@@ -451,8 +451,8 @@ export function useWellnessData() {
       const carriedSuffix =
         (input.type === 'fell_asleep' || input.type === 'nap_start') && input.carried !== undefined
           ? input.carried
-            ? ' (Carried)'
-            : ' (Not carried)'
+            ? ' (Walked)'
+            : ' (By herself)'
           : ''
       showToast(`Logged ${label}${carriedSuffix}`)
       return newEvent

@@ -306,4 +306,77 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(dec01Metrics.totalNapMin).toBe(75)
     expect(dec01Metrics.wakeWindows[0].durationMin).toBe(195)
   })
+
+  it('tracks continuous walking start/stop independently of sleep and supports nap walked vs by-herself', () => {
+    const nightKey = '2026-12-01'
+    const tNap1Start = dateAndTimeToTimestamp(nightKey, '10:00')
+    const tNap1End = dateAndTimeToTimestamp(nightKey, '11:00')
+    const tNap2Start = dateAndTimeToTimestamp(nightKey, '14:30')
+    const tNap2End = dateAndTimeToTimestamp(nightKey, '15:30')
+    const tRoom = dateAndTimeToTimestamp(nightKey, '19:30')
+    const tWalkStart = dateAndTimeToTimestamp(nightKey, '19:35')
+    const tWalkStop = dateAndTimeToTimestamp(nightKey, '19:47') // Stopped walking, still awake!
+    const tAsleepSolo = dateAndTimeToTimestamp(nightKey, '19:55') // Fell asleep by herself 8m later
+    const tMorning = dateAndTimeToTimestamp('2026-12-02', '06:55')
+
+    const night: SleepNightLog = {
+      id: nightKey,
+      nightDateKey: nightKey,
+      moodTags: [],
+      updatedAt: Date.now(),
+      events: [
+        { id: 'n1s', type: 'nap_start', timestamp: tNap1Start, carried: true }, // Walked for nap 1
+        { id: 'n1e', type: 'nap_end', timestamp: tNap1End },
+        { id: 'n2s', type: 'nap_start', timestamp: tNap2Start, carried: false }, // By herself for nap 2
+        { id: 'n2e', type: 'nap_end', timestamp: tNap2End },
+        { id: 'r1', type: 'went_to_room', timestamp: tRoom },
+        { id: 'w1', type: 'carried', timestamp: tWalkStart, carried: true },
+        { id: 'w2', type: 'carried_end', timestamp: tWalkStop },
+        { id: 's1', type: 'fell_asleep', timestamp: tAsleepSolo, carried: false },
+        { id: 'm1', type: 'morning_wake', timestamp: tMorning },
+      ],
+    }
+
+    // Live state while walking
+    const whileWalking = getCurrentSleepState(night.events.slice(0, 6), null, tWalkStart + 7 * 60_000)
+    expect(whileWalking.phase).toBe('walking')
+    expect(whileWalking.suggestedPrimary).toBe('carried_end')
+    expect(whileWalking.suggestedSecondary).toBe('fell_asleep')
+    expect(whileWalking.elapsedMin).toBe(7)
+
+    // Live state after stopping walking (still awake in room!)
+    const afterStoppingWalk = getCurrentSleepState(
+      night.events.slice(0, 7),
+      null,
+      tWalkStop + 4 * 60_000,
+    )
+    expect(afterStoppingWalk.phase).toBe('in_room')
+    expect(afterStoppingWalk.suggestedPrimary).toBe('fell_asleep')
+    expect(afterStoppingWalk.suggestedSecondary).toBe('carried')
+
+    // Continuous flow captures walking stretch separately from sleep/nap blocks
+    const liveFlow = extractContinuousFlow(night.events.slice(0, 6), tWalkStart + 10 * 60_000)
+    expect(liveFlow.walkingSegments).toHaveLength(1)
+    expect(liveFlow.walkingSegments[0].isLive).toBe(true)
+    expect(liveFlow.walkingSegments[0].durationMin).toBe(10)
+
+    const fullFlow = extractContinuousFlow(night.events, tMorning + 10 * 60_000)
+    expect(fullFlow.walkingSegments).toHaveLength(1)
+    expect(fullFlow.walkingSegments[0].isLive).toBeFalsy()
+    expect(fullFlow.walkingSegments[0].durationMin).toBe(12)
+    const napSegments = fullFlow.segments.filter((s) => s.isNap)
+    expect(napSegments).toHaveLength(2)
+    expect(napSegments[0].carried).toBe(true)
+    expect(napSegments[1].carried).toBe(false)
+
+    // Night analytics records walking duration without inflating sleep, and respects solo sleep after walking ended
+    const metrics = analyzeSleepNight(night, null)
+    expect(metrics.totalWalkingMin).toBe(12)
+    expect(metrics.walkingSegments).toHaveLength(1)
+    expect(metrics.totalSleepMin).toBe(660) // 19:55 -> 06:55 = 11h
+    expect(metrics.carriedFirstSleep).toBe(false)
+    expect(metrics.anyCarried).toBe(true)
+    expect(metrics.napSegments[0].carried).toBe(true)
+    expect(metrics.napSegments[1].carried).toBe(false)
+  })
 })

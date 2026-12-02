@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Baby, BedDouble, CloudSun, DoorClosed, Moon, Sun, Sunrise, Trash2 } from 'lucide-react'
+import {
+  BedDouble,
+  CircleStop,
+  CloudSun,
+  DoorClosed,
+  Footprints,
+  Moon,
+  Sun,
+  Sunrise,
+  Trash2,
+} from 'lucide-react'
 import type { SleepEvent, SleepEventType } from '../../types/wellness'
 import { SLEEP_EVENT_META } from '../../db/seedPresets'
 import { addDays, toLocalDateKey } from '../../domain/dateUtils'
@@ -24,7 +34,8 @@ const EVENT_TYPES: { id: SleepEventType; icon: typeof Moon }[] = [
   { id: 'nap_start', icon: CloudSun },
   { id: 'nap_end', icon: Sunrise },
   { id: 'went_to_room', icon: DoorClosed },
-  { id: 'carried', icon: Baby },
+  { id: 'carried', icon: Footprints },
+  { id: 'carried_end', icon: CircleStop },
   { id: 'fell_asleep', icon: Moon },
   { id: 'woke_up', icon: BedDouble },
   { id: 'morning_wake', icon: Sun },
@@ -196,21 +207,25 @@ export function SleepEventSheet({
 
         {(type === 'fell_asleep' || type === 'nap_start') && (
           <div>
-            <span className="field-label">How did she fall asleep?</span>
+            <span className="field-label">
+              {type === 'nap_start'
+                ? 'How did she fall asleep for this nap?'
+                : 'How did she fall asleep?'}
+            </span>
             <div className="chip-group">
-              <button
-                type="button"
-                className={`choice-chip ${carried ? 'selected' : ''}`}
-                onClick={() => setCarried(true)}
-              >
-                Carried / rocked
-              </button>
               <button
                 type="button"
                 className={`choice-chip ${!carried ? 'selected' : ''}`}
                 onClick={() => setCarried(false)}
               >
-                Not carried (solo)
+                By herself (solo)
+              </button>
+              <button
+                type="button"
+                className={`choice-chip ${carried ? 'selected' : ''}`}
+                onClick={() => setCarried(true)}
+              >
+                Walked / carried
               </button>
             </div>
           </div>

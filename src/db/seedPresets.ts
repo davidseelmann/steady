@@ -77,9 +77,14 @@ export const SLEEP_EVENT_META: Record<
     hint: 'Bedtime started',
   },
   carried: {
-    label: 'Carried / rocked',
-    shortLabel: 'Carried',
-    hint: 'Picked up or rocked',
+    label: 'Started walking',
+    shortLabel: 'Walk start',
+    hint: 'Carrying / walking baby',
+  },
+  carried_end: {
+    label: 'Stopped walking',
+    shortLabel: 'Walk stop',
+    hint: 'Put down / stopped walking',
   },
   fell_asleep: {
     label: 'Fell asleep',
@@ -414,14 +419,19 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
 
     if (tpl.carriedFirst) {
       events.push({
-        id: makeId('slp_ev', idx * 20 + 11),
+        id: makeId('slp_ev', idx * 25 + 11),
         type: 'carried',
         timestamp: roomTs + 4 * 60_000,
+      })
+      events.push({
+        id: makeId('slp_ev', idx * 25 + 12),
+        type: 'carried_end',
+        timestamp: firstSleepTs - 1 * 60_000,
       })
     }
 
     events.push({
-      id: makeId('slp_ev', idx * 20 + 12),
+      id: makeId('slp_ev', idx * 25 + 13),
       type: 'fell_asleep',
       timestamp: firstSleepTs,
       carried: tpl.carriedFirst,
@@ -431,19 +441,24 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       const wakeTs = timeInputToNightTimestamp(nightDateKey, w.wake)
       const backAsleepTs = timeInputToNightTimestamp(nightDateKey, w.asleep)
       events.push({
-        id: makeId('slp_ev', idx * 20 + 13 + wIdx * 3),
+        id: makeId('slp_ev', idx * 25 + 14 + wIdx * 4),
         type: 'woke_up',
         timestamp: wakeTs,
       })
       if (w.carriedBack) {
         events.push({
-          id: makeId('slp_ev', idx * 20 + 14 + wIdx * 3),
+          id: makeId('slp_ev', idx * 25 + 15 + wIdx * 4),
           type: 'carried',
           timestamp: wakeTs + 3 * 60_000,
         })
+        events.push({
+          id: makeId('slp_ev', idx * 25 + 16 + wIdx * 4),
+          type: 'carried_end',
+          timestamp: backAsleepTs - 1 * 60_000,
+        })
       }
       events.push({
-        id: makeId('slp_ev', idx * 20 + 15 + wIdx * 3),
+        id: makeId('slp_ev', idx * 25 + 17 + wIdx * 4),
         type: 'fell_asleep',
         timestamp: backAsleepTs,
         carried: w.carriedBack,

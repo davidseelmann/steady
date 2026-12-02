@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Baby,
   BarChart3,
   BedDouble,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  CircleStop,
   Clock,
   CloudSun,
   DoorClosed,
   Droplets,
+  Footprints,
   Moon,
   Pencil,
   Sparkles,
@@ -101,7 +102,9 @@ function getEventIcon(type: SleepEventType) {
     case 'went_to_room':
       return DoorClosed
     case 'carried':
-      return Baby
+      return Footprints
+    case 'carried_end':
+      return CircleStop
     case 'fell_asleep':
       return Moon
     case 'woke_up':
@@ -114,11 +117,20 @@ function getEventIcon(type: SleepEventType) {
 function getEventToneClass(type: SleepEventType, carried?: boolean): string {
   if (type === 'nap_start') return 'restore'
   if (type === 'nap_end') return 'reflect'
-  if (type === 'carried') return 'move'
+  if (type === 'carried' || type === 'carried_end') return 'move'
   if (type === 'fell_asleep') return carried ? 'move' : 'sleep'
   if (type === 'woke_up') return 'reflect'
   if (type === 'morning_wake') return 'restore'
   return 'sleep'
+}
+
+function findPairedNapStart(allSortedEvents: SleepEvent[], fullIdx: number): SleepEvent | null {
+  for (let i = fullIdx - 1; i >= 0; i--) {
+    const candidate = allSortedEvents[i]
+    if (candidate.type === 'nap_start') return candidate
+    if (candidate.type === 'nap_end' || candidate.type === 'morning_wake') return null
+  }
+  return null
 }
 
 function formatDividerDate(dateKey: string, todayKey: string): string {
@@ -217,11 +229,18 @@ export function SleepView({
 
   const handleDockQuickLog = async (type: SleepEventType, offsetMinutes: number) => {
     const timestamp = Date.now() + offsetMinutes * 60_000
-    const supportsCarried = type === 'fell_asleep' || type === 'nap_start'
+    let carried: boolean | undefined
+    if (type === 'fell_asleep') {
+      carried = liveState.phase === 'walking' ? true : carriedMode
+    } else if (type === 'nap_start') {
+      carried = carriedMode
+    } else if (type === 'carried') {
+      carried = true
+    }
     await onAddEvent({
       type,
       timestamp,
-      carried: supportsCarried ? carriedMode : type === 'carried' ? true : undefined,
+      carried,
     })
     setShiftHours(0)
   }
@@ -259,8 +278,8 @@ export function SleepView({
     await onUpdateEvent(ev.id, { timestamp: nextTs }, { silent: true })
   }
 
-  const handleToggleEventCarried = async (ev: SleepEvent) => {
-    await onUpdateEvent(ev.id, { carried: !ev.carried }, { silent: true })
+  const handleSetEventCarried = async (eventId: string, carried: boolean) => {
+    await onUpdateEvent(eventId, { carried }, { silent: true })
   }
 
   const handleSaveSheet = async (data: Omit<SleepEvent, 'id'>, existingId?: string) => {
@@ -453,7 +472,7 @@ export function SleepView({
                 <div className="empty-state">
                   <p className="empty-state-text">
                     {allSortedEvents.length === 0
-                      ? 'No sleep events logged yet. Just tap the thumb bar below whenever she naps, goes to room, is carried, falls asleep, or wakes up — the date and time are added automatically.'
+                      ? 'No sleep events logged yet. Just tap the thumb bar below whenever she naps, goes to room, is walked, falls asleep, or wakes up — the date and time are added automatically.'
                       : 'No matching events in this filter.'}
                   </p>
                   {allSortedEvents.length === 0 && (
@@ -482,7 +501,16 @@ export function SleepView({
                     const tone = getEventToneClass(ev.type, ev.carried)
                     const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
                     const isExpanded = expandedEventId === ev.id
-                    const supportsCarried = ev.type === 'fell_asleep' || ev.type === 'nap_start'
+                    const pairedNapStart =
+                      ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
+                    const methodTarget =
+                      ev.type === 'fell_asleep' || ev.type === 'nap_start'
+                        ? ev
+                        : pairedNapStart
+                    const showMethodBadge =
+                      (ev.type === 'nap_start' || Boolean(pairedNapStart)) ||
+                      (ev.type === 'fell_asleep' && ev.carried !== undefined)
+                    const methodIsWalked = Boolean(methodTarget?.carried)
 
                     return (
                       <div key={ev.id}>
@@ -516,11 +544,11 @@ export function SleepView({
                               <div className="timeline-body">
                                 <span className="timeline-title">
                                   {SLEEP_EVENT_META[ev.type].label}
-                                  {supportsCarried && ev.carried !== undefined && (
+                                  {showMethodBadge && methodTarget && (
                                     <span
-                                      className={`sleep-inline-badge ${ev.carried ? 'carried' : 'independent'}`}
+                                      className={`sleep-inline-badge ${methodIsWalked ? 'carried' : 'independent'}`}
                                     >
-                                      {ev.carried ? 'Carried' : 'Solo'}
+                                      {methodIsWalked ? 'Walked' : 'By herself'}
                                     </span>
                                   )}
                                 </span>
@@ -578,21 +606,34 @@ export function SleepView({
                               </div>
 
                               <div className="sleep-inline-controls">
-                                {supportsCarried && (
-                                  <button
-                                    type="button"
-                                    className={`choice-chip ${ev.carried ? 'selected' : ''}`}
-                                    style={{
-                                      padding: '6px 10px',
-                                      minHeight: 34,
-                                      fontSize: '0.76rem',
-                                      flex: 1,
-                                    }}
-                                    onClick={() => handleToggleEventCarried(ev)}
+                                {methodTarget && (
+                                  <div
+                                    className="day-binary-control"
+                                    role="group"
+                                    aria-label={
+                                      methodTarget.type === 'nap_start'
+                                        ? 'How she fell asleep for this nap'
+                                        : 'How she fell asleep'
+                                    }
+                                    style={{ flex: 1, padding: 3 }}
                                   >
-                                    <Baby size={13} />
-                                    <span>{ev.carried ? 'Carried' : 'Not carried (Solo)'}</span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      className={`day-seg-btn ${!methodTarget.carried ? 'active-neutral' : ''}`}
+                                      style={{ height: 32, fontSize: '0.75rem' }}
+                                      onClick={() => handleSetEventCarried(methodTarget.id, false)}
+                                    >
+                                      By herself
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`day-seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
+                                      style={{ height: 32, fontSize: '0.75rem' }}
+                                      onClick={() => handleSetEventCarried(methodTarget.id, true)}
+                                    >
+                                      Walked
+                                    </button>
+                                  </div>
                                 )}
 
                                 <button
