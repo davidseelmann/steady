@@ -996,6 +996,7 @@ export function analyzeSleepNight(
     bedtimeMood: night.bedtimeMood,
     morningMood: night.morningMood,
     isSick: night.isSick,
+    daySetting: night.daySetting,
     dinnerIntake: night.dinnerIntake,
     bathTime: resolveBathTime(night),
     activeDay: night.activeDay,
@@ -1227,6 +1228,7 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
       (meta.bedtimeMood !== undefined ||
         meta.morningMood !== undefined ||
         meta.isSick !== undefined ||
+        meta.daySetting !== undefined ||
         meta.dinnerIntake !== undefined ||
         meta.bathTime !== undefined ||
         meta.bathBeforeBed !== undefined ||
@@ -1243,6 +1245,7 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
       bedtimeMood: meta?.bedtimeMood,
       morningMood: meta?.morningMood,
       isSick: meta?.isSick,
+      daySetting: meta?.daySetting,
       dinnerIntake: meta?.dinnerIntake,
       bathTime: resolveBathTime(meta),
       activeDay: meta?.activeDay,
@@ -1843,6 +1846,54 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
         tone: isGood ? 'positive' : 'attention',
       })
     }
+  }
+
+  // 7e. Day Setting: Daycare vs. Home
+  const daycareNights = withSleep.filter((m) => m.daySetting === 'daycare')
+  const homeNights = withSleep.filter((m) => m.daySetting === 'home')
+  if (daycareNights.length >= 2 && homeNights.length >= 2) {
+    const sleepDaycare = computeMedian(daycareNights.map((m) => m.totalSleepMin)) ?? 0
+    const sleepHome = computeMedian(homeNights.map((m) => m.totalSleepMin)) ?? 0
+    const sleepDiff = Math.round(sleepDaycare - sleepHome)
+    const wakesDaycare = avgOf(daycareNights.map((m) => m.nightWakings)) ?? 0
+    const wakesHome = avgOf(homeNights.map((m) => m.nightWakings)) ?? 0
+    const wakeDiff = wakesDaycare - wakesHome
+    const onsetDaycare = computeMedian(
+      daycareNights.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetHome = computeMedian(
+      homeNights.map((m) => m.onsetLatencyMin).filter((v): v is number => v !== null),
+    )
+    const onsetDiff =
+      onsetDaycare !== null && onsetHome !== null ? Math.round(onsetDaycare - onsetHome) : 0
+
+    const daycareBetter = sleepDiff >= 12 || wakeDiff <= -0.3 || onsetDiff <= -4
+    const homeBetter = sleepDiff <= -12 || wakeDiff >= 0.3 || onsetDiff >= 4
+
+    variableImpacts.push({
+      id: 'impact_state_daySetting',
+      variableLabel: 'Daycare vs. Home',
+      category: 'state',
+      headline: daycareBetter
+        ? 'Daycare days link to smoother, longer night sleep'
+        : homeBetter
+          ? 'Home days bring calmer nights than daycare days'
+          : 'Night sleep stays consistent between daycare and home days',
+      summary: `After daycare: ${formatSleepDuration(sleepDaycare)} sleep, ${wakesDaycare.toFixed(1)} wakings${onsetDaycare !== null ? `, ${Math.round(onsetDaycare)}m onset` : ''} vs ${formatSleepDuration(sleepHome)}, ${wakesHome.toFixed(1)} wakings${onsetHome !== null ? `, ${Math.round(onsetHome)}m onset` : ''} on home days.`,
+      impactBadge:
+        Math.abs(sleepDiff) >= 12
+          ? `${sleepDiff > 0 ? '+' : ''}${sleepDiff}m sleep (daycare)`
+          : Math.abs(wakeDiff) >= 0.25
+            ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings (daycare)`
+            : `${onsetDiff > 0 ? '+' : ''}${onsetDiff}m onset`,
+      secondaryBadge:
+        Math.abs(sleepDiff) >= 12 && Math.abs(wakeDiff) >= 0.25
+          ? `${wakeDiff > 0 ? '+' : ''}${wakeDiff.toFixed(1)} wakings`
+          : undefined,
+      sampleLabel: `${daycareNights.length} daycare vs ${homeNights.length} home`,
+      effectScore: Math.abs(sleepDiff) / 9 + Math.abs(wakeDiff) * 4.5 + Math.abs(onsetDiff) / 4 + 0.8,
+      tone: daycareBetter ? 'positive' : homeBetter ? 'attention' : 'neutral',
+    })
   }
 
   // 8. Context Tag Impacts (overtired, good_nap, skipped_nap, calm_evening, etc.)

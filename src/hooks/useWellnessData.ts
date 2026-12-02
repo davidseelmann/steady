@@ -541,6 +541,7 @@ export function useWellnessData() {
           | 'bedtimeMood'
           | 'morningMood'
           | 'isSick'
+          | 'daySetting'
           | 'dinnerIntake'
           | 'bathTime'
           | 'activeDay'

@@ -159,6 +159,8 @@ export type DinnerIntake = 'little' | 'normal' | 'well'
 
 export type BathTime = 'morning' | 'afternoon' | 'none'
 
+export type DaySetting = 'daycare' | 'home'
+
 export interface SleepNightLog {
   id: string // equals nightDateKey for 1-to-1 per-night lookup
   nightDateKey: string // YYYY-MM-DD of the day/evening this 24h cycle belongs to
@@ -166,6 +168,7 @@ export interface SleepNightLog {
   bedtimeMood?: MoodScore // 1..5
   morningMood?: MoodScore // 1..5
   isSick?: boolean // binary: true = sick, false = not sick
+  daySetting?: DaySetting // 'daycare' | 'home'
   dinnerIntake?: DinnerIntake // 'little' | 'normal' | 'well'
   bathTime?: BathTime // 'morning' | 'afternoon' | 'none'
   bathBeforeBed?: boolean // legacy fallback if saved prior to BathTime
@@ -233,6 +236,7 @@ export interface SleepNightMetrics {
   bedtimeMood?: MoodScore
   morningMood?: MoodScore
   isSick?: boolean
+  daySetting?: DaySetting
   dinnerIntake?: DinnerIntake
   bathTime?: BathTime
   activeDay?: boolean

@@ -194,6 +194,7 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(report.variableImpacts.length).toBeGreaterThanOrEqual(4)
     expect(report.variableImpacts.some((v) => v.category === 'wake_window')).toBe(true)
     expect(report.variableImpacts.some((v) => v.id === 'impact_state_sick')).toBe(true)
+    expect(report.variableImpacts.some((v) => v.id === 'impact_state_daySetting')).toBe(true)
     expect(report.variableImpacts.some((v) => v.id === 'impact_state_dinner')).toBe(true)
     expect(report.variableImpacts.some((v) => v.id === 'impact_state_bathTime')).toBe(true)
 
@@ -213,6 +214,7 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(parsed.sleepNights).toHaveLength(3)
     expect(parsed.sleepNights![0].dinnerIntake).toBeDefined()
     expect(parsed.sleepNights![0].bathTime).toBeDefined()
+    expect(parsed.sleepNights![0].daySetting).toBeDefined()
     expect(typeof parsed.sleepNights![0].isSick).toBe('boolean')
 
     const store = new Map<string, string>()

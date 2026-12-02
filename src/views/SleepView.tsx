@@ -11,6 +11,7 @@ import {
   DoorClosed,
   Droplets,
   Footprints,
+  Home,
   Moon,
   Pencil,
   Sparkles,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react'
 import type {
   BathTime,
+  DaySetting,
   DinnerIntake,
   MoodScore,
   SleepAnalyticsReport,
@@ -32,6 +34,7 @@ import type {
 import {
   BATH_TIME_OPTIONS,
   DAUGHTER_MOOD_OPTIONS,
+  DAY_SETTING_OPTIONS,
   DINNER_INTAKE_OPTIONS,
   SLEEP_CONTEXT_TAGS,
   SLEEP_EVENT_META,
@@ -79,6 +82,7 @@ interface SleepViewProps {
         | 'bedtimeMood'
         | 'morningMood'
         | 'isSick'
+        | 'daySetting'
         | 'dinnerIntake'
         | 'bathTime'
         | 'activeDay'
@@ -304,6 +308,13 @@ export function SleepView({
     const currentVal = currentStateDay?.[field]
     await onUpdateNightMeta(stateDateKey, {
       [field]: currentVal === value ? undefined : value,
+    })
+  }
+
+  const handleSetDaySetting = async (setting: DaySetting) => {
+    const currentVal = currentStateDay?.daySetting
+    await onUpdateNightMeta(stateDateKey, {
+      daySetting: currentVal === setting ? undefined : setting,
     })
   }
 
@@ -738,6 +749,31 @@ export function SleepView({
                     >
                       Sick
                     </button>
+                  </div>
+                </div>
+
+                {/* Day Setting Binary Toggle: Home vs Daycare */}
+                <div className="day-modifier-block">
+                  <span className="day-modifier-label">
+                    <Home size={14} />
+                    <span>Daycare / Home</span>
+                  </span>
+                  <div className="day-binary-control" role="group" aria-label="Daycare or home">
+                    {DAY_SETTING_OPTIONS.map((opt) => {
+                      const active = currentStateDay?.daySetting === opt.id
+                      const activeClass = opt.id === 'home' ? 'active-good' : 'active-neutral'
+                      return (
+                        <button
+                          key={opt.id}
+                          id={`day-state-setting-${opt.id}`}
+                          type="button"
+                          className={`day-seg-btn ${active ? activeClass : ''}`}
+                          onClick={() => handleSetDaySetting(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
 

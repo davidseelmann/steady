@@ -1,6 +1,7 @@
 import type {
   ActivityEntry,
   BathTime,
+  DaySetting,
   DinnerIntake,
   ExercisePreset,
   MoodEntry,
@@ -123,6 +124,11 @@ export const BATH_TIME_OPTIONS: { id: BathTime; label: string }[] = [
   { id: 'none', label: 'None' },
 ]
 
+export const DAY_SETTING_OPTIONS: { id: DaySetting; label: string }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'daycare', label: 'Daycare' },
+]
+
 export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
   { id: 'calm_evening', label: 'Calm evening' },
   { id: 'good_nap', label: 'Good nap' },
@@ -132,7 +138,7 @@ export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
 
 /**
  * Generates 14 days/nights of realistic modular daughter sleep logs (daytime naps, wake windows,
- * day state modifiers like sick/not sick, dinner intake, bath timing, dynamic night wakings, and moods).
+ * day state modifiers like sick/not sick, daycare/home, dinner intake, bath timing, dynamic night wakings, and moods).
  */
 export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): SleepNightLog[] {
   const nights: SleepNightLog[] = []
@@ -147,6 +153,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
     bedtimeMood: MoodScore
     morningMood: MoodScore
     isSick: boolean
+    daySetting?: DaySetting
     dinnerIntake: DinnerIntake
     bathTime: BathTime
     activeDay: boolean
@@ -478,6 +485,7 @@ export function generateSampleSleepNights(todayKey: string = toLocalDateKey()): 
       bedtimeMood: tpl.bedtimeMood,
       morningMood: tpl.morningMood,
       isSick: tpl.isSick,
+      daySetting: tpl.daySetting ?? (tpl.isSick || idx % 3 === 0 ? 'home' : 'daycare'),
       dinnerIntake: tpl.dinnerIntake,
       bathTime: tpl.bathTime,
       activeDay: tpl.activeDay,
