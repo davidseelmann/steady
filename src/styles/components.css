@@ -3641,4 +3641,644 @@
   border: 1px solid var(--hairline);
 }
 
+/* ==========================================================================
+   Playwright Audit Fixes: Single-Screen 24h Fit, Zero Toolbar Overflow, KPI Stack
+   ========================================================================== */
+.sleep-live-card {
+  padding: 8px 11px;
+  gap: 6px;
+}
+
+.sleep-live-top {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.sleep-live-status-text {
+  font-size: 0.82rem;
+}
+
+.sleep-live-primary-btn,
+.sleep-live-secondary-btn {
+  height: 36px;
+}
+
+.sleep-live-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--restore-soft);
+  border: 1px solid hsla(146, 32%, 56%, 0.35);
+  color: var(--restore-strong);
+  font-size: 0.64rem;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sleep-vtimeline-card {
+  padding: 12px 12px 10px;
+}
+
+.sleep-ribbon-header {
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
+}
+
+.sleep-chart-toggle.compact-toggle {
+  padding: 2px;
+  gap: 2px;
+}
+
+.sleep-chart-toggle.compact-toggle .sleep-toggle-btn {
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  min-height: 26px;
+}
+
+.flow-header-controls.compact-controls {
+  gap: 4px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.flow-step-btn.compact-step {
+  width: 26px;
+  height: 26px;
+}
+
+.flow-live-btn.compact-live {
+  height: 26px;
+  padding: 0 7px;
+  font-size: 0.7rem;
+}
+
+.sleep-kpi-compact {
+  margin-bottom: 8px;
+  gap: 6px;
+}
+
+.sleep-kpi-compact .sleep-mini-pill {
+  padding: 6px 5px;
+}
+
+.sleep-kpi-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+}
+
+.sleep-kpi-stacked strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sleep-kpi-stacked small {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--restore-strong);
+}
+
+.sleep-hstrip-wrap {
+  margin-bottom: 6px;
+}
+
+.sleep-vtimeline {
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+
+.sleep-vtimeline-empty {
+  flex-direction: column;
+}
+
+.sleep-vtimeline-waking-walk {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--move-soft);
+  color: var(--move-strong);
+  font-size: 0.58rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sleep-unified-log-body {
+  padding-top: 2px;
+}
+
+/* Fix 3-column Wake Window & Dinner Bucket Card Wrapping */
+.ww-bucket-card {
+  padding: 9px 7px;
+}
+
+.ww-bucket-label {
+  font-size: 0.71rem;
+  white-space: nowrap;
+}
+
+.ww-bucket-row {
+  gap: 4px;
+  font-size: 0.68rem;
+}
+
+.ww-bucket-row strong {
+  white-space: nowrap;
+  font-size: 0.7rem;
+}
+
+/* ==========================================================================
+   Prescriptive Sleep Optimizer Panel (Score, Playbook, Factor Model, Simulator)
+   ========================================================================== */
+.optimizer-hero-card {
+  padding: 14px;
+}
+
+.optimizer-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.optimizer-score-ring-wrap {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  flex-shrink: 0;
+}
+
+.optimizer-score-ring {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.optimizer-score-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.optimizer-score-num {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.optimizer-score-sub {
+  font-size: 0.6rem;
+  color: var(--ink-muted);
+  margin-top: 1px;
+}
+
+.optimizer-hero-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.optimizer-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.optimizer-conf-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.optimizer-conf-badge.conf-strong {
+  background: var(--restore-soft);
+  color: var(--restore-strong);
+}
+
+.optimizer-conf-badge.conf-moderate {
+  background: var(--sleep-soft);
+  color: var(--sleep-strong);
+}
+
+.optimizer-conf-badge.conf-early {
+  background: var(--reflect-soft);
+  color: var(--reflect-strong);
+}
+
+.optimizer-hero-meta {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+  margin: 0;
+}
+
+.optimizer-weight-note {
+  font-size: 0.66rem;
+  color: var(--ink-muted);
+  line-height: 1.3;
+}
+
+/* Tonight's Playbook */
+.playbook-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.playbook-item {
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--sleep-solid);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.playbook-item.priority-high {
+  border-left-color: var(--restore-solid);
+}
+
+.playbook-item.is-done {
+  opacity: 0.78;
+  border-left-color: var(--restore-solid);
+}
+
+.playbook-item-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.playbook-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.playbook-done-icon {
+  color: var(--restore-solid);
+  flex-shrink: 0;
+}
+
+.playbook-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.playbook-target-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--sleep-soft);
+  color: var(--sleep-strong);
+  font-size: 0.69rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.playbook-lift-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--restore-soft);
+  color: var(--restore-strong);
+  font-size: 0.69rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.playbook-rationale {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+/* Diverging Multivariate Factor Model Bars */
+.factor-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.factor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.factor-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.factor-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.factor-context-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline-strong);
+  color: var(--ink-muted);
+}
+
+.factor-row-delta {
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.factor-row-delta.pos {
+  color: var(--restore-strong);
+}
+
+.factor-row-delta.neg {
+  color: var(--move-strong);
+}
+
+.factor-row-delta.flat {
+  color: var(--ink-muted);
+}
+
+.factor-bar-track {
+  position: relative;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.factor-bar-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--hairline-strong);
+}
+
+.factor-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+}
+
+.factor-bar-fill.pos {
+  background: var(--restore-solid);
+}
+
+.factor-bar-fill.neg {
+  background: var(--move-solid);
+}
+
+.factor-row-action {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.factor-row-meta {
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+}
+
+/* Best-Nights Blueprint Table */
+.blueprint-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.blueprint-head,
+.blueprint-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.85fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.blueprint-head {
+  font-size: 0.67rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  padding: 0 6px 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.blueprint-row {
+  padding: 7px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-size: 0.76rem;
+}
+
+.blueprint-lbl {
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.blueprint-best {
+  font-weight: 700;
+  color: var(--restore-strong);
+}
+
+.blueprint-rough {
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+/* Interactive What-If Tonight Simulator */
+.sim-result-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline-strong);
+  margin-bottom: 10px;
+}
+
+.sim-result-banner.tier-great {
+  border-color: hsla(146, 32%, 56%, 0.5);
+  background: var(--restore-soft);
+}
+
+.sim-result-banner.tier-good {
+  border-color: hsla(214, 54%, 64%, 0.45);
+  background: var(--sleep-soft);
+}
+
+.sim-result-banner.tier-fair {
+  border-color: hsla(40, 76%, 57%, 0.45);
+  background: var(--reflect-soft);
+}
+
+.sim-result-banner.tier-rough {
+  border-color: hsla(15, 64%, 60%, 0.5);
+  background: var(--move-soft);
+}
+
+.sim-score-block {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.sim-score-big {
+  font-size: 1.7rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  line-height: 1;
+}
+
+.sim-score-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.sim-tier-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sim-delta-label {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.sim-projections {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sim-proj-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+}
+
+.sim-proj-val {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.sim-proj-lbl {
+  font-size: 0.64rem;
+  color: var(--ink-muted);
+}
+
+.sim-controls-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sim-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sim-control-lbl {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.sim-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+.sim-seg-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sim-seg-btn.active-good {
+  background: var(--restore-solid);
+  color: #fff;
+}
+
+.sim-seg-btn.active-alert {
+  background: var(--move-solid);
+  color: #fff;
+}
+
+.sim-seg-btn.active-neutral {
+  background: var(--sleep-solid);
+  color: #fff;
+}
+
+.sim-footnote {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+
 

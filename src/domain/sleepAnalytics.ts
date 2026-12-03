@@ -15,8 +15,14 @@ import type {
   WalkingSegment,
 } from '../types/wellness'
 import { addDays, parseLocalDateKey, toLocalDateKey, truncateToMinute } from './dateUtils'
+import {
+  computeNightQualityScore,
+  computeSleepFactorModel,
+  formatClockMinutes24h,
+  formatNightMinutes24h,
+} from './sleepOptimizer'
 
-export { truncateToMinute }
+export { formatClockMinutes24h, formatNightMinutes24h, truncateToMinute }
 
 export type LiveSleepPhase =
   | 'awake_day'
@@ -1026,11 +1032,28 @@ export function analyzeSleepNight(
 
   const anyCarried = carriedEventsCount > 0 || carriedFirstSleep === true
 
+  let prevMorningWakeMin: number | null = null
+  if (prevMorningWakeTs !== null) {
+    const dt = new Date(prevMorningWakeTs)
+    prevMorningWakeMin = dt.getHours() * 60 + dt.getMinutes()
+  }
+
+  const scoreResult = computeNightQualityScore({
+    totalSleepMin,
+    nightWakings,
+    totalAwakeNightMin,
+    longestStretchMin,
+    onsetLatencyMin,
+    carriedFirstSleep,
+    totalWalkingMin,
+  })
+
   return {
     nightDateKey,
     wentToRoomMin,
     firstAsleepMin,
     finalWakeMin,
+    prevMorningWakeMin,
     onsetLatencyMin,
     totalSleepMin,
     longestStretchMin,
@@ -1060,6 +1083,9 @@ export function analyzeSleepNight(
     activeDay: night.activeDay,
     moodTags: night.moodTags || [],
     hasSleepData: sleepSegments.length > 0 || napSegments.length > 0 || sorted.length > 0,
+    nightScore: scoreResult.score,
+    nightScoreTier: scoreResult.tier,
+    nightScoreBreakdown: scoreResult.breakdown,
   }
 }
 
@@ -1448,7 +1474,7 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
         onsetEarly !== null && onsetLate !== null ? Math.round(onsetLate - onsetEarly) : 0
 
       if (Math.abs(onsetDiff) >= 3 || Math.abs(sleepDiff) >= 12) {
-        const cutoffLabel = formatNightMinutes(medNapEnd)
+        const cutoffLabel = formatNightMinutes24h(medNapEnd)
         variableImpacts.push({
           id: 'impact_nap_cutoff',
           variableLabel: 'Last Nap Cutoff',
@@ -1525,7 +1551,7 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
       const wakeDiff = wakesEarly - wakesLate
 
       if (Math.abs(sleepDiff) >= 10 || Math.abs(wakeDiff) >= 0.3) {
-        const medBedLbl = formatNightMinutes(medBed)
+        const medBedLbl = formatNightMinutes24h(medBed)
         variableImpacts.push({
           id: 'impact_bedtime',
           variableLabel: 'Bedtime Timing',
@@ -2000,8 +2026,8 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
     patterns.push({
       id: 'median_waking_window',
       title: 'Typical Night Waking Time',
-      metricLabel: formatNightMinutes(medianWakingHourMin),
-      summary: `Across ${allWakingHours.length} logged night wakings, her median wake-up happens around ${formatNightMinutes(medianWakingHourMin)}.`,
+      metricLabel: formatNightMinutes24h(medianWakingHourMin),
+      summary: `Across ${allWakingHours.length} logged night wakings, her median wake-up happens around ${formatNightMinutes24h(medianWakingHourMin)}.`,
       tone: 'neutral',
     })
   }
@@ -2031,6 +2057,8 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
     }
   }
 
+  const factorModel = computeSleepFactorModel(metrics, optimalPreBedWindow)
+
   return {
     nightsTracked: ordered.length,
     nightsWithSleep: withSleep.length,
@@ -2051,6 +2079,7 @@ export function computeSleepAnalytics(nights: SleepNightLog[]): SleepAnalyticsRe
     wakeWindowBuckets,
     dinnerBreakdown,
     variableImpacts,
+    factorModel,
     nightMetrics: metrics,
     patterns,
   }

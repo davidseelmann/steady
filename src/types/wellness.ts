@@ -254,11 +254,22 @@ export interface WakeWindowSegment {
   durationMin: number
 }
 
+export interface SleepNightScoreBreakdown {
+  sleepPts: number // max 35
+  wakingPts: number // max 25
+  awakePts: number // max 15
+  stretchPts: number // max 15
+  settlingPts: number // max 10
+}
+
+export type SleepNightScoreTier = 'great' | 'good' | 'fair' | 'rough'
+
 export interface SleepNightMetrics {
   nightDateKey: string
   wentToRoomMin: number | null // minutes since nightDateKey 12:00
   firstAsleepMin: number | null
   finalWakeMin: number | null
+  prevMorningWakeMin: number | null // minutes since midnight (0..1440) of morning wake starting this day
   onsetLatencyMin: number | null // firstAsleep - wentToRoom
   totalSleepMin: number // sum of completed night sleep segments
   longestStretchMin: number
@@ -288,6 +299,9 @@ export interface SleepNightMetrics {
   activeDay?: boolean
   moodTags: string[]
   hasSleepData: boolean
+  nightScore: number | null // 0..100 composite night quality score
+  nightScoreTier: SleepNightScoreTier | null
+  nightScoreBreakdown: SleepNightScoreBreakdown | null
 }
 
 export interface SleepPatternInsight {
@@ -333,6 +347,59 @@ export interface SleepVariableImpact {
   tone: 'positive' | 'neutral' | 'attention'
 }
 
+export interface SleepFactorEffect {
+  id: string
+  label: string
+  category: 'schedule' | 'routine' | 'method' | 'context'
+  controllable: boolean
+  scoreDelta: number // adjusted Night Score points impact (Ridge-controlled)
+  sleepDeltaMin: number // associated change in night sleep minutes
+  wakingDelta: number // associated change in night wakings
+  direction: 'positive' | 'negative' | 'neutral'
+  actionHint: string // concise prescriptive instruction
+  detail: string // supporting data comparison
+  sampleCount: number
+}
+
+export interface BestNightBlueprintItem {
+  id: string
+  label: string
+  bestTarget: string
+  roughTypical: string
+  scoreLift: number | null
+}
+
+export interface SleepActionRecommendation {
+  id: string
+  priority: 'high' | 'medium' | 'tip'
+  category: 'bedtime' | 'wake_window' | 'naps' | 'morning_wake' | 'routine' | 'method'
+  title: string
+  targetValue: string
+  rationale: string
+  expectedScoreLift: number | null
+  status: 'todo' | 'done' | 'live'
+}
+
+export interface SleepFactorModelSummary {
+  ready: boolean
+  sampleNights: number
+  avgScore: number | null
+  recent7dAvgScore: number | null
+  bestNightScore: number | null
+  varianceExplainedPct: number | null
+  confidence: 'early' | 'moderate' | 'strong'
+  baselineScore: number
+  baselineSleepMin: number
+  baselineWakings: number
+  factors: SleepFactorEffect[]
+  blueprint: BestNightBlueprintItem[]
+  optimalBedtimeMin: number | null // minutes since noon
+  optimalWakeTimeMin: number | null // minutes since midnight (0..1440)
+  optimalNapTotalMin: number | null
+  optimalLastNapEndMin: number | null // minutes since noon
+  optimalPreBedWwMin: number | null
+}
+
 export interface SleepAnalyticsReport {
   nightsTracked: number
   nightsWithSleep: number
@@ -360,6 +427,7 @@ export interface SleepAnalyticsReport {
   wakeWindowBuckets: WakeWindowBucket[]
   dinnerBreakdown: DinnerIntakeBucket[]
   variableImpacts: SleepVariableImpact[]
+  factorModel: SleepFactorModelSummary
   nightMetrics: SleepNightMetrics[]
   patterns: SleepPatternInsight[]
 }

@@ -8,6 +8,7 @@ import {
   DoorClosed,
   Footprints,
   Moon,
+  Sparkles,
   Sun,
   Sunrise,
 } from 'lucide-react'
@@ -21,6 +22,8 @@ interface OneThumbSleepDockProps {
   carriedMode: boolean
   onToggleCarriedMode: () => void
   onQuickLog: (type: SleepEventType, offsetMinutes: number) => Promise<void>
+  liveTargetChip?: string | null
+  onOpenPlaybook?: () => void
 }
 
 const QUICK_OFFSETS = [
@@ -57,6 +60,8 @@ export function OneThumbSleepDock({
   carriedMode,
   onToggleCarriedMode,
   onQuickLog,
+  liveTargetChip,
+  onOpenPlaybook,
 }: OneThumbSleepDockProps) {
   const [padOpen, setPadOpen] = useState(false)
   const [offsetMin, setOffsetMin] = useState(0)
@@ -85,6 +90,17 @@ export function OneThumbSleepDock({
         </div>
 
         <div className="sleep-live-top-right">
+          {liveTargetChip && onOpenPlaybook && !showMethodToggle && (
+            <button
+              type="button"
+              className="sleep-live-target-chip mono-num"
+              onClick={onOpenPlaybook}
+              title="Open Tonight's Playbook"
+            >
+              <Sparkles size={11} />
+              <span>{liveTargetChip}</span>
+            </button>
+          )}
           {showMethodToggle && (
             <button
               type="button"

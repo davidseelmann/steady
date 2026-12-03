@@ -15,6 +15,7 @@ export function SleepVariableAnalysis({
   onLoadSampleSleep,
 }: SleepVariableAnalysisProps) {
   const [filter, setFilter] = useState<ImpactFilter>('all')
+  const [showAllImpacts, setShowAllImpacts] = useState(false)
 
   const filteredImpacts = analytics.variableImpacts.filter((item) => {
     if (filter === 'all') return true
@@ -23,6 +24,8 @@ export function SleepVariableAnalysis({
       return item.category === 'method' || item.category === 'routine'
     return item.category === 'state' || item.category === 'mood' || item.category === 'context'
   })
+
+  const shownImpacts = showAllImpacts ? filteredImpacts : filteredImpacts.slice(0, 4)
 
   const populatedDinnerBuckets = analytics.dinnerBreakdown.filter((b) => b.nightCount > 0)
 
@@ -367,12 +370,12 @@ export function SleepVariableAnalysis({
             </div>
 
             <div className="sleep-patterns-list">
-              {filteredImpacts.length === 0 ? (
+              {shownImpacts.length === 0 ? (
                 <p className="corr-summary" style={{ textAlign: 'center', padding: '10px 0' }}>
                   No strong drivers in this category yet.
                 </p>
               ) : (
-                filteredImpacts.map((imp: SleepVariableImpact) => (
+                shownImpacts.map((imp: SleepVariableImpact) => (
                   <div key={imp.id} className="sleep-pattern-card">
                     <div className="sleep-pattern-top">
                       <span className="sleep-impact-var">{imp.variableLabel}</span>
@@ -394,6 +397,19 @@ export function SleepVariableAnalysis({
                 ))
               )}
             </div>
+
+            {filteredImpacts.length > 4 && (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ marginTop: 10, width: '100%', justifyContent: 'center' }}
+                onClick={() => setShowAllImpacts((v) => !v)}
+              >
+                {showAllImpacts
+                  ? 'Show fewer variables'
+                  : `Show all ${filteredImpacts.length} variable breakdowns`}
+              </button>
+            )}
           </>
         )}
       </section>

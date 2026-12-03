@@ -14,6 +14,12 @@ import {
   truncateToMinute,
 } from '../sleepAnalytics'
 import { formatTime24h } from '../dateUtils'
+import {
+  buildPrescriptivePlaybook,
+  computeNightQualityScore,
+  formatNightMinutes24h,
+  simulateTonightOutcome,
+} from '../sleepOptimizer'
 import { generateSampleSleepNights } from '../../db/seedPresets'
 import { buildBackupPayload, parseAndValidateBackup } from '../../db/backup'
 import { DEFAULT_USER_SETTINGS, loadAllWellnessData, replaceAllWellnessData } from '../../db/database'
@@ -417,4 +423,91 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(flow.nightWakingBands[0].endEventId).toBe('s2')
     expect(flow.nightWakingBands[0].durationMin).toBe(29)
   })
+
+  it('scores nights 0-100, fits Ridge multivariate factor model, generates live prescriptive playbook, and simulates what-if scenarios', () => {
+    expect(formatNightMinutes24h(450)).toBe('19:30')
+    expect(formatNightMinutes24h(720)).toBe('00:00')
+    expect(formatNightMinutes24h(1125)).toBe('06:45')
+
+    const greatNight = computeNightQualityScore({
+      totalSleepMin: 675, // 11h 15m
+      nightWakings: 0,
+      totalAwakeNightMin: 0,
+      longestStretchMin: 675,
+      onsetLatencyMin: 14,
+      carriedFirstSleep: false,
+      totalWalkingMin: 0,
+    })
+    const roughNight = computeNightQualityScore({
+      totalSleepMin: 540, // 9h
+      nightWakings: 2,
+      totalAwakeNightMin: 42,
+      longestStretchMin: 210,
+      onsetLatencyMin: 34,
+      carriedFirstSleep: true,
+      totalWalkingMin: 25,
+    })
+    expect(greatNight.score).toBeGreaterThanOrEqual(95)
+    expect(greatNight.tier).toBe('great')
+    expect(roughNight.score).toBeLessThan(50)
+    expect(roughNight.tier).toBe('rough')
+
+    const sampleNights = generateSampleSleepNights('2026-12-03')
+    const report = computeSleepAnalytics(sampleNights)
+    const fm = report.factorModel
+
+    expect(fm.ready).toBe(true)
+    expect(fm.sampleNights).toBe(14)
+    expect(fm.varianceExplainedPct).toBeGreaterThan(40)
+    expect(fm.factors.length).toBeGreaterThanOrEqual(5)
+    expect(fm.blueprint.length).toBeGreaterThanOrEqual(4)
+    expect(fm.optimalBedtimeMin).not.toBeNull()
+    expect(fm.optimalPreBedWwMin).not.toBeNull()
+
+    // Sickness confounder should have negative score impact, while dinner/pre-bed sweet spot should be positive
+    const sickFactor = fm.factors.find((f) => f.id === 'illness')
+    expect(sickFactor?.controllable).toBe(false)
+    expect(sickFactor!.scoreDelta).toBeLessThan(0)
+
+    // Live prescriptive playbook with a nap ending today at 15:00
+    const flat = flattenSleepEvents(sampleNights)
+    const todayNapEnd = dateAndTimeToTimestamp('2026-12-03', '15:00')
+    const eventsWithTodayNap = [
+      ...flat,
+      { id: 'tn1', type: 'nap_start' as const, timestamp: dateAndTimeToTimestamp('2026-12-03', '13:15') },
+      { id: 'tn2', type: 'nap_end' as const, timestamp: todayNapEnd },
+    ]
+    const liveNow = dateAndTimeToTimestamp('2026-12-03', '17:30')
+    const liveState = getCurrentSleepState(eventsWithTodayNap, null, liveNow)
+    const playbook = buildPrescriptivePlaybook(report, liveState, eventsWithTodayNap, null, liveNow)
+
+    expect(playbook.liveTargetChip).toBeTruthy()
+    expect(playbook.recommendations.length).toBeGreaterThanOrEqual(3)
+    expect(playbook.recommendations[0].category).toBe('bedtime')
+
+    // What-If Simulator: optimal scenario must score substantially higher than rough scenario
+    const optimalSim = simulateTonightOutcome(fm, {
+      preBedWw: 'sweet_spot',
+      bedtime: 'optimal',
+      napCutoff: 'on_time',
+      dinner: 'well',
+      afternoonBath: true,
+      activeDay: true,
+      soloSettling: true,
+      isSick: false,
+    })
+    const roughSim = simulateTonightOutcome(fm, {
+      preBedWw: 'off_target',
+      bedtime: 'off_target',
+      napCutoff: 'late',
+      dinner: 'little',
+      afternoonBath: false,
+      activeDay: false,
+      soloSettling: false,
+      isSick: true,
+    })
+    expect(optimalSim.predictedScore).toBeGreaterThan(roughSim.predictedScore + 20)
+    expect(optimalSim.estWakings).toBeLessThanOrEqual(roughSim.estWakings)
+  })
 })
+

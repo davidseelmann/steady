@@ -51,7 +51,7 @@ import {
   dateAndTimeToTimestamp,
   extractContinuousFlow,
   flattenSleepEvents,
-  formatNightMinutes,
+  formatNightMinutes24h,
   formatSleepDuration,
   getCurrentSleepState,
   getEventIntervalAnnotation,
@@ -59,6 +59,7 @@ import {
   timestampToTimeInput,
   truncateToMinute,
 } from '../domain/sleepAnalytics'
+import { buildPrescriptivePlaybook } from '../domain/sleepOptimizer'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
 import {
   SleepBlockSheet,
@@ -71,6 +72,7 @@ import {
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
+import { SleepOptimizerPanel } from '../components/sleep/SleepOptimizerPanel'
 import { SleepVariableAnalysis } from '../components/sleep/SleepVariableAnalysis'
 
 interface SleepViewProps {
@@ -240,6 +242,18 @@ export function SleepView({
   const currentStateDay = useMemo(
     () => sleepNights.find((n) => n.nightDateKey === stateDateKey) || null,
     [sleepNights, stateDateKey],
+  )
+
+  const todayNightLog = useMemo(
+    () => sleepNights.find((n) => n.nightDateKey === todayKey) || null,
+    [sleepNights, todayKey],
+  )
+
+  // Live prescriptive playbook ("What should I do tonight?")
+  const playbook = useMemo(
+    () =>
+      buildPrescriptivePlaybook(analytics, liveState, allSortedEvents, todayNightLog, nowMs),
+    [analytics, liveState, allSortedEvents, todayNightLog, nowMs],
   )
 
   const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
@@ -434,9 +448,14 @@ export function SleepView({
               carriedMode={carriedMode}
               onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
               onQuickLog={handleDockQuickLog}
+              liveTargetChip={playbook.liveTargetChip}
+              onOpenPlaybook={() => {
+                setSubTab('analysis')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
             />
 
-            {/* Continuous 24h / 48h Overview + [ Timeline | Log ] Segmented Switch */}
+            {/* Unified 24h / 48h Overview Card with Embedded [ Timeline | Log ] Mode */}
             <DayNightRibbon
               allSortedEvents={allSortedEvents}
               flow={continuousFlow}
@@ -450,20 +469,9 @@ export function SleepView({
               nowMs={nowMs}
               onSelectBlock={setSelectedBlock}
               onSelectPointEvent={handleEditEvent}
-            />
-
-            {flowView === 'log' && (
-              <section className="surface-card" aria-label="Sleep event log">
-                <div className="section-header" style={{ alignItems: 'center', marginBottom: 10 }}>
-                  <div>
-                    <h2 className="section-title">Event Log</h2>
-                    <span className="section-subtitle">
-                      {allSortedEvents.length > 0
-                        ? 'Tap any row to nudge or edit time'
-                        : 'Use the quick bar above to log'}
-                    </span>
-                  </div>
-                </div>
+              onLoadSampleSleep={onLoadSampleSleep}
+              logContent={
+                <>
                   {allSortedEvents.length > 0 && (
                     <div className="chip-group" style={{ marginBottom: 10 }}>
                       {(
@@ -691,8 +699,9 @@ export function SleepView({
                   )}
                     </div>
                   )}
-              </section>
-            )}
+                </>
+              }
+            />
 
             {/* Day State Modifiers & Mood Card (Simple calendar date selector, decoupled from sleep flow) */}
             <section className="surface-card" aria-label="Day state modifiers and mood">
@@ -949,7 +958,21 @@ export function SleepView({
           </>
         ) : (
           <>
-            {/* Median Sleep Analysis Summary */}
+            {/* Deep Prescriptive Optimizer: Night Quality Score, Tonight's Playbook, Multivariate Factor Model, Blueprint & What-If Simulator */}
+            <SleepOptimizerPanel
+              analytics={analytics}
+              recommendations={playbook.recommendations}
+              onLoadSampleSleep={onLoadSampleSleep}
+            />
+
+            {/* 14-Day Interactive Charts (Score / Schedule / Hours) */}
+            <SleepCharts
+              analytics={analytics}
+              todayKey={todayKey}
+              onSelectNight={handleOpenNightFromChart}
+            />
+
+            {/* Median Sleep Analysis Summary (24h unified) */}
             <section className="surface-card" aria-label="Median sleep analysis">
               <div className="section-header">
                 <h2 className="section-title">Median Benchmarks</h2>
@@ -988,7 +1011,7 @@ export function SleepView({
                 <div className="mini-stat">
                   <span className="mini-stat-val mono-num">
                     {analytics.medianBedtimeMin !== null
-                      ? formatNightMinutes(analytics.medianBedtimeMin)
+                      ? formatNightMinutes24h(analytics.medianBedtimeMin)
                       : '—'}
                   </span>
                   <span className="mini-stat-lbl">Med. in room</span>
@@ -1016,13 +1039,6 @@ export function SleepView({
             <SleepVariableAnalysis
               analytics={analytics}
               onLoadSampleSleep={onLoadSampleSleep}
-            />
-
-            {/* 14-Day Interactive Charts */}
-            <SleepCharts
-              analytics={analytics}
-              todayKey={todayKey}
-              onSelectNight={handleOpenNightFromChart}
             />
 
             {/* Additional Summary Patterns */}

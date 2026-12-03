@@ -7,7 +7,7 @@ import {
   toLocalDateKey,
 } from '../../domain/dateUtils'
 import {
-  formatNightMinutes,
+  formatNightMinutes24h,
   formatSleepDuration,
 } from '../../domain/sleepAnalytics'
 import { DAUGHTER_MOOD_OPTIONS } from '../../db/seedPresets'
@@ -18,11 +18,18 @@ interface SleepChartsProps {
   onSelectNight?: (nightDateKey: string) => void
 }
 
-type ChartMode = 'schedule' | 'duration'
+type ChartMode = 'score' | 'schedule' | 'duration'
 
 function moodLabel(score?: number): string {
   if (!score) return '—'
   return DAUGHTER_MOOD_OPTIONS.find((m) => m.score === score)?.label ?? `${score}/5`
+}
+
+function scoreColor(score: number): string {
+  if (score >= 80) return 'var(--restore-solid)'
+  if (score >= 65) return 'var(--sleep-solid)'
+  if (score >= 45) return 'var(--reflect-solid)'
+  return 'var(--move-solid)'
 }
 
 export function SleepCharts({
@@ -30,7 +37,7 @@ export function SleepCharts({
   todayKey = toLocalDateKey(),
   onSelectNight,
 }: SleepChartsProps) {
-  const [mode, setMode] = useState<ChartMode>('schedule')
+  const [mode, setMode] = useState<ChartMode>('score')
   const [selectedNightKey, setSelectedNightKey] = useState<string | null>(null)
 
   const keys = getRecentDateKeys(todayKey, 14)
@@ -41,9 +48,9 @@ export function SleepCharts({
 
   const activeMetric = selectedNightKey ? metricsMap.get(selectedNightKey) : null
 
-  // Schedule chart bounds in minutes from noon: default 6:00 PM (360) to 9:00 AM (1260)
-  let minScheduleY = 390 // 6:30 PM
-  let maxScheduleY = 1200 // 8:00 AM
+  // Schedule chart bounds in minutes from noon: default 18:30 (390) to 08:00 (1200)
+  let minScheduleY = 390
+  let maxScheduleY = 1200
   for (const dk of keys) {
     const m = metricsMap.get(dk)
     if (!m) continue
@@ -55,17 +62,16 @@ export function SleepCharts({
       maxScheduleY = Math.max(maxScheduleY, seg.endMinFromNoon + 30)
     }
   }
-  // Round to clean hour boundaries
   minScheduleY = Math.floor(minScheduleY / 60) * 60
   maxScheduleY = Math.ceil(maxScheduleY / 60) * 60
   const scheduleSpan = Math.max(120, maxScheduleY - minScheduleY)
 
   const width = 360
-  const height = 186
-  const padLeft = 36
-  const padRight = 12
+  const height = 182
+  const padLeft = 40
+  const padRight = 10
   const padTop = 14
-  const padBottom = 26
+  const padBottom = 24
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
   const colStep = plotW / keys.length
@@ -73,13 +79,11 @@ export function SleepCharts({
   const yForScheduleMin = (min: number) =>
     padTop + ((min - minScheduleY) / scheduleSpan) * plotH
 
-  // Grid hour ticks for schedule chart (every 3 hours)
   const scheduleTicks: number[] = []
   for (let t = minScheduleY; t <= maxScheduleY; t += 180) {
     scheduleTicks.push(t)
   }
 
-  // Duration chart bounds: 0 to max(13h, maxSleep + 1h)
   const maxSleepHours = Math.max(
     12,
     Math.ceil(
@@ -100,14 +104,23 @@ export function SleepCharts({
 
   return (
     <section className="surface-card" aria-label="14-day sleep graphs">
-      <div className="section-header" style={{ alignItems: 'center' }}>
-        <div>
-          <h2 className="section-title">14-Day Sleep Pattern</h2>
+      <div className="section-header" style={{ alignItems: 'center', gap: 6 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 className="section-title">14-Day Pattern</h2>
           <span className="section-subtitle">
-            {analytics.nightsWithSleep > 0 ? 'Tap any night for details' : 'Log nights to see trends'}
+            {analytics.nightsWithSleep > 0 ? 'Tap bar for details' : 'Log nights to see trends'}
           </span>
         </div>
-        <div className="sleep-chart-toggle" role="tablist" aria-label="Chart view">
+        <div className="sleep-chart-toggle compact-toggle" role="tablist" aria-label="Chart view" style={{ flexShrink: 0 }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'score'}
+            className={`sleep-toggle-btn ${mode === 'score' ? 'active' : ''}`}
+            onClick={() => setMode('score')}
+          >
+            Score
+          </button>
           <button
             type="button"
             role="tab"
@@ -115,7 +128,7 @@ export function SleepCharts({
             className={`sleep-toggle-btn ${mode === 'schedule' ? 'active' : ''}`}
             onClick={() => setMode('schedule')}
           >
-            Schedule
+            Sched
           </button>
           <button
             type="button"
@@ -129,20 +142,15 @@ export function SleepCharts({
         </div>
       </div>
 
-      {mode === 'schedule' ? (
+      {mode === 'score' ? (
         <svg
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
         >
-          {/* Horizontal hour gridlines */}
-          {scheduleTicks.map((tickMin) => {
-            const y = yForScheduleMin(tickMin)
-            const totalDayMin = (((12 * 60 + tickMin) % 1440) + 1440) % 1440
-            const h24 = Math.floor(totalDayMin / 60)
-            const label =
-              h24 === 0 ? '12a' : h24 === 12 ? '12p' : h24 > 12 ? `${h24 - 12}p` : `${h24}a`
+          {[40, 70, 100].map((val) => {
+            const y = padTop + ((100 - val) / 100) * plotH
             return (
-              <g key={tickMin}>
+              <g key={val}>
                 <line
                   x1={padLeft}
                   y1={y}
@@ -154,7 +162,106 @@ export function SleepCharts({
                 <text
                   x={4}
                   y={y + 3.5}
-                  fontSize="9"
+                  fontSize="8.5"
+                  fill="var(--ink-muted)"
+                  fontFamily="var(--font-mono)"
+                >
+                  {val}
+                </text>
+              </g>
+            )
+          })}
+
+          {keys.map((dk, idx) => {
+            const m = metricsMap.get(dk)
+            const cx = padLeft + idx * colStep + colStep / 2
+            const barW = Math.max(8, colStep * 0.56)
+            const score = m?.nightScore ?? null
+            const barH = score !== null ? (score / 100) * plotH : 0
+            const y = padTop + plotH - barH
+            const isSel = dk === selectedNightKey
+            const dt = parseLocalDateKey(dk)
+            const showDayLbl = idx === 0 || idx === 6 || idx === 13
+
+            return (
+              <g
+                key={dk}
+                style={{ cursor: m?.hasSleepData ? 'pointer' : 'default' }}
+                onClick={() => {
+                  if (!m?.hasSleepData) return
+                  setSelectedNightKey((prev) => (prev === dk ? null : dk))
+                }}
+              >
+                <rect
+                  x={padLeft + idx * colStep}
+                  y={padTop}
+                  width={colStep}
+                  height={plotH}
+                  fill={isSel ? 'var(--sleep-soft)' : 'transparent'}
+                  rx="4"
+                />
+                {score !== null && (
+                  <rect
+                    x={cx - barW / 2}
+                    y={y}
+                    width={barW}
+                    height={Math.max(4, barH)}
+                    rx="3.5"
+                    fill={scoreColor(score)}
+                    opacity={isSel ? 1 : 0.85}
+                  />
+                )}
+                {showDayLbl && (
+                  <text
+                    x={cx}
+                    y={height - 5}
+                    textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
+                    fontSize="9"
+                    fill="var(--ink-muted)"
+                  >
+                    {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                  </text>
+                )}
+              </g>
+            )
+          })}
+
+          {analytics.factorModel.avgScore !== null && (
+            <line
+              x1={padLeft}
+              y1={padTop + ((100 - analytics.factorModel.avgScore) / 100) * plotH}
+              x2={width - padRight}
+              y2={padTop + ((100 - analytics.factorModel.avgScore) / 100) * plotH}
+              stroke="var(--ink-primary)"
+              strokeWidth="1.3"
+              strokeDasharray="4 3"
+              opacity="0.65"
+            />
+          )}
+        </svg>
+      ) : mode === 'schedule' ? (
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
+        >
+          {/* Horizontal 24-hour gridlines */}
+          {scheduleTicks.map((tickMin) => {
+            const y = yForScheduleMin(tickMin)
+            const label = formatNightMinutes24h(tickMin)
+            return (
+              <g key={tickMin}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={width - padRight}
+                  y2={y}
+                  stroke="var(--hairline-strong)"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={2}
+                  y={y + 3.5}
+                  fontSize="8.5"
                   fill="var(--ink-muted)"
                   fontFamily="var(--font-mono)"
                 >
@@ -164,7 +271,6 @@ export function SleepCharts({
             )
           })}
 
-          {/* Median fell-asleep & median wake-up reference lines */}
           {analytics.medianFellAsleepMin !== null && (
             <line
               x1={padLeft}
@@ -190,7 +296,6 @@ export function SleepCharts({
             />
           )}
 
-          {/* Night columns */}
           {keys.map((dk, idx) => {
             const m = metricsMap.get(dk)
             const cx = padLeft + idx * colStep + colStep / 2
@@ -208,7 +313,6 @@ export function SleepCharts({
                   setSelectedNightKey((prev) => (prev === dk ? null : dk))
                 }}
               >
-                {/* Invisible generous tap target */}
                 <rect
                   x={padLeft + idx * colStep}
                   y={padTop}
@@ -218,7 +322,6 @@ export function SleepCharts({
                   rx="4"
                 />
 
-                {/* Went-to-room marker dot */}
                 {m && m.wentToRoomMin !== null && (
                   <circle
                     cx={cx}
@@ -228,30 +331,39 @@ export function SleepCharts({
                   />
                 )}
 
-                {/* Asleep segment bars */}
                 {m?.sleepSegments.map((seg, sIdx) => {
                   const y1 = yForScheduleMin(seg.startMinFromNoon)
                   const y2 = yForScheduleMin(seg.endMinFromNoon)
                   const segH = Math.max(3, y2 - y1)
                   return (
-                    <rect
-                      key={`${dk}_${sIdx}`}
-                      x={cx - barW / 2}
-                      y={y1}
-                      width={barW}
-                      height={segH}
-                      rx="3.5"
-                      fill={seg.carried ? 'var(--move-solid)' : 'var(--sleep-solid)'}
-                      opacity={isSel ? 1 : 0.86}
-                    />
+                    <g key={`${dk}_${sIdx}`}>
+                      <rect
+                        x={cx - barW / 2}
+                        y={y1}
+                        width={barW}
+                        height={segH}
+                        rx="3"
+                        fill={seg.carried ? 'hsl(214, 34%, 46%)' : 'var(--sleep-solid)'}
+                        opacity={isSel ? 1 : 0.88}
+                      />
+                      {seg.carried && (
+                        <rect
+                          x={cx - barW / 2}
+                          y={y1}
+                          width={barW}
+                          height={Math.min(3, segH)}
+                          rx="1.5"
+                          fill="var(--move-solid)"
+                        />
+                      )}
+                    </g>
                   )
                 })}
 
-                {/* Sparse date labels */}
                 {showDayLbl && (
                   <text
                     x={cx}
-                    y={height - 6}
+                    y={height - 5}
                     textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                     fontSize="9"
                     fill="var(--ink-muted)"
@@ -268,7 +380,6 @@ export function SleepCharts({
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
         >
-          {/* Horizontal hour lines (4h, 8h, 12h) */}
           {[4, 8, 12].map((hr) => {
             if (hr > maxSleepHours) return null
             const y = padTop + ((maxSleepHours - hr) / maxSleepHours) * plotH
@@ -295,7 +406,6 @@ export function SleepCharts({
             )
           })}
 
-          {/* Total sleep bars */}
           {keys.map((dk, idx) => {
             const m = metricsMap.get(dk)
             const cx = padLeft + idx * colStep + colStep / 2
@@ -338,7 +448,7 @@ export function SleepCharts({
                 {showDayLbl && (
                   <text
                     x={cx}
-                    y={height - 6}
+                    y={height - 5}
                     textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                     fontSize="9"
                     fill="var(--ink-muted)"
@@ -350,7 +460,6 @@ export function SleepCharts({
             )
           })}
 
-          {/* Median total sleep dashed line */}
           {analytics.medianTotalSleepMin !== null && (
             <line
               x1={padLeft}
@@ -370,7 +479,6 @@ export function SleepCharts({
             />
           )}
 
-          {/* Morning mood overlay line & dots */}
           {moodPoints.length >= 2 && (
             <polyline
               fill="none"
@@ -397,15 +505,40 @@ export function SleepCharts({
 
       {/* Legend */}
       <div className="heatmap-legend" style={{ marginTop: 8 }}>
-        {mode === 'schedule' ? (
+        {mode === 'score' ? (
           <>
             <span className="legend-swatch">
+              <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
+              Great (80+)
+            </span>
+            <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-              Not carried
+              Good (65+)
+            </span>
+            <span className="legend-swatch">
+              <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
+              Fair
             </span>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-              Carried
+              Rough
+            </span>
+          </>
+        ) : mode === 'schedule' ? (
+          <>
+            <span className="legend-swatch">
+              <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
+              Solo sleep
+            </span>
+            <span className="legend-swatch">
+              <span
+                className="swatch-box"
+                style={{
+                  background: 'hsl(214, 34%, 46%)',
+                  borderTop: '2.5px solid var(--move-solid)',
+                }}
+              />
+              Walked onset
             </span>
             <span className="legend-swatch">
               <span
@@ -419,7 +552,7 @@ export function SleepCharts({
           <>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-              Total sleep
+              Night sleep
             </span>
             <span className="legend-swatch">
               <span
@@ -430,7 +563,7 @@ export function SleepCharts({
             </span>
             {analytics.medianTotalSleepMin !== null && (
               <span className="legend-swatch mono-num">
-                --- Median {formatSleepDuration(analytics.medianTotalSleepMin)}
+                --- Med {formatSleepDuration(analytics.medianTotalSleepMin)}
               </span>
             )}
           </>
@@ -443,21 +576,23 @@ export function SleepCharts({
           <div className="timeline-body">
             <span className="timeline-title">
               {formatFriendlyDate(activeMetric.nightDateKey, todayKey)} ·{' '}
+              {activeMetric.nightScore !== null ? `Score ${activeMetric.nightScore}/100 · ` : ''}
               {activeMetric.totalSleepMin > 0
                 ? formatSleepDuration(activeMetric.totalSleepMin)
                 : 'In progress'}
             </span>
-            <span className="timeline-meta">
+            <span className="timeline-meta mono-num">
               {activeMetric.firstAsleepMin !== null
-                ? `Asleep ${formatNightMinutes(activeMetric.firstAsleepMin)}`
-                : 'No sleep start'}
+                ? `${formatNightMinutes24h(activeMetric.firstAsleepMin)}`
+                : 'No start'}
               {activeMetric.finalWakeMin !== null
-                ? ` → Up ${formatNightMinutes(activeMetric.finalWakeMin)}`
+                ? `–${formatNightMinutes24h(activeMetric.finalWakeMin)}`
                 : ''}
               {' · '}
               {activeMetric.nightWakings} {activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}
+              {activeMetric.totalAwakeNightMin > 0 ? ` (${activeMetric.totalAwakeNightMin}m awake)` : ''}
               {' · '}
-              {activeMetric.anyCarried ? 'Carried' : 'Not carried'}
+              {activeMetric.anyCarried ? 'Walked' : 'Solo'}
               {activeMetric.morningMood ? ` · AM ${moodLabel(activeMetric.morningMood)}` : ''}
             </span>
           </div>
