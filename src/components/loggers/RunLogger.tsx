@@ -19,7 +19,7 @@ const DURATION_PRESET_MINS = [15, 20, 30, 45]
 export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
   const [dateKey, setDateKey] = useState(todayKey)
   const [minutes, setMinutes] = useState(25)
-  const [feel, setFeel] = useState<RunFeel>('steady')
+  const [feel, setFeel] = useState<RunFeel | undefined>(undefined)
   const [note, setNote] = useState('')
   const [useTimer, setUseTimer] = useState(false)
 
@@ -137,7 +137,8 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
               id={`run-feel-${opt.id}`}
               type="button"
               className={`feel-option ${feel === opt.id ? 'selected' : ''}`}
-              onClick={() => setFeel(opt.id)}
+              aria-pressed={feel === opt.id}
+              onClick={() => setFeel((prev) => (prev === opt.id ? undefined : opt.id))}
             >
               <span className="feel-option-title">{opt.label}</span>
               <span className="feel-option-hint">{opt.hint}</span>

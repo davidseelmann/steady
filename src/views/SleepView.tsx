@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart3,
   BedDouble,
@@ -176,9 +176,15 @@ export function SleepView({
     return () => window.clearInterval(id)
   }, [])
 
-  // Keep stateDateKey synced if today rolls over while still on previous today
+  // Keep stateDateKey synced when today rolls over at midnight so yesterday's mood/state isn't stuck on screen
+  const prevTodayKeyRef = useRef(todayKey)
   useEffect(() => {
-    setStateDateKey((prev) => (prev > todayKey ? todayKey : prev))
+    const prevToday = prevTodayKeyRef.current
+    prevTodayKeyRef.current = todayKey
+    setStateDateKey((prev) => {
+      if (prev === prevToday || prev > todayKey) return todayKey
+      return prev
+    })
   }, [todayKey])
 
   // Unified chronological stream across ALL stored sessions (zero split, zero data loss!)
@@ -439,7 +445,7 @@ export function SleepView({
             <section className="surface-card" aria-label="Continuous sleep events feed">
               <div className="section-header" style={{ alignItems: 'center' }}>
                 <div>
-                  <h2 className="section-title">Timeline</h2>
+                  <h2 className="section-title">Event Log</h2>
                   <span className="section-subtitle">
                     {allSortedEvents.length > 0
                       ? 'Auto-dated · tap any row to edit date/time'
@@ -870,6 +876,7 @@ export function SleepView({
                           key={`bed_${opt.score}`}
                           type="button"
                           className={`sleep-mood-btn ${selected ? 'selected' : ''}`}
+                          aria-pressed={selected}
                           onClick={() => handleToggleMood('bedtimeMood', opt.score)}
                         >
                           <span className="sleep-mood-num mono-num">{opt.score}</span>
@@ -890,6 +897,7 @@ export function SleepView({
                           key={`am_${opt.score}`}
                           type="button"
                           className={`sleep-mood-btn ${selected ? 'selected' : ''}`}
+                          aria-pressed={selected}
                           onClick={() => handleToggleMood('morningMood', opt.score)}
                         >
                           <span className="sleep-mood-num mono-num">{opt.score}</span>

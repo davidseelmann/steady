@@ -49,31 +49,6 @@ const ENERGY_LEVELS: { val: MoodScore; word: string }[] = [
   { val: 5, word: 'Vibrant' },
 ]
 
-function detectSmartDefault(
-  todayKey: string,
-  activities: ActivityEntry[],
-  moods: MoodEntry[],
-  preset?: MoodCheckinPreset | null,
-): { context: MoodExerciseContext; linkedId: string | undefined } {
-  if (preset?.exerciseContext) {
-    return { context: preset.exerciseContext, linkedId: preset.linkedActivityId }
-  }
-  const now = Date.now()
-  const recentWindowMs = 90 * 60 * 1000
-  const todayActs = activities.filter((a) => a.dateKey === todayKey)
-  const latestAct = todayActs[0]
-  const latestMood = moods.find((m) => m.dateKey === todayKey)
-
-  if (
-    latestAct &&
-    now - latestAct.timestamp <= recentWindowMs &&
-    (!latestMood || latestAct.timestamp > latestMood.timestamp)
-  ) {
-    return { context: 'after_exercise', linkedId: latestAct.id }
-  }
-  return { context: 'general', linkedId: undefined }
-}
-
 export function MoodCheckin({
   todayKey,
   activities,
@@ -82,18 +57,17 @@ export function MoodCheckin({
   onLogMood,
   onDone,
 }: MoodCheckinProps) {
-  const smart = useMemo(
-    () => detectSmartDefault(todayKey, activities, moods, preset),
-    [todayKey, activities, moods, preset],
-  )
-
   const [dateKey, setDateKey] = useState(todayKey)
   const [timeValue, setTimeValue] = useState(() => toTimeInputValue(Date.now()))
   const [timeTouched, setTimeTouched] = useState(false)
-  const [exerciseContext, setExerciseContext] = useState<MoodExerciseContext>(smart.context)
-  const [linkedActivityId, setLinkedActivityId] = useState<string | undefined>(smart.linkedId)
-  const [mood, setMood] = useState<MoodScore>(4)
-  const [energy, setEnergy] = useState<MoodScore>(3)
+  const [exerciseContext, setExerciseContext] = useState<MoodExerciseContext | undefined>(
+    preset?.exerciseContext,
+  )
+  const [linkedActivityId, setLinkedActivityId] = useState<string | undefined>(
+    preset?.linkedActivityId,
+  )
+  const [mood, setMood] = useState<MoodScore | null>(null)
+  const [energy, setEnergy] = useState<MoodScore | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [note, setNote] = useState('')
 
@@ -114,6 +88,11 @@ export function MoodCheckin({
   }
 
   const handleSelectContext = (nextCtx: MoodExerciseContext) => {
+    if (exerciseContext === nextCtx) {
+      setExerciseContext(undefined)
+      setLinkedActivityId(undefined)
+      return
+    }
     setExerciseContext(nextCtx)
     if (nextCtx === 'after_exercise') {
       if (!linkedActivityId && dayActivities.length > 0) {
@@ -128,7 +107,11 @@ export function MoodCheckin({
     setTags((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]))
   }
 
+  const canSave = mood !== null && energy !== null
+
   const handleSave = async () => {
+    if (mood === null || energy === null) return
+
     const timestamp =
       dateKey === todayKey && !timeTouched
         ? Date.now()
@@ -295,12 +278,20 @@ export function MoodCheckin({
         />
       </div>
 
-      <button id="save-mood-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
+      <button
+        id="save-mood-btn"
+        type="button"
+        className="primary-submit-btn"
+        disabled={!canSave}
+        onClick={handleSave}
+      >
         <Check size={18} strokeWidth={2.4} />
         <span>
-          {existingDayCheckins > 0
-            ? `Save Check-in #${existingDayCheckins + 1}`
-            : 'Save Check-in'}
+          {!canSave
+            ? 'Select mood & energy'
+            : existingDayCheckins > 0
+              ? `Save Check-in #${existingDayCheckins + 1}`
+              : 'Save Check-in'}
         </span>
       </button>
     </>
