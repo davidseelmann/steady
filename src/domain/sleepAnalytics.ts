@@ -14,7 +14,9 @@ import type {
   WakeWindowSegment,
   WalkingSegment,
 } from '../types/wellness'
-import { addDays, parseLocalDateKey, toLocalDateKey } from './dateUtils'
+import { addDays, parseLocalDateKey, toLocalDateKey, truncateToMinute } from './dateUtils'
+
+export { truncateToMinute }
 
 export type LiveSleepPhase =
   | 'awake_day'
@@ -218,7 +220,9 @@ export function getEventIntervalAnnotation(
       prevMorningWakeTs &&
       (curr.type === 'nap_start' || curr.type === 'went_to_room' || curr.type === 'fell_asleep')
     ) {
-      const diffMin = Math.round((curr.timestamp - prevMorningWakeTs) / 60_000)
+      const diffMin = Math.round(
+        (truncateToMinute(curr.timestamp) - truncateToMinute(prevMorningWakeTs)) / 60_000,
+      )
       if (diffMin >= 30 && diffMin <= 16 * 60) {
         return `${formatSleepDuration(diffMin)} wake window`
       }
@@ -227,7 +231,9 @@ export function getEventIntervalAnnotation(
   }
 
   const prev = sortedEvents[index - 1]
-  const diffMin = Math.round((curr.timestamp - prev.timestamp) / 60_000)
+  const diffMin = Math.round(
+    (truncateToMinute(curr.timestamp) - truncateToMinute(prev.timestamp)) / 60_000,
+  )
   if (diffMin <= 0 || diffMin > 24 * 60) return null
 
   if (curr.type === 'nap_end' && prev.type === 'nap_start') {
@@ -279,18 +285,32 @@ export interface ContinuousWakeBand {
   isLive?: boolean
 }
 
+export interface ContinuousNightWakingBand {
+  startEventId: string
+  endEventId?: string
+  startTs: number
+  endTs: number
+  durationMin: number
+  isLive?: boolean
+}
+
 export interface ContinuousFlowSummary {
   segments: ContinuousFlowSegment[]
   walkingSegments: WalkingSegment[]
   wakeBands: ContinuousWakeBand[]
+  nightWakingBands: ContinuousNightWakingBand[]
   totalSleepLast24hMin: number
   totalNapsLast24hMin: number
   wakingsLast24h: number
 }
 
+function diffMinutesExact(startTs: number, endTs: number): number {
+  return Math.max(0, Math.round((truncateToMinute(endTs) - truncateToMinute(startTs)) / 60_000))
+}
+
 /**
- * Extracts continuous sleep/nap segments, walking stretches, and wake windows across any span of timestamps
- * without artificial day/night splits, including live in-progress sleep, walking, or wake windows.
+ * Extracts continuous sleep/nap segments, walking stretches, night waking gaps, and wake windows
+ * across any span of timestamps without artificial day/night splits, including live in-progress states.
  */
 export function extractContinuousFlow(
   allSortedEvents: SleepEvent[],
@@ -299,37 +319,59 @@ export function extractContinuousFlow(
   const segments: ContinuousFlowSegment[] = []
   const walkingSegments: WalkingSegment[] = []
   const wakeBands: ContinuousWakeBand[] = []
+  const nightWakingBands: ContinuousNightWakingBand[] = []
+
+  const normNowMs = truncateToMinute(nowMs)
 
   let currentNap: SleepEvent | null = null
   let currentNightSleep: { event: SleepEvent; carried: boolean } | null = null
+  let currentNightWaking: SleepEvent | null = null
   let currentWalk: SleepEvent | null = null
   let pendingCarried = false
   let lastDayWakeTs: number | null = null
 
   const closeCurrentWalk = (endTs: number, endEventId?: string) => {
     if (!currentWalk) return
-    const durationMin = Math.max(0, Math.round((endTs - currentWalk.timestamp) / 60_000))
+    const durationMin = diffMinutesExact(currentWalk.timestamp, endTs)
     if (durationMin > 0 && durationMin <= 4 * 60) {
       walkingSegments.push({
         startEventId: currentWalk.id,
         endEventId,
-        startTs: currentWalk.timestamp,
-        endTs,
+        startTs: truncateToMinute(currentWalk.timestamp),
+        endTs: truncateToMinute(endTs),
         durationMin,
       })
     }
     currentWalk = null
   }
 
+  const closeCurrentNightWaking = (endTs: number, endEventId?: string) => {
+    if (!currentNightWaking) return
+    const durationMin = diffMinutesExact(currentNightWaking.timestamp, endTs)
+    if (durationMin > 0 && durationMin <= 8 * 60) {
+      nightWakingBands.push({
+        startEventId: currentNightWaking.id,
+        endEventId,
+        startTs: truncateToMinute(currentNightWaking.timestamp),
+        endTs: truncateToMinute(endTs),
+        durationMin,
+      })
+    }
+    currentNightWaking = null
+  }
+
   for (const ev of allSortedEvents) {
+    const evTs = truncateToMinute(ev.timestamp)
+
     if (ev.type === 'nap_start') {
-      closeCurrentWalk(ev.timestamp, ev.id)
+      closeCurrentWalk(evTs, ev.id)
+      currentNightWaking = null
       if (lastDayWakeTs !== null) {
-        const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
+        const wwMin = diffMinutesExact(lastDayWakeTs, evTs)
         if (wwMin >= 20 && wwMin <= 16 * 60) {
           wakeBands.push({
             startTs: lastDayWakeTs,
-            endTs: ev.timestamp,
+            endTs: evTs,
             durationMin: wwMin,
             isPreBed: false,
           })
@@ -340,13 +382,13 @@ export function extractContinuousFlow(
       pendingCarried = false
     } else if (ev.type === 'nap_end') {
       if (currentNap) {
-        const durationMin = Math.max(0, Math.round((ev.timestamp - currentNap.timestamp) / 60_000))
+        const durationMin = diffMinutesExact(currentNap.timestamp, evTs)
         if (durationMin > 0 && durationMin <= 8 * 60) {
           segments.push({
             startEventId: currentNap.id,
             endEventId: ev.id,
-            startTs: currentNap.timestamp,
-            endTs: ev.timestamp,
+            startTs: truncateToMinute(currentNap.timestamp),
+            endTs: evTs,
             durationMin,
             carried: Boolean(currentNap.carried),
             isNap: true,
@@ -354,7 +396,7 @@ export function extractContinuousFlow(
         }
         currentNap = null
       }
-      lastDayWakeTs = ev.timestamp
+      lastDayWakeTs = evTs
       pendingCarried = false
     } else if (ev.type === 'went_to_room') {
       pendingCarried = false
@@ -362,19 +404,20 @@ export function extractContinuousFlow(
       if (!currentWalk) currentWalk = ev
       pendingCarried = true
     } else if (ev.type === 'carried_end') {
-      closeCurrentWalk(ev.timestamp, ev.id)
+      closeCurrentWalk(evTs, ev.id)
       pendingCarried = false
     } else if (ev.type === 'fell_asleep') {
       const wasWalkingIntoSleep = currentWalk !== null
-      closeCurrentWalk(ev.timestamp, ev.id)
+      closeCurrentWalk(evTs, ev.id)
+      closeCurrentNightWaking(evTs, ev.id)
       const wasCarried =
         ev.carried !== undefined ? ev.carried : pendingCarried || wasWalkingIntoSleep
       if (lastDayWakeTs !== null) {
-        const wwMin = Math.round((ev.timestamp - lastDayWakeTs) / 60_000)
+        const wwMin = diffMinutesExact(lastDayWakeTs, evTs)
         if (wwMin >= 30 && wwMin <= 16 * 60) {
           wakeBands.push({
             startTs: lastDayWakeTs,
-            endTs: ev.timestamp,
+            endTs: evTs,
             durationMin: wwMin,
             isPreBed: true,
           })
@@ -387,16 +430,13 @@ export function extractContinuousFlow(
       pendingCarried = false
     } else if (ev.type === 'woke_up') {
       if (currentNightSleep) {
-        const durationMin = Math.max(
-          0,
-          Math.round((ev.timestamp - currentNightSleep.event.timestamp) / 60_000),
-        )
+        const durationMin = diffMinutesExact(currentNightSleep.event.timestamp, evTs)
         if (durationMin > 0 && durationMin <= 16 * 60) {
           segments.push({
             startEventId: currentNightSleep.event.id,
             endEventId: ev.id,
-            startTs: currentNightSleep.event.timestamp,
-            endTs: ev.timestamp,
+            startTs: truncateToMinute(currentNightSleep.event.timestamp),
+            endTs: evTs,
             durationMin,
             carried: currentNightSleep.carried,
             isNap: false,
@@ -404,20 +444,19 @@ export function extractContinuousFlow(
         }
         currentNightSleep = null
       }
+      currentNightWaking = ev
       pendingCarried = false
     } else if (ev.type === 'morning_wake') {
-      closeCurrentWalk(ev.timestamp, ev.id)
+      closeCurrentWalk(evTs, ev.id)
+      closeCurrentNightWaking(evTs, ev.id)
       if (currentNightSleep) {
-        const durationMin = Math.max(
-          0,
-          Math.round((ev.timestamp - currentNightSleep.event.timestamp) / 60_000),
-        )
+        const durationMin = diffMinutesExact(currentNightSleep.event.timestamp, evTs)
         if (durationMin > 0 && durationMin <= 16 * 60) {
           segments.push({
             startEventId: currentNightSleep.event.id,
             endEventId: ev.id,
-            startTs: currentNightSleep.event.timestamp,
-            endTs: ev.timestamp,
+            startTs: truncateToMinute(currentNightSleep.event.timestamp),
+            endTs: evTs,
             durationMin,
             carried: currentNightSleep.carried,
             isNap: false,
@@ -426,58 +465,72 @@ export function extractContinuousFlow(
         currentNightSleep = null
       }
       currentNap = null
-      lastDayWakeTs = ev.timestamp
+      lastDayWakeTs = evTs
       pendingCarried = false
     }
   }
 
   // Add live ongoing walking stretch if currently walking
-  if (currentWalk && nowMs > currentWalk.timestamp) {
-    const walkMin = Math.round((nowMs - currentWalk.timestamp) / 60_000)
+  if (currentWalk && normNowMs > truncateToMinute(currentWalk.timestamp)) {
+    const walkMin = diffMinutesExact(currentWalk.timestamp, normNowMs)
     if (walkMin >= 1 && walkMin <= 4 * 60) {
       walkingSegments.push({
         startEventId: currentWalk.id,
-        startTs: currentWalk.timestamp,
-        endTs: nowMs,
+        startTs: truncateToMinute(currentWalk.timestamp),
+        endTs: normNowMs,
         durationMin: walkMin,
         isLive: true,
       })
     }
   }
 
+  // Add live ongoing night waking gap if currently awake in the middle of the night
+  if (currentNightWaking && normNowMs > truncateToMinute(currentNightWaking.timestamp)) {
+    const wakeMin = diffMinutesExact(currentNightWaking.timestamp, normNowMs)
+    if (wakeMin >= 1 && wakeMin <= 8 * 60) {
+      nightWakingBands.push({
+        startEventId: currentNightWaking.id,
+        startTs: truncateToMinute(currentNightWaking.timestamp),
+        endTs: normNowMs,
+        durationMin: wakeMin,
+        isLive: true,
+      })
+    }
+  }
+
   // Add live ongoing nap or night sleep segment if currently in progress (within sensible bounds)
-  if (currentNap && nowMs > currentNap.timestamp) {
-    const durationMin = Math.round((nowMs - currentNap.timestamp) / 60_000)
+  if (currentNap && normNowMs > truncateToMinute(currentNap.timestamp)) {
+    const durationMin = diffMinutesExact(currentNap.timestamp, normNowMs)
     if (durationMin >= 1 && durationMin <= 6 * 60) {
       segments.push({
         startEventId: currentNap.id,
-        startTs: currentNap.timestamp,
-        endTs: nowMs,
+        startTs: truncateToMinute(currentNap.timestamp),
+        endTs: normNowMs,
         durationMin,
         carried: Boolean(currentNap.carried),
         isNap: true,
         isLive: true,
       })
     }
-  } else if (currentNightSleep && nowMs > currentNightSleep.event.timestamp) {
-    const durationMin = Math.round((nowMs - currentNightSleep.event.timestamp) / 60_000)
+  } else if (currentNightSleep && normNowMs > truncateToMinute(currentNightSleep.event.timestamp)) {
+    const durationMin = diffMinutesExact(currentNightSleep.event.timestamp, normNowMs)
     if (durationMin >= 1 && durationMin <= 15 * 60) {
       segments.push({
         startEventId: currentNightSleep.event.id,
-        startTs: currentNightSleep.event.timestamp,
-        endTs: nowMs,
+        startTs: truncateToMinute(currentNightSleep.event.timestamp),
+        endTs: normNowMs,
         durationMin,
         carried: currentNightSleep.carried,
         isNap: false,
         isLive: true,
       })
     }
-  } else if (lastDayWakeTs !== null && nowMs > lastDayWakeTs) {
-    const wwMin = Math.round((nowMs - lastDayWakeTs) / 60_000)
+  } else if (lastDayWakeTs !== null && normNowMs > lastDayWakeTs) {
+    const wwMin = diffMinutesExact(lastDayWakeTs, normNowMs)
     if (wwMin >= 5 && wwMin <= 16 * 60) {
       wakeBands.push({
         startTs: lastDayWakeTs,
-        endTs: nowMs,
+        endTs: normNowMs,
         durationMin: wwMin,
         isPreBed: false,
         isLive: true,
@@ -485,12 +538,12 @@ export function extractContinuousFlow(
     }
   }
 
-  const windowStart = nowMs - 24 * 60 * 60_000
+  const windowStart = normNowMs - 24 * 60 * 60_000
   let totalSleepLast24hMin = 0
   let totalNapsLast24hMin = 0
   for (const seg of segments) {
     const overlapStart = Math.max(seg.startTs, windowStart)
-    const overlapEnd = Math.min(seg.endTs, nowMs)
+    const overlapEnd = Math.min(seg.endTs, normNowMs)
     if (overlapEnd > overlapStart) {
       const mins = Math.round((overlapEnd - overlapStart) / 60_000)
       totalSleepLast24hMin += mins
@@ -506,6 +559,7 @@ export function extractContinuousFlow(
     segments,
     walkingSegments,
     wakeBands,
+    nightWakingBands,
     totalSleepLast24hMin,
     totalNapsLast24hMin,
     wakingsLast24h,
@@ -522,11 +576,12 @@ export function getCurrentSleepState(
 ): LiveSleepState {
   const last = sortedEvents[sortedEvents.length - 1]
   const nowHour = new Date(nowMs).getHours()
+  const normNowMs = truncateToMinute(nowMs)
 
   if (!last) {
     const wwMin =
-      prevMorningWakeTs && nowMs > prevMorningWakeTs
-        ? Math.round((nowMs - prevMorningWakeTs) / 60_000)
+      prevMorningWakeTs && normNowMs > truncateToMinute(prevMorningWakeTs)
+        ? diffMinutesExact(prevMorningWakeTs, normNowMs)
         : null
     const validWw = wwMin !== null && wwMin <= 16 * 60 ? wwMin : null
     const isBedtimeHours = nowHour >= 17 || nowHour < 5
@@ -543,7 +598,10 @@ export function getCurrentSleepState(
     }
   }
 
-  const elapsedMin = nowMs >= last.timestamp ? Math.round((nowMs - last.timestamp) / 60_000) : null
+  const elapsedMin =
+    normNowMs >= truncateToMinute(last.timestamp)
+      ? diffMinutesExact(last.timestamp, normNowMs)
+      : null
 
   if (last.type === 'nap_start') {
     return {

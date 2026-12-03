@@ -40,7 +40,7 @@ import {
 } from '../domain/gamification'
 import { computePersonalBests, computeWeeklyOverview } from '../domain/progress'
 import { computeCorrelationReport } from '../domain/correlations'
-import { computeSleepAnalytics, sortSleepEvents } from '../domain/sleepAnalytics'
+import { computeSleepAnalytics, sortSleepEvents, truncateToMinute } from '../domain/sleepAnalytics'
 import { triggerSubtleHaptic } from './useStopwatch'
 
 function createUuid(prefix: string): string {
@@ -447,10 +447,12 @@ export function useWellnessData() {
 
   const addSleepEvent = useCallback(
     async (input: Omit<SleepEvent, 'id'>) => {
-      const targetDateKey = toLocalDateKey(new Date(input.timestamp))
+      const normalizedTs = truncateToMinute(input.timestamp)
+      const targetDateKey = toLocalDateKey(new Date(normalizedTs))
       const night = getOrCreateNight(targetDateKey)
       const newEvent: SleepEvent = {
         ...input,
+        timestamp: normalizedTs,
         id: createUuid('slp_ev'),
       }
       await upsertSleepNight({
@@ -485,7 +487,11 @@ export function useWellnessData() {
       const existing = sourceNight.events.find((ev) => ev.id === eventId)
       if (!existing) return
 
-      const updated: SleepEvent = { ...existing, ...patch }
+      const normalizedPatch: Partial<Omit<SleepEvent, 'id'>> =
+        patch.timestamp !== undefined
+          ? { ...patch, timestamp: truncateToMinute(patch.timestamp) }
+          : patch
+      const updated: SleepEvent = { ...existing, ...normalizedPatch }
       const targetDateKey = toLocalDateKey(new Date(updated.timestamp))
 
       if (targetDateKey === sourceNight.nightDateKey) {

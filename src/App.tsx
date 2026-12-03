@@ -224,7 +224,7 @@ export function App() {
 
       {store.toast && (
         <div
-          className={`toast-banner ${activeTab === 'sleep' ? 'above-thumb-dock' : ''}`}
+          className="toast-banner"
           role="status"
           aria-live="polite"
         >

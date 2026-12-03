@@ -14,6 +14,7 @@ import {
   Home,
   Moon,
   Pencil,
+  Plus,
   Sparkles,
   Sun,
   Sunrise,
@@ -42,7 +43,7 @@ import {
 import {
   addDays,
   formatFriendlyDate,
-  formatTimeOfDay,
+  formatTime24h,
   parseLocalDateKey,
   toLocalDateKey,
 } from '../domain/dateUtils'
@@ -56,10 +57,19 @@ import {
   getEventIntervalAnnotation,
   resolveBathTime,
   timestampToTimeInput,
+  truncateToMinute,
 } from '../domain/sleepAnalytics'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
+import {
+  SleepBlockSheet,
+  type TimelineBlockSelection,
+} from '../components/sleep/SleepBlockSheet'
 import { SleepCharts } from '../components/sleep/SleepCharts'
-import { DayNightRibbon, type FlowWindowHours } from '../components/sleep/DayNightRibbon'
+import {
+  DayNightRibbon,
+  type FlowDisplayMode,
+  type FlowWindowHours,
+} from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
 import { SleepVariableAnalysis } from '../components/sleep/SleepVariableAnalysis'
 
@@ -118,11 +128,11 @@ function getEventIcon(type: SleepEventType) {
   }
 }
 
-function getEventToneClass(type: SleepEventType, carried?: boolean): string {
+function getEventToneClass(type: SleepEventType): string {
   if (type === 'nap_start') return 'restore'
   if (type === 'nap_end') return 'reflect'
   if (type === 'carried' || type === 'carried_end') return 'move'
-  if (type === 'fell_asleep') return carried ? 'move' : 'sleep'
+  if (type === 'fell_asleep') return 'sleep'
   if (type === 'woke_up') return 'reflect'
   if (type === 'morning_wake') return 'restore'
   return 'sleep'
@@ -158,6 +168,7 @@ export function SleepView({
   onLoadSampleSleep,
 }: SleepViewProps) {
   const [subTab, setSubTab] = useState<SleepSubTab>('log')
+  const [flowView, setFlowView] = useState<FlowDisplayMode>('timeline')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -167,6 +178,7 @@ export function SleepView({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetDefaultType, setSheetDefaultType] = useState<SleepEventType>('fell_asleep')
   const [editingEvent, setEditingEvent] = useState<SleepEvent | null>(null)
+  const [selectedBlock, setSelectedBlock] = useState<TimelineBlockSelection | null>(null)
   const [stateDateKey, setStateDateKey] = useState<string>(todayKey)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -238,7 +250,7 @@ export function SleepView({
   const canAdvanceStateDate = stateDateKey < todayKey
 
   const handleDockQuickLog = async (type: SleepEventType, offsetMinutes: number) => {
-    const timestamp = Date.now() + offsetMinutes * 60_000
+    const timestamp = truncateToMinute(Date.now() + offsetMinutes * 60_000)
     let carried: boolean | undefined
     if (type === 'fell_asleep') {
       carried = liveState.phase === 'walking' ? true : carriedMode
@@ -269,7 +281,7 @@ export function SleepView({
   const handleNudgeEventTime = async (ev: SleepEvent, deltaMinutes: number) => {
     await onUpdateEvent(
       ev.id,
-      { timestamp: ev.timestamp + deltaMinutes * 60_000 },
+      { timestamp: truncateToMinute(ev.timestamp + deltaMinutes * 60_000) },
       { silent: true },
     )
   }
@@ -352,30 +364,13 @@ export function SleepView({
     await onUpdateNightMeta(stateDateKey, { note: trimmed || undefined })
   }
 
-  const handleSelectRibbonEvent = (eventId: string) => {
-    // Ensure event is visible in the feed before scrolling to it
-    const idxInFeed = filteredFeedEvents.findIndex((e) => e.id === eventId)
-    if (idxInFeed >= visibleCount) {
-      setVisibleCount(idxInFeed + 8)
-    }
-    if (idxInFeed === -1) {
-      setFeedFilter('all')
-    }
-    setExpandedEventId((prev) => (prev === eventId ? null : eventId))
-    window.setTimeout(() => {
-      const el = document.getElementById(`sleep-ev-row-${eventId}`)
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
-    }, 60)
-  }
-
   const handleOpenNightFromChart = (nightDateKey: string) => {
     // Shift the continuous ribbon so the selected night is in view, and set Day State date to it
     const targetEndMs = parseLocalDateKey(addDays(nightDateKey, 1)).setHours(12, 0, 0, 0)
     const diffHrs = Math.round((targetEndMs - Date.now()) / 3_600_000)
     setShiftHours(Math.min(0, diffHrs))
     setStateDateKey(nightDateKey)
+    setFlowView('timeline')
     setSubTab('log')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -388,11 +383,16 @@ export function SleepView({
           <h1 className="page-title">Daughter’s Sleep</h1>
         </div>
         <div className="streak-cluster">
-          <span className="stat-pill sleep-pill">
-            <Moon size={15} />
-            <span className="mono-num">{allSortedEvents.length}</span>
-            <span>{allSortedEvents.length === 1 ? 'event' : 'events'}</span>
-          </span>
+          <button
+            id="sleep-custom-time-btn"
+            type="button"
+            className="pill-action-btn"
+            onClick={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
+            aria-label="Add manual sleep event"
+          >
+            <Plus size={15} />
+            <span>Add</span>
+          </button>
         </div>
       </header>
 
@@ -424,162 +424,163 @@ export function SleepView({
         </div>
       </div>
 
-      <main className={`view-container animate-view ${subTab === 'log' ? 'has-thumb-dock' : ''}`}>
+      <main className="view-container animate-view">
         {subTab === 'log' ? (
           <>
-            {/* Continuous 24h / 48h Visual Flow Ribbon (No artificial day/night split!) */}
+            {/* Compact Top-Docked Live Status & Quick Log Card (no double-stacked footer!) */}
+            <OneThumbSleepDock
+              liveState={liveState}
+              nowMs={nowMs}
+              carriedMode={carriedMode}
+              onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
+              onQuickLog={handleDockQuickLog}
+            />
+
+            {/* Continuous 24h / 48h Overview + [ Timeline | Log ] Segmented Switch */}
             <DayNightRibbon
               allSortedEvents={allSortedEvents}
               flow={continuousFlow}
-              liveState={liveState}
+              analytics={analytics}
+              displayMode={flowView}
+              onChangeDisplayMode={setFlowView}
               windowHours={windowHours}
               onChangeWindowHours={setWindowHours}
               shiftHours={shiftHours}
               onChangeShiftHours={setShiftHours}
               nowMs={nowMs}
-              selectedEventId={expandedEventId}
-              onSelectEvent={handleSelectRibbonEvent}
+              onSelectBlock={setSelectedBlock}
+              onSelectPointEvent={handleEditEvent}
             />
 
-            {/* Single Continuous Timeline Feed with Automatic Date Dividers & Inline Date+Time Adjuster */}
-            <section className="surface-card" aria-label="Continuous sleep events feed">
-              <div className="section-header" style={{ alignItems: 'center' }}>
-                <div>
-                  <h2 className="section-title">Event Log</h2>
-                  <span className="section-subtitle">
-                    {allSortedEvents.length > 0
-                      ? 'Auto-dated · tap any row to edit date/time'
-                      : 'Tap the thumb bar below to stamp now'}
-                  </span>
+            {flowView === 'log' && (
+              <section className="surface-card" aria-label="Sleep event log">
+                <div className="section-header" style={{ alignItems: 'center', marginBottom: 10 }}>
+                  <div>
+                    <h2 className="section-title">Event Log</h2>
+                    <span className="section-subtitle">
+                      {allSortedEvents.length > 0
+                        ? 'Tap any row to nudge or edit time'
+                        : 'Use the quick bar above to log'}
+                    </span>
+                  </div>
                 </div>
-                <button
-                  id="sleep-custom-time-btn"
-                  type="button"
-                  className="pill-action-btn"
-                  onClick={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
-                >
-                  <Clock size={14} />
-                  <span>Add</span>
-                </button>
-              </div>
-
-              {allSortedEvents.length > 0 && (
-                <div className="chip-group" style={{ marginBottom: 10 }}>
-                  {(
-                    [
-                      { id: 'all', label: 'All flow' },
-                      { id: 'night', label: 'Bedtime & Night' },
-                      { id: 'naps', label: 'Naps' },
-                    ] as { id: FeedFilter; label: string }[]
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
-                      style={{ padding: '4px 11px', minHeight: 30, fontSize: '0.75rem' }}
-                      onClick={() => setFeedFilter(f.id)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {shownFeedEvents.length === 0 ? (
-                <div className="empty-state">
-                  <p className="empty-state-text">
-                    {allSortedEvents.length === 0
-                      ? 'No sleep events logged yet. Just tap the thumb bar below whenever she naps, goes to room, is walked, falls asleep, or wakes up — the date and time are added automatically.'
-                      : 'No matching events in this filter.'}
-                  </p>
-                  {allSortedEvents.length === 0 && (
-                    <button
-                      id="load-sample-sleep-btn"
-                      type="button"
-                      className="secondary-btn"
-                      onClick={onLoadSampleSleep}
-                    >
-                      Load 14 Sample Days
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="timeline-list">
-                  {shownFeedEvents.map((ev, idx) => {
-                    const evDateKey = toLocalDateKey(new Date(ev.timestamp))
-                    const prevShownDateKey =
-                      idx > 0
-                        ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
-                        : null
-                    const showDateDivider = evDateKey !== prevShownDateKey
-
-                    const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
-                    const Icon = getEventIcon(ev.type)
-                    const tone = getEventToneClass(ev.type, ev.carried)
-                    const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
-                    const isExpanded = expandedEventId === ev.id
-                    const pairedNapStart =
-                      ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
-                    const methodTarget =
-                      ev.type === 'fell_asleep' || ev.type === 'nap_start'
-                        ? ev
-                        : pairedNapStart
-                    const showMethodBadge =
-                      (ev.type === 'nap_start' || Boolean(pairedNapStart)) ||
-                      (ev.type === 'fell_asleep' && ev.carried !== undefined)
-                    const methodIsWalked = Boolean(methodTarget?.carried)
-
-                    return (
-                      <div key={ev.id}>
-                        {showDateDivider && (
-                          <div className="flow-date-divider">
-                            <span>{formatDividerDate(evDateKey, todayKey)}</span>
-                          </div>
-                        )}
-
-                        <div
-                          id={`sleep-ev-row-${ev.id}`}
-                          className={`sleep-timeline-item ${isExpanded ? 'expanded' : ''}`}
+                  {allSortedEvents.length > 0 && (
+                    <div className="chip-group" style={{ marginBottom: 10 }}>
+                      {(
+                        [
+                          { id: 'all', label: 'All flow' },
+                          { id: 'night', label: 'Bedtime & Night' },
+                          { id: 'naps', label: 'Naps' },
+                        ] as { id: FeedFilter; label: string }[]
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
+                          style={{ padding: '4px 11px', minHeight: 30, fontSize: '0.75rem' }}
+                          onClick={() => setFeedFilter(f.id)}
                         >
-                          <div
-                            className="sleep-timeline-main"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault()
-                                setExpandedEventId(isExpanded ? null : ev.id)
-                              }
-                            }}
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="timeline-left">
-                              <span className={`timeline-marker ${tone}`}>
-                                <Icon size={16} />
-                              </span>
-                              <div className="timeline-body">
-                                <span className="timeline-title">
-                                  {SLEEP_EVENT_META[ev.type].label}
-                                  {showMethodBadge && methodTarget && (
-                                    <span
-                                      className={`sleep-inline-badge ${methodIsWalked ? 'carried' : 'independent'}`}
-                                    >
-                                      {methodIsWalked ? 'Walked' : 'By herself'}
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="timeline-meta">
-                                  {intervalText || SLEEP_EVENT_META[ev.type].hint}
-                                </span>
-                                {ev.note && <span className="timeline-note">“{ev.note}”</span>}
-                              </div>
-                            </div>
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                            <span className={`sleep-time-pill mono-num ${isExpanded ? 'active' : ''}`}>
-                              {formatTimeOfDay(ev.timestamp)}
-                            </span>
-                          </div>
+                  {shownFeedEvents.length === 0 ? (
+                    <div className="empty-state">
+                      <p className="empty-state-text">
+                        {allSortedEvents.length === 0
+                          ? 'No sleep events logged yet. Tap the quick bar above whenever she naps, goes to room, is walked, falls asleep, or wakes up.'
+                          : 'No matching events in this filter.'}
+                      </p>
+                      {allSortedEvents.length === 0 && (
+                        <button
+                          id="load-sample-sleep-btn"
+                          type="button"
+                          className="secondary-btn"
+                          onClick={onLoadSampleSleep}
+                        >
+                          Load 14 Sample Days
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="timeline-list">
+                      {shownFeedEvents.map((ev, idx) => {
+                        const evDateKey = toLocalDateKey(new Date(ev.timestamp))
+                        const prevShownDateKey =
+                          idx > 0
+                            ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
+                            : null
+                        const showDateDivider = evDateKey !== prevShownDateKey
+
+                        const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
+                        const Icon = getEventIcon(ev.type)
+                        const tone = getEventToneClass(ev.type)
+                        const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
+                        const isExpanded = expandedEventId === ev.id
+                        const pairedNapStart =
+                          ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
+                        const methodTarget =
+                          ev.type === 'fell_asleep' || ev.type === 'nap_start'
+                            ? ev
+                            : pairedNapStart
+                        const showMethodBadge =
+                          (ev.type === 'nap_start' || Boolean(pairedNapStart)) ||
+                          (ev.type === 'fell_asleep' && ev.carried !== undefined)
+                        const methodIsWalked = Boolean(methodTarget?.carried)
+
+                        return (
+                          <div key={ev.id}>
+                            {showDateDivider && (
+                              <div className="flow-date-divider">
+                                <span>{formatDividerDate(evDateKey, todayKey)}</span>
+                              </div>
+                            )}
+
+                            <div
+                              id={`sleep-ev-row-${ev.id}`}
+                              className={`sleep-timeline-item ${isExpanded ? 'expanded' : ''}`}
+                            >
+                              <div
+                                className="sleep-timeline-main"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    setExpandedEventId(isExpanded ? null : ev.id)
+                                  }
+                                }}
+                                aria-expanded={isExpanded}
+                              >
+                                <div className="timeline-left">
+                                  <span className={`timeline-marker ${tone}`}>
+                                    <Icon size={16} />
+                                  </span>
+                                  <div className="timeline-body">
+                                    <span className="timeline-title">
+                                      {SLEEP_EVENT_META[ev.type].label}
+                                      {showMethodBadge && methodTarget && (
+                                        <span
+                                          className={`sleep-inline-badge ${methodIsWalked ? 'carried' : 'independent'}`}
+                                        >
+                                          {methodIsWalked ? 'Walked' : 'By herself'}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="timeline-meta">
+                                      {intervalText || SLEEP_EVENT_META[ev.type].hint}
+                                    </span>
+                                    {ev.note && <span className="timeline-note">“{ev.note}”</span>}
+                                  </div>
+                                </div>
+
+                                <span className={`sleep-time-pill mono-num ${isExpanded ? 'active' : ''}`}>
+                                  {formatTime24h(ev.timestamp)}
+                                </span>
+                              </div>
 
                           {/* Inline One-Thumb Date & Time Adjuster Drawer */}
                           {isExpanded && (
@@ -688,9 +689,10 @@ export function SleepView({
                       Show older events ({filteredFeedEvents.length - visibleCount} more)
                     </button>
                   )}
-                </div>
-              )}
-            </section>
+                    </div>
+                  )}
+              </section>
+            )}
 
             {/* Day State Modifiers & Mood Card (Simple calendar date selector, decoupled from sleep flow) */}
             <section className="surface-card" aria-label="Day state modifiers and mood">
@@ -1050,16 +1052,13 @@ export function SleepView({
         )}
       </main>
 
-      {/* Always-Live One-Thumb Bottom Action Dock */}
-      {subTab === 'log' && (
-        <OneThumbSleepDock
-          liveState={liveState}
-          carriedMode={carriedMode}
-          onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
-          onQuickLog={handleDockQuickLog}
-          onOpenCustomSheet={handleOpenCustomSheet}
-        />
-      )}
+      <SleepBlockSheet
+        block={selectedBlock}
+        onUpdateEvent={onUpdateEvent}
+        onAddEvent={onAddEvent}
+        onRemoveEvent={onRemoveEvent}
+        onClose={() => setSelectedBlock(null)}
+      />
 
       <SleepEventSheet
         isOpen={sheetOpen}

@@ -48,6 +48,17 @@ export function formatTimeOfDay(timestamp: number): string {
   })
 }
 
+export function truncateToMinute(timestamp: number): number {
+  return Math.floor(timestamp / 60_000) * 60_000
+}
+
+export function formatTime24h(timestamp: number): string {
+  const dt = new Date(timestamp)
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mm = String(dt.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
 export function formatDurationShort(seconds: number): string {
   if (seconds < 60) return `${seconds}s`
   const mins = Math.floor(seconds / 60)

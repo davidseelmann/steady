@@ -11,7 +11,9 @@ import {
   getCurrentSleepState,
   timeInputToEventTimestamp,
   timeInputToNightTimestamp,
+  truncateToMinute,
 } from '../sleepAnalytics'
+import { formatTime24h } from '../dateUtils'
 import { generateSampleSleepNights } from '../../db/seedPresets'
 import { buildBackupPayload, parseAndValidateBackup } from '../../db/backup'
 import { DEFAULT_USER_SETTINGS, loadAllWellnessData, replaceAllWellnessData } from '../../db/database'
@@ -380,5 +382,39 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(metrics.anyCarried).toBe(true)
     expect(metrics.napSegments[0].carried).toBe(true)
     expect(metrics.napSegments[1].carried).toBe(false)
+  })
+
+  it('zeroes out seconds so displayed 24h ranges and durations always agree, and extracts inline night waking bands', () => {
+    const tWalkStart = dateAndTimeToTimestamp('2026-12-01', '21:20') + 48_000
+    const tAsleep1 = dateAndTimeToTimestamp('2026-12-01', '21:30') + 12_000
+    const tWoke = dateAndTimeToTimestamp('2026-12-02', '02:21') + 50_000
+    const tAsleep2 = dateAndTimeToTimestamp('2026-12-02', '02:50') + 5_000
+    const tMorning = dateAndTimeToTimestamp('2026-12-02', '06:50') + 30_000
+
+    expect(new Date(truncateToMinute(tWalkStart)).getSeconds()).toBe(0)
+    expect(formatTime24h(tWalkStart)).toBe('21:20')
+    expect(formatTime24h(tWoke)).toBe('02:21')
+
+    const events = [
+      { id: 'w1', type: 'carried' as const, timestamp: tWalkStart, carried: true },
+      { id: 's1', type: 'fell_asleep' as const, timestamp: tAsleep1, carried: true },
+      { id: 'wk1', type: 'woke_up' as const, timestamp: tWoke },
+      { id: 's2', type: 'fell_asleep' as const, timestamp: tAsleep2, carried: false },
+      { id: 'm1', type: 'morning_wake' as const, timestamp: tMorning },
+    ]
+
+    const flow = extractContinuousFlow(events, tMorning + 60 * 60_000)
+    // 21:20 -> 21:30 must be 10m (not 9m due to seconds drift)
+    expect(flow.walkingSegments).toHaveLength(1)
+    expect(flow.walkingSegments[0].durationMin).toBe(10)
+    // 21:30 -> 02:21 = 291m (4h 51m), 02:50 -> 06:50 = 240m (4h)
+    expect(flow.segments).toHaveLength(2)
+    expect(flow.segments[0].durationMin).toBe(291)
+    expect(flow.segments[1].durationMin).toBe(240)
+    // Inline night waking gap: 02:21 -> 02:50 = 29m
+    expect(flow.nightWakingBands).toHaveLength(1)
+    expect(flow.nightWakingBands[0].startEventId).toBe('wk1')
+    expect(flow.nightWakingBands[0].endEventId).toBe('s2')
+    expect(flow.nightWakingBands[0].durationMin).toBe(29)
   })
 })
