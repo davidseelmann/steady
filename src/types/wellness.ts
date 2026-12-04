@@ -255,10 +255,10 @@ export interface WakeWindowSegment {
 }
 
 export interface SleepNightScoreBreakdown {
-  sleepPts: number // max 35
-  wakingPts: number // max 25
-  awakePts: number // max 15
-  stretchPts: number // max 15
+  sleepPts: number // max 25
+  awakePts: number // max 25
+  walkingPts: number // max 28
+  wakingPts: number // max 12
   settlingPts: number // max 10
 }
 
@@ -274,9 +274,12 @@ export interface SleepNightMetrics {
   totalSleepMin: number // sum of completed night sleep segments
   longestStretchMin: number
   nightWakings: number // count of 'woke_up' events
+  briefSoloWakings: number // wakings <= 10m with no walking needed
   totalAwakeNightMin: number // sum of night awake gaps
   carriedEventsCount: number // count of 'carried' events + walked fell_asleep events
   totalWalkingMin: number // sum of completed walking stretches
+  bedtimeWalkingMin: number // walking before initial sleep onset
+  overnightWalkingMin: number // walking during middle-of-the-night wakings
   walkingSegments: WalkingSegment[]
   anyCarried: boolean
   carriedFirstSleep: boolean | null // whether initial night sleep onset involved walking/carrying
@@ -352,10 +355,13 @@ export interface SleepFactorEffect {
   label: string
   category: 'schedule' | 'routine' | 'method' | 'context'
   controllable: boolean
-  scoreDelta: number // adjusted Night Score points impact (Ridge-controlled)
+  scoreDelta: number // adjusted Night Score points impact (always >= 0 for controllable optimal vs off-target)
   sleepDeltaMin: number // associated change in night sleep minutes
   wakingDelta: number // associated change in night wakings
+  walkingDeltaMin: number // associated change in total walking minutes (negative = less walking!)
   direction: 'positive' | 'negative' | 'neutral'
+  optimalLabel: string // short label for the winning side (used by What-If Simulator)
+  offTargetLabel: string // short label for the weaker side (used by What-If Simulator)
   actionHint: string // concise prescriptive instruction
   detail: string // supporting data comparison
   sampleCount: number

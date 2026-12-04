@@ -13,10 +13,7 @@ import type {
   SleepNightScoreTier,
 } from '../../types/wellness'
 import { formatSleepDuration } from '../../domain/sleepAnalytics'
-import {
-  simulateTonightOutcome,
-  type TonightScenarioInput,
-} from '../../domain/sleepOptimizer'
+import { simulateTonightOutcome } from '../../domain/sleepOptimizer'
 
 interface SleepOptimizerPanelProps {
   analytics: SleepAnalyticsReport
@@ -40,16 +37,7 @@ export function SleepOptimizerPanel({
   const fm = analytics.factorModel
   const [factorScope, setFactorScope] = useState<'controllable' | 'all'>('controllable')
   const [simOpen, setSimOpen] = useState(true)
-  const [scenario, setScenario] = useState<TonightScenarioInput>({
-    preBedWw: 'sweet_spot',
-    bedtime: 'optimal',
-    napCutoff: 'on_time',
-    dinner: 'well',
-    afternoonBath: true,
-    activeDay: true,
-    soloSettling: true,
-    isSick: false,
-  })
+  const [leverOverrides, setLeverOverrides] = useState<Record<string, boolean>>({})
 
   const visibleFactors = useMemo(() => {
     if (factorScope === 'controllable') {
@@ -58,14 +46,36 @@ export function SleepOptimizerPanel({
     return fm.factors
   }, [fm.factors, factorScope])
 
+  const activeSimFactors = useMemo(
+    () => fm.factors.filter((f) => Math.abs(f.scoreDelta) >= 1).slice(0, 7),
+    [fm.factors],
+  )
+
+  const baselineWalkingMin = useMemo(() => {
+    const scored = analytics.nightMetrics.filter((m) => m.nightScore !== null)
+    if (scored.length === 0) return 0
+    return Math.round(scored.reduce((s, m) => s + m.totalWalkingMin, 0) / scored.length)
+  }, [analytics.nightMetrics])
+
   const maxAbsDelta = useMemo(() => {
     const vals = visibleFactors.map((f) => Math.abs(f.scoreDelta))
     return Math.max(10, ...vals)
   }, [visibleFactors])
 
+  const effectiveLeverState = useMemo(() => {
+    const state: Record<string, boolean> = {}
+    for (const f of activeSimFactors) {
+      state[f.id] = leverOverrides[f.id] ?? true
+    }
+    return state
+  }, [activeSimFactors, leverOverrides])
+
   const simResult = useMemo(
-    () => (fm.ready ? simulateTonightOutcome(fm, scenario) : null),
-    [fm, scenario],
+    () =>
+      fm.ready && activeSimFactors.length > 0
+        ? simulateTonightOutcome(fm, effectiveLeverState, baselineWalkingMin)
+        : null,
+    [fm, activeSimFactors.length, effectiveLeverState, baselineWalkingMin],
   )
 
   if (!fm.ready) {
@@ -103,6 +113,7 @@ export function SleepOptimizerPanel({
   const displayScore = fm.recent7dAvgScore ?? fm.avgScore ?? fm.baselineScore
   const scoreRingCircumference = 2 * Math.PI * 24
   const scoreRingDash = (displayScore / 100) * scoreRingCircumference
+  const showWalkingProjection = baselineWalkingMin >= 10
 
   return (
     <>
@@ -163,7 +174,7 @@ export function SleepOptimizerPanel({
               variation ({fm.sampleNights} nights)
             </p>
             <span className="optimizer-weight-note">
-              Scored on sleep duration (35) · wakings (25) · awake time (15) · longest stretch (15) · settling (10)
+              Weighted on walking effort (28) · sleep (25) · awake time (25) · wakings (12) · settling (10)
             </span>
           </div>
         </div>
@@ -176,7 +187,7 @@ export function SleepOptimizerPanel({
             <div>
               <h2 className="section-title">Tonight’s Playbook</h2>
               <span className="section-subtitle">
-                Prescriptive targets from her highest-scoring nights
+                Prescriptive targets aligned with her best nights
               </span>
             </div>
             <Target size={17} color="var(--restore-solid)" />
@@ -221,7 +232,12 @@ export function SleepOptimizerPanel({
                 Confounder-adjusted impact
               </span>
             </div>
-            <div className="sleep-chart-toggle compact-toggle" role="tablist" aria-label="Factor scope" style={{ flexShrink: 0 }}>
+            <div
+              className="sleep-chart-toggle compact-toggle"
+              role="tablist"
+              aria-label="Factor scope"
+              style={{ flexShrink: 0 }}
+            >
               <button
                 type="button"
                 role="tab"
@@ -313,13 +329,15 @@ export function SleepOptimizerPanel({
         </section>
       )}
 
-      {/* 5. Interactive "What-If Tonight" Simulator */}
-      {simResult && (
+      {/* 5. Dynamic Data-Backed "What-If Tonight" Simulator (100% synced with Factor Model & Playbook) */}
+      {simResult && activeSimFactors.length > 0 && (
         <section className="surface-card" aria-label="What-if tonight sleep simulator">
           <div className="section-header" style={{ alignItems: 'center' }}>
             <div>
               <h2 className="section-title">What-If Tonight Simulator</h2>
-              <span className="section-subtitle">Test levers to preview tonight’s score</span>
+              <span className="section-subtitle">
+                Synced directly to her active factor model
+              </span>
             </div>
             <button
               type="button"
@@ -353,164 +371,61 @@ export function SleepOptimizerPanel({
                 </span>
                 <span className="sim-proj-lbl">Est. sleep</span>
               </div>
-              <div className="sim-proj-item">
-                <span className="sim-proj-val mono-num">{simResult.estWakings.toFixed(1)}</span>
-                <span className="sim-proj-lbl">Est. wakes</span>
-              </div>
+              {showWalkingProjection ? (
+                <div className="sim-proj-item">
+                  <span className="sim-proj-val mono-num">
+                    {formatSleepDuration(simResult.estWalkingMin)}
+                  </span>
+                  <span className="sim-proj-lbl">Est. walk</span>
+                </div>
+              ) : (
+                <div className="sim-proj-item">
+                  <span className="sim-proj-val mono-num">{simResult.estWakings.toFixed(1)}</span>
+                  <span className="sim-proj-lbl">Est. wakes</span>
+                </div>
+              )}
             </div>
           </div>
 
           {simOpen && (
             <div className="sim-controls-grid">
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Pre-bed WW</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.preBedWw === 'sweet_spot' ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, preBedWw: 'sweet_spot' }))}
-                  >
-                    Sweet spot
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.preBedWw === 'off_target' ? 'active-alert' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, preBedWw: 'off_target' }))}
-                  >
-                    Off target
-                  </button>
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Bedtime</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.bedtime === 'optimal' ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, bedtime: 'optimal' }))}
-                  >
-                    On target
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.bedtime === 'off_target' ? 'active-alert' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, bedtime: 'off_target' }))}
-                  >
-                    Off target
-                  </button>
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Last nap</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.napCutoff === 'on_time' ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, napCutoff: 'on_time' }))}
-                  >
-                    On time
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.napCutoff === 'late' ? 'active-alert' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, napCutoff: 'late' }))}
-                  >
-                    Late
-                  </button>
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Dinner</span>
-                <div className="sim-seg-group">
-                  {(['little', 'normal', 'well'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`sim-seg-btn ${
-                        scenario.dinner === lvl
-                          ? lvl === 'well'
-                            ? 'active-good'
-                            : lvl === 'little'
-                              ? 'active-alert'
-                              : 'active-neutral'
-                          : ''
-                      }`}
-                      onClick={() => setScenario((s) => ({ ...s, dinner: lvl }))}
-                    >
-                      {lvl === 'well' ? 'Well' : lvl === 'normal' ? 'Normal' : 'Little'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Afternoon bath</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.afternoonBath ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, afternoonBath: true }))}
-                  >
-                    Yes
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${!scenario.afternoonBath ? 'active-neutral' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, afternoonBath: false }))}
-                  >
-                    No
-                  </button>
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Settling</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.soloSettling ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, soloSettling: true }))}
-                  >
-                    Solo
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${!scenario.soloSettling ? 'active-alert' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, soloSettling: false }))}
-                  >
-                    Walked
-                  </button>
-                </div>
-              </div>
-
-              <div className="sim-control-row">
-                <span className="sim-control-lbl">Health</span>
-                <div className="sim-seg-group">
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${!scenario.isSick ? 'active-good' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, isSick: false }))}
-                  >
-                    Healthy
-                  </button>
-                  <button
-                    type="button"
-                    className={`sim-seg-btn ${scenario.isSick ? 'active-alert' : ''}`}
-                    onClick={() => setScenario((s) => ({ ...s, isSick: true }))}
-                  >
-                    Sick
-                  </button>
-                </div>
-              </div>
+              {activeSimFactors.map((factor) => {
+                const isOptimal = effectiveLeverState[factor.id] ?? true
+                return (
+                  <div key={factor.id} className="sim-control-row">
+                    <span className="sim-control-lbl">{factor.label}</span>
+                    <div className="sim-seg-group">
+                      <button
+                        type="button"
+                        className={`sim-seg-btn ${isOptimal ? 'active-good' : ''}`}
+                        onClick={() =>
+                          setLeverOverrides((prev) => ({ ...prev, [factor.id]: true }))
+                        }
+                      >
+                        {factor.optimalLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className={`sim-seg-btn ${!isOptimal ? 'active-alert' : ''}`}
+                        onClick={() =>
+                          setLeverOverrides((prev) => ({ ...prev, [factor.id]: false }))
+                        }
+                      >
+                        {factor.offTargetLabel}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
 
           <div className="sim-footnote">
             <Sparkles size={12} />
-            <span>Predicted from her personal Ridge-regularized model ({fm.sampleNights} nights)</span>
+            <span>
+              Only factors observed across her {fm.sampleNights} nights are shown — log varied
+              dinner, bath, or solo nights to unlock more levers.
+            </span>
           </div>
         </section>
       )}

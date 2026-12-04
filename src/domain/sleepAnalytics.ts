@@ -817,6 +817,7 @@ export function analyzeSleepNight(
   const wakingTimesMin: number[] = []
   let totalAwakeNightMin = 0
   let nightWakings = 0
+  let briefSoloWakings = 0
   let carriedEventsCount = 0
 
   let currentSleepStart: SleepEvent | null = null
@@ -896,6 +897,9 @@ export function analyzeSleepNight(
       if (lastNightWakeTs !== null) {
         const awakeMin = Math.max(0, Math.round((ev.timestamp - lastNightWakeTs) / 60_000))
         totalAwakeNightMin += awakeMin
+        if (awakeMin <= 10 && !wasCarried && !wasWalkingIntoSleep) {
+          briefSoloWakings++
+        }
         lastNightWakeTs = null
       }
       if (!currentSleepStart) {
@@ -1017,6 +1021,13 @@ export function analyzeSleepNight(
   const longestStretchMin = sleepSegments.reduce((max, seg) => Math.max(max, seg.durationMin), 0)
   const totalNapMin = napSegments.reduce((sum, seg) => sum + seg.durationMin, 0)
   const totalWalkingMin = walkingSegments.reduce((sum, w) => sum + w.durationMin, 0)
+  const overnightWalkingMin =
+    firstAsleepTs !== null
+      ? walkingSegments
+          .filter((w) => w.startTs >= firstAsleepTs)
+          .reduce((sum, w) => sum + w.durationMin, 0)
+      : 0
+  const bedtimeWalkingMin = Math.max(0, totalWalkingMin - overnightWalkingMin)
   const lastNapEndMin =
     napSegments.length > 0 ? napSegments[napSegments.length - 1].endMinFromNoon : null
 
@@ -1041,11 +1052,14 @@ export function analyzeSleepNight(
   const scoreResult = computeNightQualityScore({
     totalSleepMin,
     nightWakings,
+    briefSoloWakings,
     totalAwakeNightMin,
     longestStretchMin,
     onsetLatencyMin,
     carriedFirstSleep,
     totalWalkingMin,
+    bedtimeWalkingMin,
+    overnightWalkingMin,
   })
 
   return {
@@ -1058,9 +1072,12 @@ export function analyzeSleepNight(
     totalSleepMin,
     longestStretchMin,
     nightWakings,
+    briefSoloWakings,
     totalAwakeNightMin,
     carriedEventsCount,
     totalWalkingMin,
+    bedtimeWalkingMin,
+    overnightWalkingMin,
     walkingSegments,
     anyCarried,
     carriedFirstSleep,

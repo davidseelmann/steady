@@ -449,8 +449,8 @@ describe('Daughter Sleep Analytics Engine', () => {
     })
     expect(greatNight.score).toBeGreaterThanOrEqual(95)
     expect(greatNight.tier).toBe('great')
-    expect(roughNight.score).toBeLessThan(50)
-    expect(roughNight.tier).toBe('rough')
+    expect(roughNight.score).toBeLessThan(55)
+    expect(roughNight.tier).toBe('fair')
 
     const sampleNights = generateSampleSleepNights('2026-12-03')
     const report = computeSleepAnalytics(sampleNights)
@@ -464,10 +464,13 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(fm.optimalBedtimeMin).not.toBeNull()
     expect(fm.optimalPreBedWwMin).not.toBeNull()
 
-    // Sickness confounder should have negative score impact, while dinner/pre-bed sweet spot should be positive
+    // Sickness confounder should have negative score impact, while all controllable levers are positive-aligned
     const sickFactor = fm.factors.find((f) => f.id === 'illness')
     expect(sickFactor?.controllable).toBe(false)
     expect(sickFactor!.scoreDelta).toBeLessThan(0)
+    for (const f of fm.factors.filter((x) => x.controllable)) {
+      expect(f.scoreDelta).toBeGreaterThanOrEqual(0)
+    }
 
     // Live prescriptive playbook with a nap ending today at 15:00
     const flat = flattenSleepEvents(sampleNights)
@@ -483,31 +486,143 @@ describe('Daughter Sleep Analytics Engine', () => {
 
     expect(playbook.liveTargetChip).toBeTruthy()
     expect(playbook.recommendations.length).toBeGreaterThanOrEqual(3)
-    expect(playbook.recommendations[0].category).toBe('bedtime')
+    expect(playbook.recommendations.some((r) => r.category === 'bedtime')).toBe(true)
 
-    // What-If Simulator: optimal scenario must score substantially higher than rough scenario
-    const optimalSim = simulateTonightOutcome(fm, {
-      preBedWw: 'sweet_spot',
-      bedtime: 'optimal',
-      napCutoff: 'on_time',
-      dinner: 'well',
-      afternoonBath: true,
-      activeDay: true,
-      soloSettling: true,
-      isSick: false,
-    })
-    const roughSim = simulateTonightOutcome(fm, {
-      preBedWw: 'off_target',
-      bedtime: 'off_target',
-      napCutoff: 'late',
-      dinner: 'little',
-      afternoonBath: false,
-      activeDay: false,
-      soloSettling: false,
-      isSick: true,
-    })
+    // What-If Simulator: All optimal levers must score substantially higher than all off-target
+    const allOptimal = Object.fromEntries(fm.factors.map((f) => [f.id, true]))
+    const allOffTarget = Object.fromEntries(fm.factors.map((f) => [f.id, false]))
+    const optimalSim = simulateTonightOutcome(fm, allOptimal, 15)
+    const roughSim = simulateTonightOutcome(fm, allOffTarget, 15)
+    expect(optimalSim.predictedScore).toBeGreaterThan(fm.baselineScore)
     expect(optimalSim.predictedScore).toBeGreaterThan(roughSim.predictedScore + 20)
     expect(optimalSim.estWakings).toBeLessThanOrEqual(roughSim.estWakings)
   })
+
+  it('scores a night with 2 brief wakings and 9m overnight walking much higher than 1-waking nights with 1.5-2h overnight walking, and aligns Playbook with What-If Simulator', () => {
+    const nights: SleepNightLog[] = [
+      {
+        id: '2026-11-30',
+        nightDateKey: '2026-11-30',
+        moodTags: [],
+        isSick: false,
+        dinnerIntake: 'normal',
+        daySetting: 'daycare',
+        bathTime: 'none',
+        bedtimeMood: 2,
+        updatedAt: Date.now(),
+        events: [
+          { id: 'n0_1', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-11-30', '20:40') },
+          { id: 'n0_2', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-11-30', '20:47'), carried: true },
+          { id: 'n0_3', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-11-30', '22:07'), carried: true },
+          { id: 'n0_4', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-01', '03:58') },
+          { id: 'n0_5', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-01', '04:19'), carried: true },
+          { id: 'n0_6', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-01', '04:35'), carried: true },
+          { id: 'n0_7', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-01', '08:28') },
+        ],
+      },
+      {
+        id: '2026-12-01',
+        nightDateKey: '2026-12-01',
+        moodTags: [],
+        isSick: false,
+        dinnerIntake: 'normal',
+        daySetting: 'home',
+        bathTime: 'none',
+        bedtimeMood: 5,
+        morningMood: 4,
+        activeDay: true,
+        updatedAt: Date.now(),
+        events: [
+          { id: 'n1_1', type: 'nap_start', timestamp: dateAndTimeToTimestamp('2026-12-01', '13:20'), carried: false },
+          { id: 'n1_2', type: 'nap_end', timestamp: dateAndTimeToTimestamp('2026-12-01', '14:25') },
+          { id: 'n1_3', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-12-01', '19:35') },
+          { id: 'n1_4', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-01', '20:32'), carried: true },
+          { id: 'n1_5', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-01', '21:00'), carried: true },
+          { id: 'n1_6', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-02', '01:55') },
+          { id: 'n1_7', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-02', '02:25'), carried: true },
+          { id: 'n1_8', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-02', '03:55'), carried: true },
+          { id: 'n1_9', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-02', '08:20') },
+        ],
+      },
+      {
+        id: '2026-12-02',
+        nightDateKey: '2026-12-02',
+        moodTags: [],
+        isSick: false,
+        dinnerIntake: 'normal',
+        daySetting: 'daycare',
+        bathTime: 'none',
+        bedtimeMood: 2,
+        morningMood: 3,
+        updatedAt: Date.now(),
+        events: [
+          { id: 'n2_1', type: 'nap_start', timestamp: dateAndTimeToTimestamp('2026-12-02', '12:45'), carried: false },
+          { id: 'n2_2', type: 'nap_end', timestamp: dateAndTimeToTimestamp('2026-12-02', '14:55') },
+          { id: 'n2_3', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-12-02', '20:24') },
+          { id: 'n2_4', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-02', '21:20'), carried: true },
+          { id: 'n2_5', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-02', '21:30'), carried: true },
+          { id: 'n2_6', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-03', '02:21') },
+          { id: 'n2_7', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-03', '02:50'), carried: true },
+          { id: 'n2_8', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-03', '04:00'), carried: true },
+          { id: 'n2_9', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-03', '08:00') },
+        ],
+      },
+      {
+        id: '2026-12-03',
+        nightDateKey: '2026-12-03',
+        moodTags: ['calm_evening', 'overtired'],
+        isSick: false,
+        dinnerIntake: 'normal',
+        daySetting: 'daycare',
+        bathTime: 'morning',
+        activeDay: false,
+        bedtimeMood: 3,
+        morningMood: 3,
+        updatedAt: Date.now(),
+        events: [
+          { id: 'n3_1', type: 'nap_start', timestamp: dateAndTimeToTimestamp('2026-12-03', '12:40'), carried: false },
+          { id: 'n3_2', type: 'nap_end', timestamp: dateAndTimeToTimestamp('2026-12-03', '14:35') },
+          { id: 'n3_3', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-12-03', '20:10') },
+          { id: 'n3_4', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-03', '20:52'), carried: true },
+          { id: 'n3_5', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-03', '21:17'), carried: true },
+          { id: 'n3_6', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-03', '23:50') },
+          { id: 'n3_7', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-04', '00:23'), carried: true },
+          { id: 'n3_8', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-04', '00:32'), carried: true },
+          { id: 'n3_9', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-04', '04:19') },
+          { id: 'n3_10', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-04', '04:25'), carried: false },
+          { id: 'n3_11', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-04', '07:34') },
+        ],
+      },
+    ]
+
+    const report = computeSleepAnalytics(nights)
+    const byDate = new Map(report.nightMetrics.map((m) => [m.nightDateKey, m]))
+    const dec01 = byDate.get('2026-12-01')!
+    const dec02 = byDate.get('2026-12-02')!
+    const dec03 = byDate.get('2026-12-03')!
+
+    // Dec 03 had 2 wakings (1 brief 6m solo) & only 9m overnight walking vs 70-90m overnight walking on Dec 01-02
+    expect(dec03.briefSoloWakings).toBe(1)
+    expect(dec03.overnightWalkingMin).toBe(9)
+    expect(dec01.overnightWalkingMin).toBe(90)
+    expect(dec02.overnightWalkingMin).toBe(70)
+    expect(dec03.nightScore!).toBeGreaterThan(dec01.nightScore! + 12)
+    expect(dec03.nightScore!).toBeGreaterThan(dec02.nightScore! + 12)
+
+    // Factor model controllable levers must all be positive-aligned and simulator must agree with Playbook
+    const fm = report.factorModel
+    expect(fm.ready).toBe(true)
+    for (const f of fm.factors.filter((x) => x.controllable)) {
+      expect(f.scoreDelta).toBeGreaterThanOrEqual(0)
+    }
+    const allOpt = Object.fromEntries(fm.factors.map((f) => [f.id, true]))
+    const allOff = Object.fromEntries(fm.factors.map((f) => [f.id, false]))
+    const simOpt = simulateTonightOutcome(fm, allOpt, 80)
+    const simOff = simulateTonightOutcome(fm, allOff, 80)
+    expect(simOpt.predictedScore).toBeGreaterThan(fm.baselineScore)
+    expect(simOpt.predictedScore).toBeGreaterThan(simOff.predictedScore + 15)
+    expect(simOpt.estWalkingMin).toBeLessThan(simOff.estWalkingMin)
+  })
 })
+
 

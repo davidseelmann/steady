@@ -590,11 +590,24 @@ export function SleepCharts({
                 : ''}
               {' · '}
               {activeMetric.nightWakings} {activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}
-              {activeMetric.totalAwakeNightMin > 0 ? ` (${activeMetric.totalAwakeNightMin}m awake)` : ''}
-              {' · '}
-              {activeMetric.anyCarried ? 'Walked' : 'Solo'}
+              {activeMetric.totalAwakeNightMin > 0
+                ? ` (${formatSleepDuration(activeMetric.totalAwakeNightMin)} awake)`
+                : ''}
+              {activeMetric.totalWalkingMin > 0
+                ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walked`
+                : activeMetric.anyCarried
+                  ? ' · Walked'
+                  : ' · Solo'}
               {activeMetric.morningMood ? ` · AM ${moodLabel(activeMetric.morningMood)}` : ''}
             </span>
+            {activeMetric.nightScoreBreakdown && (
+              <span className="timeline-meta mono-num" style={{ opacity: 0.85, fontSize: '0.67rem' }}>
+                Walk {Math.round(activeMetric.nightScoreBreakdown.walkingPts)}/28 · Awake{' '}
+                {Math.round(activeMetric.nightScoreBreakdown.awakePts)}/25 · Sleep{' '}
+                {Math.round(activeMetric.nightScoreBreakdown.sleepPts)}/25 · Wakes{' '}
+                {Math.round(activeMetric.nightScoreBreakdown.wakingPts)}/12
+              </span>
+            )}
           </div>
           {onSelectNight && (
             <button
