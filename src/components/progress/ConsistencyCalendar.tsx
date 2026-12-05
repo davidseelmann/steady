@@ -81,12 +81,10 @@ export function ConsistencyCalendar({
     : false
 
   return (
-    <section className="surface-card" aria-label="28-day consistency calendar">
+    <section className="band" aria-label="28-day consistency calendar">
       <div className="section-header">
-        <h2 className="section-title">28-Day Rhythm</h2>
-        <span className="section-subtitle">
-          Best streak: <strong className="mono-num">{streak.longestStreak}d</strong>
-        </span>
+        <h2 className="section-kicker">28-Day Rhythm</h2>
+        <span className="section-meta mono-num">Best {streak.longestStreak}d</span>
       </div>
 
       <div className="heatmap-grid">
@@ -145,32 +143,29 @@ export function ConsistencyCalendar({
       {selectedKey && (
         <div className="day-inspector-drawer">
           <div className="sets-inline-row" style={{ marginBottom: 8 }}>
-            <strong style={{ fontSize: '0.9rem' }}>
+            <strong style={{ fontSize: '0.92rem' }}>
               {formatFriendlyDate(selectedKey, todayKey)}
             </strong>
             {inspectedActs.length === 0 && (
               <button
                 type="button"
                 className={`choice-chip ${isSelectedManualRest ? 'selected' : ''}`}
-                style={{ minHeight: 32, padding: '5px 11px', fontSize: '0.77rem' }}
                 onClick={() => onToggleRestDate(selectedKey)}
               >
-                <Shield size={13} />
-                <span>
-                  {isSelectedManualRest ? 'Planned Rest Active' : 'Mark Planned Rest'}
-                </span>
+                <Shield size={14} />
+                <span>{isSelectedManualRest ? 'Planned Rest' : 'Mark Rest'}</span>
               </button>
             )}
           </div>
 
           {isSelectedAutoFrozen && inspectedActs.length === 0 && (
             <p className="corr-summary" style={{ marginBottom: 8 }}>
-              Protected automatically by an earned Streak Freeze shield.
+              Protected by an earned Freeze Shield.
             </p>
           )}
 
           {inspectedActs.length === 0 && inspectedMoods.length === 0 ? (
-            <p className="section-subtitle">No workouts or check-ins logged on this day.</p>
+            <p className="section-meta">No entries on this day.</p>
           ) : (
             <TodayTimeline
               activities={inspectedActs}

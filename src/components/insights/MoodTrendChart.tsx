@@ -46,10 +46,10 @@ export function MoodTrendChart({
   }
 
   const width = 360
-  const height = 154
-  const padLeft = 24
-  const padRight = 12
-  const padTop = 16
+  const height = 152
+  const padLeft = 22
+  const padRight = 10
+  const padTop = 14
   const padBottom = 40
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
@@ -99,12 +99,10 @@ export function MoodTrendChart({
     : []
 
   return (
-    <section className="surface-card" aria-label="14-day mood and energy timeline">
+    <section className="band" aria-label="14-day mood and energy timeline">
       <div className="section-header">
-        <h2 className="section-title">14-Day Mood & Energy</h2>
-        <span className="section-subtitle">
-          {moodPoints.length > 0 ? 'Tap a point' : '1–5 scale'}
-        </span>
+        <h2 className="section-kicker">14-Day Mood & Energy</h2>
+        <span className="section-meta">{moodPoints.length > 0 ? 'Tap point' : '1–5'}</span>
       </div>
 
       <svg
@@ -124,7 +122,7 @@ export function MoodTrendChart({
                 strokeDasharray="3 3"
               />
               <text
-                x={6}
+                x={4}
                 y={y + 3.5}
                 fontSize="9.5"
                 fill="var(--ink-muted)"
@@ -136,12 +134,11 @@ export function MoodTrendChart({
           )
         })}
 
-        {/* Energy dashed line */}
         {energyPoints.length >= 2 && (
           <polyline
             fill="none"
             stroke="var(--restore-solid)"
-            strokeWidth="1.8"
+            strokeWidth="1.7"
             strokeDasharray="4 3"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -150,19 +147,17 @@ export function MoodTrendChart({
           />
         )}
 
-        {/* Mood solid line */}
         {moodPoints.length >= 2 && (
           <polyline
             fill="none"
             stroke="var(--reflect-solid)"
-            strokeWidth="2.5"
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
             points={moodPolyline}
           />
         )}
 
-        {/* Selected vertical highlight line */}
         {activePoint && (
           <line
             x1={activePoint.x}
@@ -175,7 +170,6 @@ export function MoodTrendChart({
           />
         )}
 
-        {/* Mood points, intraday range bars & generous invisible touch targets */}
         {moodPoints.map((p) => {
           const isSel = p.dateKey === selectedDayKey
           return (
@@ -198,12 +192,12 @@ export function MoodTrendChart({
                   opacity="0.32"
                 />
               )}
-              <circle cx={p.x} cy={p.y} r="11" fill="transparent" />
+              <circle cx={p.x} cy={p.y} r="12" fill="transparent" />
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={isSel ? '5' : '3.6'}
-                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-surface)'}
+                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-app)'}
                 stroke="var(--reflect-solid)"
                 strokeWidth="2.2"
               />
@@ -211,7 +205,6 @@ export function MoodTrendChart({
           )
         })}
 
-        {/* Bottom Move/Restore indicator dots + sparse day labels */}
         {keys.map((dk, idx) => {
           const x = padLeft + (idx / (keys.length - 1)) * plotW
           const hasMove = moveDates.has(dk)
@@ -221,9 +214,9 @@ export function MoodTrendChart({
 
           return (
             <g key={dk}>
-              {hasMove && <circle cx={x} cy={height - 25} r="2.8" fill="var(--move-solid)" />}
+              {hasMove && <circle cx={x} cy={height - 25} r="2.7" fill="var(--move-solid)" />}
               {hasRestore && (
-                <circle cx={x} cy={height - 17} r="2.8" fill="var(--restore-solid)" />
+                <circle cx={x} cy={height - 17} r="2.7" fill="var(--restore-solid)" />
               )}
               {showDayLbl && (
                 <text
@@ -232,6 +225,7 @@ export function MoodTrendChart({
                   textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                   fontSize="9"
                   fill="var(--ink-muted)"
+                  fontFamily="var(--font-mono)"
                 >
                   {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                 </text>
@@ -241,37 +235,37 @@ export function MoodTrendChart({
         })}
       </svg>
 
-      <div className="heatmap-legend" style={{ marginTop: 8 }}>
+      <div className="heatmap-legend" style={{ marginTop: 6 }}>
         <span className="legend-swatch">
           <span
             className="swatch-box"
             style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
-          />{' '}
+          />
           Mood
         </span>
         <span className="legend-swatch">
           <span
             className="swatch-box"
             style={{ background: 'var(--restore-solid)', opacity: 0.7 }}
-          />{' '}
+          />
           Energy
         </span>
         <span className="legend-swatch">
           <span
             className="swatch-box"
             style={{ background: 'var(--move-solid)', borderRadius: '50%' }}
-          />{' '}
+          />
           Move
         </span>
       </div>
 
       {activePoint && (
-        <div className="instant-repeat-bar" style={{ marginTop: 12 }}>
+        <div className="inline-callout banner-surface">
           <div className="timeline-body" style={{ width: '100%' }}>
             <span className="timeline-title">
               {formatFriendlyDate(activePoint.dateKey, todayKey)} · Mood{' '}
-              {activePoint.val.toFixed(1)} · Energy {activePoint.energyVal.toFixed(1)}
-              {activePoint.count > 1 ? ` (${activePoint.count} check-ins)` : ''}
+              <span className="mono-num">{activePoint.val.toFixed(1)}</span> · Energy{' '}
+              <span className="mono-num">{activePoint.energyVal.toFixed(1)}</span>
             </span>
             {activeDayMoods.length > 1 && (
               <span className="timeline-meta mono-num">
@@ -283,7 +277,7 @@ export function MoodTrendChart({
             <span className="timeline-meta">
               {activeDayActs.length > 0
                 ? activeDayActs.map((a) => a.label).join(', ')
-                : 'Rest day (no logged sessions)'}
+                : 'Rest day'}
             </span>
           </div>
         </div>

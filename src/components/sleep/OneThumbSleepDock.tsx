@@ -8,7 +8,6 @@ import {
   DoorClosed,
   Footprints,
   Moon,
-  Sparkles,
   Sun,
   Sunrise,
 } from 'lucide-react'
@@ -60,8 +59,6 @@ export function OneThumbSleepDock({
   carriedMode,
   onToggleCarriedMode,
   onQuickLog,
-  liveTargetChip,
-  onOpenPlaybook,
 }: OneThumbSleepDockProps) {
   const [padOpen, setPadOpen] = useState(false)
   const [offsetMin, setOffsetMin] = useState(0)
@@ -81,75 +78,146 @@ export function OneThumbSleepDock({
   }
 
   return (
-    <section className="surface-card sleep-live-card" aria-label="Live sleep status and quick actions">
-      {/* Top Row: Live Status (shown ONCE prominently) + Method Toggle + More Pad Toggle */}
-      <div className="sleep-live-top">
-        <div className="sleep-live-status-group">
+    <aside className="sleep-bottom-dock" aria-label="One-thumb sleep logger">
+      {/* Expandable Tray (Opens upward in thumb reach) */}
+      {padOpen && (
+        <div className="dock-tray">
+          <div className="dock-offset-row" role="group" aria-label="Log time offset">
+            {QUICK_OFFSETS.map((o) => (
+              <button
+                key={o.mins}
+                type="button"
+                className={`dock-offset-btn mono-num ${offsetMin === o.mins ? 'active' : ''}`}
+                onClick={() => setOffsetMin(o.mins)}
+              >
+                {o.label}
+              </button>
+            ))}
+            <span className="dock-time-preview mono-num" aria-live="polite">
+              {stampedPreviewTime}
+            </span>
+          </div>
+
+          <div className="thumb-pad-grid">
+            <button
+              id="thumb-pad-nap_start"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('nap_start')}
+            >
+              <CloudSun size={15} className="tone-restore" />
+              <span>Nap ({carriedMode ? 'Walked' : 'Solo'})</span>
+            </button>
+            <button
+              id="thumb-pad-nap_end"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('nap_end')}
+            >
+              <Sunrise size={15} className="tone-reflect" />
+              <span>Nap wake</span>
+            </button>
+            <button
+              id="thumb-pad-carried"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('carried')}
+            >
+              <Footprints size={15} className="tone-move" />
+              <span>Start walking</span>
+            </button>
+            <button
+              id="thumb-pad-carried_end"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('carried_end')}
+            >
+              <CircleStop size={15} className="tone-move" />
+              <span>Stop walking</span>
+            </button>
+            <button
+              id="thumb-pad-went_to_room"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('went_to_room')}
+            >
+              <DoorClosed size={15} className="tone-sleep" />
+              <span>Went to room</span>
+            </button>
+            <button
+              id="thumb-pad-fell_asleep"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('fell_asleep')}
+            >
+              <Moon size={15} className="tone-sleep" />
+              <span>Asleep ({carriedMode ? 'Walked' : 'Solo'})</span>
+            </button>
+            <button
+              id="thumb-pad-woke_up"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('woke_up')}
+            >
+              <BedDouble size={15} className="tone-reflect" />
+              <span>Woke up</span>
+            </button>
+            <button
+              id="thumb-pad-morning_wake"
+              type="button"
+              className="thumb-pad-btn"
+              onClick={() => handleTapEvent('morning_wake')}
+            >
+              <Sun size={15} className="tone-restore" />
+              <span>Up for day</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Status + Compact Controls Row */}
+      <div className="dock-status-row">
+        <div className="dock-status-left">
           <span className={`thumb-status-dot phase-${liveState.phase}`} />
-          <span className="sleep-live-status-text">{liveState.statusLabel}</span>
+          <span className="dock-status-text">{liveState.statusLabel}</span>
+          {offsetMin !== 0 && (
+            <span className="dock-time-preview mono-num">{stampedPreviewTime}</span>
+          )}
         </div>
 
-        <div className="sleep-live-top-right">
-          {liveTargetChip && onOpenPlaybook && !showMethodToggle && (
-            <button
-              type="button"
-              className="sleep-live-target-chip mono-num"
-              onClick={onOpenPlaybook}
-              title="Open Tonight's Playbook"
-            >
-              <Sparkles size={11} />
-              <span>{liveTargetChip}</span>
-            </button>
-          )}
+        <div className="dock-controls-right">
           {showMethodToggle && (
             <button
               type="button"
-              className="thumb-method-pill"
+              className={`dock-chip-btn ${carriedMode ? 'is-carried' : ''}`}
               onClick={onToggleCarriedMode}
               data-carried={carriedMode ? 'true' : 'false'}
               aria-label="Toggle walked or solo"
             >
-              <Footprints size={12} />
+              <Footprints size={13} />
               <span>{carriedMode ? 'Walked' : 'Solo'}</span>
             </button>
           )}
           <button
             id="thumb-expand-pad-btn"
             type="button"
-            className={`sleep-live-more-btn ${padOpen ? 'open' : ''}`}
+            className={`dock-chip-btn ${padOpen ? 'is-open' : ''}`}
             onClick={() => setPadOpen((v) => !v)}
             aria-expanded={padOpen}
             aria-label={padOpen ? 'Hide all sleep actions' : 'Show all sleep actions'}
           >
             <span>All</span>
-            {padOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {padOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
         </div>
       </div>
 
-      {/* Quick Time-Offset Strip: Now, -5m, -10m, -15m */}
-      <div className="sleep-live-offsets" role="group" aria-label="Log time offset">
-        {QUICK_OFFSETS.map((o) => (
-          <button
-            key={o.mins}
-            type="button"
-            className={`sleep-offset-pill mono-num ${offsetMin === o.mins ? 'active' : ''}`}
-            onClick={() => setOffsetMin(o.mins)}
-          >
-            {o.label}
-          </button>
-        ))}
-        <span className="sleep-offset-preview mono-num" aria-live="polite">
-          @ {stampedPreviewTime}
-        </span>
-      </div>
-
-      {/* Contextual Primary & Secondary Action Row */}
-      <div className="sleep-live-actions">
+      {/* Primary & Secondary Thumb Buttons */}
+      <div className="dock-actions-row">
         <button
           id="thumb-primary-action"
           type="button"
-          className={`sleep-live-primary-btn ${
+          className={`dock-primary-btn ${
             liveState.suggestedPrimary === 'carried_end' ||
             liveState.suggestedPrimary === 'carried'
               ? 'is-walking'
@@ -157,7 +225,7 @@ export function OneThumbSleepDock({
           }`}
           onClick={() => handleTapEvent(liveState.suggestedPrimary)}
         >
-          <PrimaryIcon size={16} />
+          <PrimaryIcon size={17} />
           <span>
             {liveState.suggestedPrimaryLabel}
             {liveState.suggestedPrimary === 'fell_asleep' ||
@@ -173,91 +241,13 @@ export function OneThumbSleepDock({
           <button
             id="thumb-secondary-action"
             type="button"
-            className="sleep-live-secondary-btn"
+            className="dock-secondary-btn"
             onClick={() => handleTapEvent(liveState.suggestedSecondary!)}
           >
             <span>{liveState.suggestedSecondaryLabel}</span>
           </button>
         )}
       </div>
-
-      {/* Inline Expandable Full Event Pad */}
-      {padOpen && (
-        <div className="thumb-pad-grid" style={{ marginTop: 8 }}>
-          <button
-            id="thumb-pad-nap_start"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('nap_start')}
-          >
-            <CloudSun size={15} className="tone-restore" />
-            <span>Nap ({carriedMode ? 'Walked' : 'Solo'})</span>
-          </button>
-          <button
-            id="thumb-pad-nap_end"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('nap_end')}
-          >
-            <Sunrise size={15} className="tone-reflect" />
-            <span>Nap wake</span>
-          </button>
-          <button
-            id="thumb-pad-carried"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('carried')}
-          >
-            <Footprints size={15} className="tone-move" />
-            <span>Start walking</span>
-          </button>
-          <button
-            id="thumb-pad-carried_end"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('carried_end')}
-          >
-            <CircleStop size={15} className="tone-move" />
-            <span>Stop walking</span>
-          </button>
-          <button
-            id="thumb-pad-went_to_room"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('went_to_room')}
-          >
-            <DoorClosed size={15} className="tone-sleep" />
-            <span>Went to room</span>
-          </button>
-          <button
-            id="thumb-pad-fell_asleep"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('fell_asleep')}
-          >
-            <Moon size={15} className="tone-sleep" />
-            <span>Asleep ({carriedMode ? 'Walked' : 'Solo'})</span>
-          </button>
-          <button
-            id="thumb-pad-woke_up"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('woke_up')}
-          >
-            <BedDouble size={15} className="tone-reflect" />
-            <span>Woke up</span>
-          </button>
-          <button
-            id="thumb-pad-morning_wake"
-            type="button"
-            className="thumb-pad-btn"
-            onClick={() => handleTapEvent('morning_wake')}
-          >
-            <Sun size={15} className="tone-restore" />
-            <span>Up for day</span>
-          </button>
-        </div>
-      )}
-    </section>
+    </aside>
   )
 }

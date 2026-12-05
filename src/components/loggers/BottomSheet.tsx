@@ -5,10 +5,11 @@ interface BottomSheetProps {
   isOpen: boolean
   title: string
   onClose: () => void
+  footer?: ReactNode
   children: ReactNode
 }
 
-export function BottomSheet({ isOpen, title, onClose, children }: BottomSheetProps) {
+export function BottomSheet({ isOpen, title, onClose, footer, children }: BottomSheetProps) {
   useEffect(() => {
     if (!isOpen) return
     const prevOverflow = document.body.style.overflow
@@ -37,20 +38,29 @@ export function BottomSheet({ isOpen, title, onClose, children }: BottomSheetPro
       }}
     >
       <div className="sheet-panel">
-        <div className="sheet-grabber" />
-        <div className="sheet-header">
-          <h2 className="sheet-title">{title}</h2>
-          <button
-            id="close-sheet-btn"
-            type="button"
-            className="close-circle-btn"
-            onClick={onClose}
-            aria-label="Close modal"
-          >
-            <X size={18} />
-          </button>
+        <div className="sheet-top">
+          <div className="sheet-grabber" />
+          <div className="sheet-header">
+            <h2 className="sheet-title">{title}</h2>
+            <button
+              id="close-sheet-btn"
+              type="button"
+              className="close-circle-btn"
+              onClick={onClose}
+              aria-label="Close sheet"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
-        {children}
+        {footer ? (
+          <>
+            <div className="sheet-body">{children}</div>
+            <div className="sheet-footer">{footer}</div>
+          </>
+        ) : (
+          children
+        )}
       </div>
     </div>
   )

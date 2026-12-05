@@ -48,7 +48,6 @@ export function SleepCharts({
 
   const activeMetric = selectedNightKey ? metricsMap.get(selectedNightKey) : null
 
-  // Schedule chart bounds in minutes from noon: default 18:30 (390) to 08:00 (1200)
   let minScheduleY = 390
   let maxScheduleY = 1200
   for (const dk of keys) {
@@ -67,10 +66,10 @@ export function SleepCharts({
   const scheduleSpan = Math.max(120, maxScheduleY - minScheduleY)
 
   const width = 360
-  const height = 182
-  const padLeft = 40
-  const padRight = 10
-  const padTop = 14
+  const height = 176
+  const padLeft = 38
+  const padRight = 8
+  const padTop = 12
   const padBottom = 24
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
@@ -103,43 +102,42 @@ export function SleepCharts({
   const moodPolyline = moodPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
 
   return (
-    <section className="surface-card" aria-label="14-day sleep graphs">
-      <div className="section-header" style={{ alignItems: 'center', gap: 6 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 className="section-title">14-Day Pattern</h2>
-          <span className="section-subtitle">
-            {analytics.nightsWithSleep > 0 ? 'Tap bar for details' : 'Log nights to see trends'}
-          </span>
-        </div>
-        <div className="sleep-chart-toggle compact-toggle" role="tablist" aria-label="Chart view" style={{ flexShrink: 0 }}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'score'}
-            className={`sleep-toggle-btn ${mode === 'score' ? 'active' : ''}`}
-            onClick={() => setMode('score')}
-          >
-            Score
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'schedule'}
-            className={`sleep-toggle-btn ${mode === 'schedule' ? 'active' : ''}`}
-            onClick={() => setMode('schedule')}
-          >
-            Sched
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'duration'}
-            className={`sleep-toggle-btn ${mode === 'duration' ? 'active' : ''}`}
-            onClick={() => setMode('duration')}
-          >
-            Hours
-          </button>
-        </div>
+    <section className="band" aria-label="14-day sleep graphs">
+      <div className="section-header">
+        <h2 className="section-kicker">14-Day Pattern</h2>
+        <span className="section-meta">
+          {analytics.nightsWithSleep > 0 ? 'Tap bar' : 'No nights yet'}
+        </span>
+      </div>
+
+      <div className="seg-control full-width" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'score'}
+          className={`seg-btn ${mode === 'score' ? 'active' : ''}`}
+          onClick={() => setMode('score')}
+        >
+          Score
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'schedule'}
+          className={`seg-btn ${mode === 'schedule' ? 'active' : ''}`}
+          onClick={() => setMode('schedule')}
+        >
+          Schedule
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'duration'}
+          className={`seg-btn ${mode === 'duration' ? 'active' : ''}`}
+          onClick={() => setMode('duration')}
+        >
+          Hours
+        </button>
       </div>
 
       {mode === 'score' ? (
@@ -206,9 +204,9 @@ export function SleepCharts({
                     y={y}
                     width={barW}
                     height={Math.max(4, barH)}
-                    rx="3.5"
+                    rx="3"
                     fill={scoreColor(score)}
-                    opacity={isSel ? 1 : 0.85}
+                    opacity={isSel ? 1 : 0.86}
                   />
                 )}
                 {showDayLbl && (
@@ -218,6 +216,7 @@ export function SleepCharts({
                     textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                     fontSize="9"
                     fill="var(--ink-muted)"
+                    fontFamily="var(--font-mono)"
                   >
                     {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </text>
@@ -233,9 +232,9 @@ export function SleepCharts({
               x2={width - padRight}
               y2={padTop + ((100 - analytics.factorModel.avgScore) / 100) * plotH}
               stroke="var(--ink-primary)"
-              strokeWidth="1.3"
+              strokeWidth="1.2"
               strokeDasharray="4 3"
-              opacity="0.65"
+              opacity="0.6"
             />
           )}
         </svg>
@@ -244,7 +243,6 @@ export function SleepCharts({
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
         >
-          {/* Horizontal 24-hour gridlines */}
           {scheduleTicks.map((tickMin) => {
             const y = yForScheduleMin(tickMin)
             const label = formatNightMinutes24h(tickMin)
@@ -323,12 +321,7 @@ export function SleepCharts({
                 />
 
                 {m && m.wentToRoomMin !== null && (
-                  <circle
-                    cx={cx}
-                    cy={yForScheduleMin(m.wentToRoomMin)}
-                    r="2.4"
-                    fill="var(--ink-muted)"
-                  />
+                  <circle cx={cx} cy={yForScheduleMin(m.wentToRoomMin)} r="2.4" fill="var(--ink-muted)" />
                 )}
 
                 {m?.sleepSegments.map((seg, sIdx) => {
@@ -343,7 +336,7 @@ export function SleepCharts({
                         width={barW}
                         height={segH}
                         rx="3"
-                        fill={seg.carried ? 'hsl(214, 34%, 46%)' : 'var(--sleep-solid)'}
+                        fill={seg.carried ? 'var(--sleep-strong)' : 'var(--sleep-solid)'}
                         opacity={isSel ? 1 : 0.88}
                       />
                       {seg.carried && (
@@ -367,6 +360,7 @@ export function SleepCharts({
                     textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                     fontSize="9"
                     fill="var(--ink-muted)"
+                    fontFamily="var(--font-mono)"
                   >
                     {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </text>
@@ -440,9 +434,9 @@ export function SleepCharts({
                     y={y}
                     width={barW}
                     height={Math.max(3, barH)}
-                    rx="3.5"
+                    rx="3"
                     fill="var(--sleep-solid)"
-                    opacity={isSel ? 1 : 0.78}
+                    opacity={isSel ? 1 : 0.8}
                   />
                 )}
                 {showDayLbl && (
@@ -452,6 +446,7 @@ export function SleepCharts({
                     textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
                     fontSize="9"
                     fill="var(--ink-muted)"
+                    fontFamily="var(--font-mono)"
                   >
                     {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                   </text>
@@ -473,9 +468,9 @@ export function SleepCharts({
                 ((maxSleepHours - analytics.medianTotalSleepMin / 60) / maxSleepHours) * plotH
               }
               stroke="var(--ink-primary)"
-              strokeWidth="1.4"
+              strokeWidth="1.3"
               strokeDasharray="4 3"
-              opacity="0.65"
+              opacity="0.6"
             />
           )}
 
@@ -495,7 +490,7 @@ export function SleepCharts({
               cx={p.x}
               cy={p.y}
               r="3"
-              fill="var(--bg-surface)"
+              fill="var(--bg-app)"
               stroke="var(--reflect-solid)"
               strokeWidth="2"
             />
@@ -503,17 +498,16 @@ export function SleepCharts({
         </svg>
       )}
 
-      {/* Legend */}
       <div className="heatmap-legend" style={{ marginTop: 8 }}>
         {mode === 'score' ? (
           <>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
-              Great (80+)
+              80+
             </span>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-              Good (65+)
+              65+
             </span>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
@@ -528,86 +522,69 @@ export function SleepCharts({
           <>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-              Solo sleep
+              Solo
             </span>
             <span className="legend-swatch">
               <span
                 className="swatch-box"
                 style={{
-                  background: 'hsl(214, 34%, 46%)',
+                  background: 'var(--sleep-strong)',
                   borderTop: '2.5px solid var(--move-solid)',
                 }}
               />
-              Walked onset
+              Walked
             </span>
             <span className="legend-swatch">
               <span
                 className="swatch-box"
                 style={{ background: 'var(--ink-muted)', borderRadius: '50%' }}
               />
-              In room
+              Room
             </span>
           </>
         ) : (
           <>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-              Night sleep
+              Night
             </span>
             <span className="legend-swatch">
               <span
                 className="swatch-box"
                 style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
               />
-              Morning mood
+              AM mood
             </span>
-            {analytics.medianTotalSleepMin !== null && (
-              <span className="legend-swatch mono-num">
-                --- Med {formatSleepDuration(analytics.medianTotalSleepMin)}
-              </span>
-            )}
           </>
         )}
       </div>
 
-      {/* Tap-to-inspect detail strip */}
       {activeMetric && (
-        <div className="instant-repeat-bar" style={{ marginTop: 12 }}>
+        <div className="inline-callout banner-surface">
           <div className="timeline-body">
             <span className="timeline-title">
               {formatFriendlyDate(activeMetric.nightDateKey, todayKey)} ·{' '}
-              {activeMetric.nightScore !== null ? `Score ${activeMetric.nightScore}/100 · ` : ''}
+              {activeMetric.nightScore !== null ? `${activeMetric.nightScore}/100 · ` : ''}
               {activeMetric.totalSleepMin > 0
                 ? formatSleepDuration(activeMetric.totalSleepMin)
                 : 'In progress'}
             </span>
             <span className="timeline-meta mono-num">
               {activeMetric.firstAsleepMin !== null
-                ? `${formatNightMinutes24h(activeMetric.firstAsleepMin)}`
-                : 'No start'}
+                ? formatNightMinutes24h(activeMetric.firstAsleepMin)
+                : '—'}
               {activeMetric.finalWakeMin !== null
                 ? `–${formatNightMinutes24h(activeMetric.finalWakeMin)}`
                 : ''}
               {' · '}
               {activeMetric.nightWakings} {activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}
-              {activeMetric.totalAwakeNightMin > 0
-                ? ` (${formatSleepDuration(activeMetric.totalAwakeNightMin)} awake)`
-                : ''}
               {activeMetric.totalWalkingMin > 0
-                ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walked`
+                ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walk`
                 : activeMetric.anyCarried
                   ? ' · Walked'
                   : ' · Solo'}
-              {activeMetric.morningMood ? ` · AM ${moodLabel(activeMetric.morningMood)}` : ''}
+              {activeMetric.morningMood ? ` · ${moodLabel(activeMetric.morningMood)}` : ''}
             </span>
-            {activeMetric.nightScoreBreakdown && (
-              <span className="timeline-meta mono-num" style={{ opacity: 0.85, fontSize: '0.67rem' }}>
-                Walk {Math.round(activeMetric.nightScoreBreakdown.walkingPts)}/28 · Awake{' '}
-                {Math.round(activeMetric.nightScoreBreakdown.awakePts)}/25 · Sleep{' '}
-                {Math.round(activeMetric.nightScoreBreakdown.sleepPts)}/25 · Wakes{' '}
-                {Math.round(activeMetric.nightScoreBreakdown.wakingPts)}/12
-              </span>
-            )}
           </div>
           {onSelectNight && (
             <button

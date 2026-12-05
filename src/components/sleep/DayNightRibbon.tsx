@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Footprints } from 'lucide-react'
 import type { SleepAnalyticsReport, SleepEvent } from '../../types/wellness'
 import { formatTime24h, truncateToMinute } from '../../domain/dateUtils'
@@ -19,7 +19,7 @@ interface DayNightRibbonProps {
   onChangeDisplayMode: (mode: FlowDisplayMode) => void
   windowHours: FlowWindowHours
   onChangeWindowHours: (hours: FlowWindowHours) => void
-  shiftHours: number // 0 = ending Now; -24 = 24h earlier, etc.
+  shiftHours: number
   onChangeShiftHours: (shift: number) => void
   nowMs: number
   onSelectBlock: (block: TimelineBlockSelection) => void
@@ -62,16 +62,12 @@ interface PositionedTrackItem {
   selection: TimelineBlockSelection
 }
 
-/**
- * Resolves visual overlaps between short adjacent blocks (e.g., 10m night waking + next sleep block)
- * so every block remains legible with a crisp 2px separation and zero text collisions.
- */
 function resolveNonOverlappingBlocks(
   items: PositionedTrackItem[],
   trackHeightPx: number,
 ): PositionedTrackItem[] {
   const sorted = [...items].sort((a, b) => a.startTs - b.startTs || a.endTs - b.endTs)
-  const GAP = 2
+  const GAP = 3
 
   for (let i = 0; i < sorted.length; i++) {
     const curr = sorted[i]
@@ -82,17 +78,14 @@ function resolveNonOverlappingBlocks(
       const prev = sorted[i - 1]
       const prevBottom = prev.top + prev.height
       if (curr.top < prevBottom + GAP) {
-        // First try trimming prev's bottom if prev has spare height above its minimum
         const overlap = prevBottom + GAP - curr.top
         const prevSpare = prev.height - prev.minHeight
         if (prevSpare > 0) {
           const trim = Math.min(overlap, prevSpare)
           prev.height -= trim
         }
-        // If still overlapping, push curr down and trim curr's height if it has spare height
         const updatedPrevBottom = prev.top + prev.height
         if (curr.top < updatedPrevBottom + GAP) {
-          const shift = updatedPrevBottom + GAP - curr.top
           const origBottom = curr.top + curr.height
           curr.top = updatedPrevBottom + GAP
           const shrunkHeight = origBottom - curr.top
@@ -100,8 +93,6 @@ function resolveNonOverlappingBlocks(
           if (curr.top + curr.height > trackHeightPx) {
             curr.top = Math.max(0, trackHeightPx - curr.height)
           }
-          // Avoid shifting past the track bottom if not needed
-          void shift
         }
       }
     }
@@ -126,22 +117,18 @@ export function DayNightRibbon({
   onLoadSampleSleep,
   logContent,
 }: DayNightRibbonProps) {
-  const [highlightedId, setHighlightedId] = useState<string | null>(null)
-
   const normNowMs = truncateToMinute(nowMs)
   const windowEndTs = normNowMs + shiftHours * 3_600_000
   const windowStartTs = windowEndTs - windowHours * 3_600_000
   const spanMs = windowEndTs - windowStartTs
 
-  // Tight single-screen vertical scale: 15px/hr for 24h (360px fits 1 mobile viewport!), 13.5px/hr for 48h (648px)
-  const trackHeightPx = windowHours === 24 ? 360 : 648
+  const trackHeightPx = windowHours === 24 ? 420 : 672
 
   const toPct = (ts: number) =>
     Math.max(0, Math.min(100, ((ts - windowStartTs) / spanMs) * 100))
 
   const toPx = (ts: number) => (toPct(ts) / 100) * trackHeightPx
 
-  // Compute subtle nighttime bands (19:00 -> 07:00) that overlap [windowStartTs, windowEndTs]
   const nightBands: { top: number; height: number; key: string }[] = []
   const scanStart = new Date(windowStartTs)
   scanStart.setHours(0, 0, 0, 0)
@@ -160,7 +147,6 @@ export function DayNightRibbon({
     }
   }
 
-  // Generate clean 3-hour (for 24h) or 4-hour (for 48h) 24h axis ticks
   const stepHours = windowHours === 24 ? 3 : 4
   const ticks: { ts: number; label: string; isMidnight: boolean; topPx: number }[] = []
   const firstTick = new Date(windowStartTs)
@@ -176,7 +162,6 @@ export function DayNightRibbon({
     ticks.push({ ts: t, label, isMidnight, topPx: toPx(t) })
   }
 
-  // Compute totals for the currently visible 24h slice (ending at windowEndTs)
   const sliceStartTs = windowEndTs - 24 * 3_600_000
   let sliceTotalSleepMin = 0
   let sliceNapMin = 0
@@ -194,10 +179,7 @@ export function DayNightRibbon({
     (e) => e.type === 'woke_up' && e.timestamp >= sliceStartTs && e.timestamp <= windowEndTs,
   ).length
 
-  // Compute 7-day average total sleep (night + naps) for the 4th KPI slot
-  const recent7 = analytics.nightMetrics
-    .filter((m) => m.totalSleepMin > 0)
-    .slice(-7)
+  const recent7 = analytics.nightMetrics.filter((m) => m.totalSleepMin > 0).slice(-7)
   const avg7dTotalMin =
     recent7.length > 0
       ? Math.round(
@@ -218,7 +200,6 @@ export function DayNightRibbon({
     (nw) => nw.endTs > windowStartTs && nw.startTs < windowEndTs,
   )
 
-  // Fold walking stretches that happen INSIDE a night waking into that waking band (zero overlapping blocks!)
   const walkInsideWakingIds = new Set<string>()
   const wakingWalkedMinutes = new Map<string, number>()
 
@@ -237,7 +218,6 @@ export function DayNightRibbon({
 
   const standaloneWalks = visibleWalks.filter((w) => !walkInsideWakingIds.has(w.startEventId))
 
-  // Build unified non-overlapping track items
   const rawTrackItems: PositionedTrackItem[] = [
     ...visibleSegments.map((seg, idx): PositionedTrackItem => {
       const top = toPx(seg.startTs)
@@ -251,7 +231,7 @@ export function DayNightRibbon({
         endTs: seg.endTs,
         top,
         height: bot - top,
-        minHeight: 20,
+        minHeight: 44,
         durationMin: seg.durationMin,
         carried: seg.carried,
         isLive: seg.isLive,
@@ -277,7 +257,7 @@ export function DayNightRibbon({
         endTs: walk.endTs,
         top,
         height: bot - top,
-        minHeight: 19,
+        minHeight: 44,
         durationMin: walk.durationMin,
         isLive: walk.isLive,
         selection: {
@@ -301,7 +281,7 @@ export function DayNightRibbon({
         endTs: nw.endTs,
         top,
         height: bot - top,
-        minHeight: 18,
+        minHeight: 44,
         durationMin: nw.durationMin,
         walkedMin: wakingWalkedMinutes.get(nw.startEventId),
         isLive: nw.isLive,
@@ -319,7 +299,6 @@ export function DayNightRibbon({
 
   const resolvedBlocks = resolveNonOverlappingBlocks(rawTrackItems, trackHeightPx)
 
-  // Only show room-entry pins if they don't collide with any rendered block!
   const wakingCoveredIds = new Set(visibleNightWakings.map((nw) => nw.startEventId))
   const pointEvents = allSortedEvents
     .filter(
@@ -328,11 +307,10 @@ export function DayNightRibbon({
         e.timestamp <= windowEndTs &&
         (e.type === 'went_to_room' || (e.type === 'woke_up' && !wakingCoveredIds.has(e.id))),
     )
-    .map((ev) => ({ ev, topPx: Math.max(9, Math.min(trackHeightPx - 9, toPx(ev.timestamp))) }))
+    .map((ev) => ({ ev, topPx: Math.max(22, Math.min(trackHeightPx - 22, toPx(ev.timestamp))) }))
     .filter(({ topPx }) => {
-      // Skip rendering a floating pin directly on top of a block (blocks are directly tappable!)
       const collides = resolvedBlocks.some(
-        (b) => topPx + 9 > b.top && topPx - 9 < b.top + b.height,
+        (b) => topPx + 22 > b.top && topPx - 22 < b.top + b.height,
       )
       return !collides
     })
@@ -340,28 +318,51 @@ export function DayNightRibbon({
   const hasAnyVisible =
     resolvedBlocks.length > 0 || visibleWakeBands.length > 0 || pointEvents.length > 0
 
-  const jumpToBlock = (domId: string) => {
-    setHighlightedId(domId)
-    const el = document.getElementById(domId)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
-    window.setTimeout(() => {
-      setHighlightedId((prev) => (prev === domId ? null : prev))
-    }, 1200)
-  }
-
   return (
-    <section className="surface-card sleep-vtimeline-card" aria-label="Continuous sleep overview">
-      {/* Unified Compact Header: [ Timeline | Log ] + Window Controls (never overflows 390px!) */}
-      <div className="sleep-ribbon-header">
-        <div className="sleep-chart-toggle compact-toggle" role="tablist" aria-label="Sleep display mode">
+    <section className="band" aria-label="Continuous sleep overview">
+      {/* Clean Header & Mode Switch */}
+      <div className="section-header section-header-center">
+        <h2 className="section-kicker">24h Rhythm</h2>
+        {avg7dTotalMin !== null && (
+          <span className="section-meta mono-num">7d avg {formatSleepDuration(avg7dTotalMin)}</span>
+        )}
+      </div>
+
+      {/* 4-Column Hairline Metric Rail (Zero 4-line wrapping!) */}
+      <div className="metric-rail" style={{ marginBottom: 14 }}>
+        <div className="metric-cell">
+          <span className="metric-val">
+            {sliceTotalSleepMin > 0 ? formatSleepDuration(sliceTotalSleepMin) : '—'}
+          </span>
+          <span className="metric-lbl">Total 24h</span>
+        </div>
+        <div className="metric-cell">
+          <span className="metric-val">
+            {sliceNightMin > 0 ? formatSleepDuration(sliceNightMin) : '—'}
+          </span>
+          <span className="metric-lbl">Night</span>
+        </div>
+        <div className="metric-cell">
+          <span className="metric-val">
+            {sliceNapMin > 0 ? formatSleepDuration(sliceNapMin) : '0m'}
+          </span>
+          <span className="metric-lbl">Naps</span>
+        </div>
+        <div className="metric-cell">
+          <span className="metric-val">{sliceWakings}</span>
+          <span className="metric-lbl">Wakings</span>
+        </div>
+      </div>
+
+      {/* Mode & Paging Controls (All >= 44px, single tight row so timeline sits above the fold) */}
+      <div className="sleep-toolbar">
+        <div className="seg-control" role="tablist" aria-label="Sleep display mode">
           <button
             id="sleep-mode-timeline"
             type="button"
             role="tab"
             aria-selected={displayMode === 'timeline'}
-            className={`sleep-toggle-btn ${displayMode === 'timeline' ? 'active' : ''}`}
+            className={`seg-btn ${displayMode === 'timeline' ? 'active' : ''}`}
             onClick={() => onChangeDisplayMode('timeline')}
           >
             Timeline
@@ -371,7 +372,7 @@ export function DayNightRibbon({
             type="button"
             role="tab"
             aria-selected={displayMode === 'log'}
-            className={`sleep-toggle-btn ${displayMode === 'log' ? 'active' : ''}`}
+            className={`seg-btn ${displayMode === 'log' ? 'active' : ''}`}
             onClick={() => onChangeDisplayMode('log')}
           >
             Log
@@ -379,19 +380,20 @@ export function DayNightRibbon({
         </div>
 
         {displayMode === 'timeline' && (
-          <div className="flow-header-controls compact-controls">
+          <div className="sleep-nav-cluster">
             <button
               type="button"
-              className="flow-step-btn compact-step"
+              className="step-square-btn"
               onClick={() => onChangeShiftHours(shiftHours - 24)}
               aria-label="Earlier 24 hours"
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft size={18} />
             </button>
             {shiftHours < 0 && (
               <button
                 type="button"
-                className="flow-live-btn compact-live"
+                className="secondary-btn"
+                style={{ padding: '0 10px' }}
                 onClick={() => onChangeShiftHours(0)}
               >
                 Now
@@ -399,83 +401,41 @@ export function DayNightRibbon({
             )}
             <button
               type="button"
-              className="flow-step-btn compact-step"
+              className="step-square-btn"
               disabled={shiftHours >= 0}
               onClick={() => onChangeShiftHours(Math.min(0, shiftHours + 24))}
               aria-label="Later 24 hours"
             >
-              <ChevronRight size={14} />
+              <ChevronRight size={18} />
             </button>
-            <div className="sleep-chart-toggle compact-toggle" role="tablist" aria-label="Window span">
-              {([24, 48] as FlowWindowHours[]).map((hrs) => (
-                <button
-                  key={hrs}
-                  type="button"
-                  role="tab"
-                  aria-selected={windowHours === hrs}
-                  className={`sleep-toggle-btn ${windowHours === hrs ? 'active' : ''}`}
-                  onClick={() => onChangeWindowHours(hrs)}
-                >
-                  {hrs}h
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="step-square-btn mono-num"
+              style={{ fontSize: '0.78rem', fontWeight: 700 }}
+              onClick={() => onChangeWindowHours(windowHours === 24 ? 48 : 24)}
+              aria-label={`Switch to ${windowHours === 24 ? 48 : 24} hour span`}
+            >
+              {windowHours}h
+            </button>
           </div>
         )}
       </div>
 
-      {/* Clarified 4 KPI Tiles: Total | Night + Nap | Wakings | 7d avg */}
-      <div className="sleep-night-pills sleep-kpi-compact">
-        <div className="sleep-mini-pill">
-          <span className="sleep-mini-pill-val mono-num">
-            {sliceTotalSleepMin > 0 ? formatSleepDuration(sliceTotalSleepMin) : '—'}
-          </span>
-          <span className="sleep-mini-pill-lbl">Total 24h</span>
-        </div>
-
-        <div className="sleep-mini-pill">
-          {sliceNightMin > 0 || sliceNapMin > 0 ? (
-            <span className="sleep-kpi-stacked mono-num">
-              <strong>{sliceNightMin > 0 ? formatSleepDuration(sliceNightMin) : '0m'}</strong>
-              <small>+{sliceNapMin > 0 ? formatSleepDuration(sliceNapMin) : '0m'} nap</small>
-            </span>
-          ) : (
-            <span className="sleep-mini-pill-val mono-num">—</span>
-          )}
-          <span className="sleep-mini-pill-lbl">Night / Nap</span>
-        </div>
-
-        <div className="sleep-mini-pill">
-          <span className="sleep-mini-pill-val mono-num">{sliceWakings}</span>
-          <span className="sleep-mini-pill-lbl">Wakings</span>
-        </div>
-
-        <div className="sleep-mini-pill">
-          <span className="sleep-mini-pill-val mono-num">
-            {avg7dTotalMin !== null ? formatSleepDuration(avg7dTotalMin) : '—'}
-          </span>
-          <span className="sleep-mini-pill-lbl">7d avg</span>
-        </div>
-      </div>
-
       {displayMode === 'timeline' ? (
         <>
-          {/* Slim 24h / 48h Horizontal Overview Strip (Tap to jump to block) */}
-          <div className="sleep-hstrip-wrap" aria-label={`${windowHours}h overview strip`}>
+
+          {/* Visual 24h/48h Overview Sparkbar */}
+          <div className="sleep-hstrip-wrap" aria-hidden="true">
             <div className="sleep-hstrip-bar">
               {visibleSegments.map((seg, idx) => {
                 const left = toPct(seg.startTs)
                 const right = toPct(seg.endTs)
                 const width = Math.max(1.2, right - left)
-                const domId = `vtl-seg-${seg.startEventId}`
                 return (
-                  <button
+                  <span
                     key={`hs_seg_${idx}_${seg.startEventId}`}
-                    type="button"
                     className={`sleep-hstrip-seg ${seg.isNap ? 'nap' : seg.carried ? 'sleep-walked' : 'solo'}`}
                     style={{ left: `${left}%`, width: `${width}%` }}
-                    onClick={() => jumpToBlock(domId)}
-                    aria-label={`Jump to ${seg.isNap ? 'nap' : 'sleep'} ${formatBlockRange24h(seg.startTs, seg.endTs, seg.isLive)}`}
                   />
                 )
               })}
@@ -483,15 +443,11 @@ export function DayNightRibbon({
                 const left = toPct(walk.startTs)
                 const right = toPct(walk.endTs)
                 const width = Math.max(1.2, right - left)
-                const domId = `vtl-walk-${walk.startEventId}`
                 return (
-                  <button
+                  <span
                     key={`hs_walk_${idx}_${walk.startEventId}`}
-                    type="button"
                     className="sleep-hstrip-seg walking"
                     style={{ left: `${left}%`, width: `${width}%` }}
-                    onClick={() => jumpToBlock(domId)}
-                    aria-label={`Jump to walking ${formatBlockRange24h(walk.startTs, walk.endTs, walk.isLive)}`}
                   />
                 )
               })}
@@ -499,29 +455,19 @@ export function DayNightRibbon({
                 const left = toPct(nw.startTs)
                 const right = toPct(nw.endTs)
                 const width = Math.max(1.2, right - left)
-                const domId = `vtl-nw-${nw.startEventId}`
                 return (
-                  <button
+                  <span
                     key={`hs_nw_${idx}_${nw.startEventId}`}
-                    type="button"
                     className="sleep-hstrip-seg waking"
                     style={{ left: `${left}%`, width: `${width}%` }}
-                    onClick={() => jumpToBlock(domId)}
-                    aria-label={`Jump to waking ${formatBlockRange24h(nw.startTs, nw.endTs, nw.isLive)}`}
                   />
                 )
               })}
             </div>
-            <div className="sleep-hstrip-labels mono-num">
-              <span>{formatTime24h(windowStartTs)}</span>
-              <span>{formatTime24h(windowStartTs + spanMs / 2)}</span>
-              <span>{shiftHours === 0 ? 'Now' : formatTime24h(windowEndTs)}</span>
-            </div>
           </div>
 
-          {/* Compressed Single-Screen Vertical Continuous Timeline */}
+          {/* Vertical Continuous Timeline */}
           <div className="sleep-vtimeline">
-            {/* Left 24-Hour Clock Axis */}
             <div className="sleep-vtimeline-axis" style={{ height: trackHeightPx }} aria-hidden="true">
               {ticks.map((t) => (
                 <span
@@ -534,9 +480,7 @@ export function DayNightRibbon({
               ))}
             </div>
 
-            {/* Right Vertical Track */}
             <div className="sleep-vtimeline-track" style={{ height: trackHeightPx }}>
-              {/* Nighttime shading (19:00 – 07:00) */}
               {nightBands.map((b) => (
                 <div
                   key={b.key}
@@ -545,7 +489,6 @@ export function DayNightRibbon({
                 />
               ))}
 
-              {/* Horizontal hour gridlines */}
               {ticks.map((t) => (
                 <div
                   key={`grid_${t.ts}`}
@@ -554,7 +497,6 @@ export function DayNightRibbon({
                 />
               ))}
 
-              {/* Empty state overlay inside track (with sample data CTA when 0 events exist) */}
               {!hasAnyVisible && (
                 <div className="sleep-vtimeline-empty">
                   <span>No sleep events in this {windowHours}h window</span>
@@ -563,7 +505,7 @@ export function DayNightRibbon({
                       id="load-sample-sleep-btn"
                       type="button"
                       className="secondary-btn"
-                      style={{ marginTop: 10, pointerEvents: 'auto' }}
+                      style={{ marginTop: 12 }}
                       onClick={onLoadSampleSleep}
                     >
                       Load 14 Sample Days
@@ -572,18 +514,16 @@ export function DayNightRibbon({
                 </div>
               )}
 
-              {/* Daytime Wake Window Bands (clean minimal label, no duplicate live WW counter) */}
               {visibleWakeBands.map((ww, idx) => {
                 const rawTop = toPx(ww.startTs)
                 const rawBot = toPx(ww.endTs)
                 const heightPx = rawBot - rawTop
-                if (heightPx < 14) return null
+                if (heightPx < 20) return null
                 return (
                   <div
                     key={`ww_${idx}`}
-                    className={`sleep-vtimeline-ww compact ${ww.isPreBed ? 'prebed' : ''}`}
+                    className="sleep-vtimeline-ww"
                     style={{ top: `${rawTop}px`, height: `${heightPx}px` }}
-                    title={`Awake: ${formatBlockRange24h(ww.startTs, ww.endTs, ww.isLive)} (${formatSleepDuration(ww.durationMin)})`}
                   >
                     <span className="sleep-vtimeline-ww-left">
                       <span className="sleep-vtimeline-ww-title">
@@ -602,10 +542,8 @@ export function DayNightRibbon({
                 )
               })}
 
-              {/* Non-overlapping Sleep, Nap, Walking, and Inline Night Waking Blocks */}
               {resolvedBlocks.map((item) => {
                 const rangeText = formatBlockRange24h(item.startTs, item.endTs, item.isLive)
-                const isSelected = highlightedId === item.domId
 
                 if (item.kind === 'night_waking') {
                   return (
@@ -613,24 +551,18 @@ export function DayNightRibbon({
                       key={item.key}
                       id={item.domId}
                       type="button"
-                      className={`sleep-vtimeline-waking ${item.isLive ? 'is-live' : ''} ${isSelected ? 'selected' : ''}`}
+                      className="sleep-vtimeline-waking"
                       style={{ top: `${item.top}px`, height: `${item.height}px` }}
                       onClick={() => onSelectBlock(item.selection)}
                       aria-label={`Awake ${formatSleepDuration(item.durationMin)}, ${rangeText}`}
                     >
                       <span className="sleep-vtimeline-block-main">
-                        <span className="sleep-vtimeline-waking-dot" aria-hidden="true" />
-                        <span className="sleep-vtimeline-block-kind">
-                          Awake {formatSleepDuration(item.durationMin)}
-                        </span>
+                        <span>Awake {formatSleepDuration(item.durationMin)}</span>
                         {item.walkedMin ? (
-                          <span className="sleep-vtimeline-waking-walk">
-                            <Footprints size={9} />
-                            {item.walkedMin}m
-                          </span>
+                          <span className="mono-num">· {item.walkedMin}m walk</span>
                         ) : null}
-                        <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
                       </span>
+                      <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
                     </button>
                   )
                 }
@@ -641,14 +573,14 @@ export function DayNightRibbon({
                       key={item.key}
                       id={item.domId}
                       type="button"
-                      className={`sleep-vtimeline-block walking compact ${item.isLive ? 'is-live' : ''} ${isSelected ? 'selected' : ''}`}
+                      className="sleep-vtimeline-block walking"
                       style={{ top: `${item.top}px`, height: `${item.height}px` }}
                       onClick={() => onSelectBlock(item.selection)}
                       aria-label={`Walking ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
                     >
                       <span className="sleep-vtimeline-block-main">
-                        <Footprints size={11} style={{ flexShrink: 0 }} />
-                        <span className="sleep-vtimeline-block-kind">Walked</span>
+                        <Footprints size={12} style={{ flexShrink: 0 }} />
+                        <span>Walked</span>
                         <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
                       </span>
                       <span className="sleep-vtimeline-block-dur mono-num">
@@ -670,21 +602,14 @@ export function DayNightRibbon({
                     key={item.key}
                     id={item.domId}
                     type="button"
-                    className={`sleep-vtimeline-block ${toneClass} compact ${item.isLive ? 'is-live' : ''} ${isSelected ? 'selected' : ''}`}
+                    className={`sleep-vtimeline-block ${toneClass}`}
                     style={{ top: `${item.top}px`, height: `${item.height}px` }}
                     onClick={() => onSelectBlock(item.selection)}
                     aria-label={`${item.kind === 'nap' ? 'Nap' : 'Sleep'} ${item.carried ? 'walked' : 'solo'} ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
                   >
                     <span className="sleep-vtimeline-block-main">
-                      <span className="sleep-vtimeline-block-kind">
-                        {item.kind === 'nap' ? 'Nap' : 'Sleep'}
-                      </span>
-                      {item.carried && (
-                        <span className="sleep-vtimeline-method-tag" title="Settled by walking">
-                          <Footprints size={9} />
-                          <span>Walked</span>
-                        </span>
-                      )}
+                      <span>{item.kind === 'nap' ? 'Nap' : 'Sleep'}</span>
+                      {item.carried && <span className="sleep-vtimeline-method-tag">Walked</span>}
                       <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
                     </span>
                     <span className="sleep-vtimeline-block-dur mono-num">
@@ -694,29 +619,25 @@ export function DayNightRibbon({
                 )
               })}
 
-              {/* Non-colliding room entry pins */}
               {pointEvents.map(({ ev, topPx }) => {
                 const label = ev.type === 'woke_up' ? 'Woke' : 'Room'
                 return (
                   <button
                     key={`pt_${ev.id}`}
                     type="button"
-                    className={`sleep-vtimeline-pin ${ev.type}`}
-                    style={{ top: `${topPx}px` }}
+                    className="sleep-vtimeline-pin"
+                    style={{ top: `${topPx}px`, height: '44px' }}
                     onClick={() => onSelectPointEvent(ev)}
-                    title={`${label} at ${formatTime24h(ev.timestamp)}`}
                     aria-label={`${label} at ${formatTime24h(ev.timestamp)}`}
                   >
                     <span className="sleep-vtimeline-pin-line" aria-hidden="true" />
                     <span className="sleep-vtimeline-pin-pill mono-num">
-                      <span className="sleep-vtimeline-pin-dot" aria-hidden="true" />
                       {label} {formatTime24h(ev.timestamp)}
                     </span>
                   </button>
                 )
               })}
 
-              {/* Crisp White/Ink "Now" Time Cursor */}
               {shiftHours === 0 && (
                 <div className="sleep-vtimeline-now" aria-hidden="true">
                   <span className="sleep-vtimeline-now-pill mono-num">
@@ -727,8 +648,7 @@ export function DayNightRibbon({
             </div>
           </div>
 
-          {/* Clean Legend */}
-          <div className="heatmap-legend" style={{ marginTop: 6 }}>
+          <div className="heatmap-legend" style={{ marginTop: 10 }}>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
               Sleep
@@ -748,7 +668,7 @@ export function DayNightRibbon({
           </div>
         </>
       ) : (
-        <div className="sleep-unified-log-body">{logContent}</div>
+        <div>{logContent}</div>
       )}
     </section>
   )

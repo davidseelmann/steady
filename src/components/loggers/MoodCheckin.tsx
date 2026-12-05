@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, Clock } from 'lucide-react'
+import { Check } from 'lucide-react'
 import type {
   ActivityEntry,
   MoodEntry,
@@ -83,7 +83,6 @@ export function MoodCheckin({
 
   const handleSelectDateKey = (nextDateKey: string) => {
     setDateKey(nextDateKey)
-    // Clear linked activity if switching dates so we don't link across days
     setLinkedActivityId(undefined)
   }
 
@@ -132,168 +131,166 @@ export function MoodCheckin({
 
   return (
     <>
-      <DateSelectorBar
-        todayKey={todayKey}
-        selectedDateKey={dateKey}
-        onSelectDateKey={handleSelectDateKey}
-      />
-
-      {/* Time-of-day selector + intraday check-in counter */}
-      <div className="mood-time-strip">
-        <label className="mood-time-label" htmlFor="mood-time-input">
-          <Clock size={14} strokeWidth={2.2} />
-          <span>Time</span>
-          {existingDayCheckins > 0 && (
-            <span className="mood-checkin-count-pill mono-num">
-              Check-in #{existingDayCheckins + 1}
-            </span>
-          )}
-        </label>
-        <input
-          id="mood-time-input"
-          type="time"
-          className="mood-time-input mono-num"
-          value={timeValue}
-          onChange={(e) => {
-            setTimeValue(e.target.value)
-            setTimeTouched(true)
-          }}
-        />
-      </div>
-
-      {/* Exercise timing context */}
-      <div>
-        <span className="field-label">Around exercise</span>
-        <div className="chip-group">
-          {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
-            const active = exerciseContext === opt.id
-            return (
+      <div className="sheet-body">
+        {/* Primary inputs FIRST: 2 taps to rate Mood & Energy without scrolling */}
+        <div>
+          <span className="field-label">Mood</span>
+          <div className="scale-row">
+            {MOOD_LEVELS.map((m) => (
               <button
-                key={opt.id}
-                id={`mood-ctx-${opt.id}`}
+                key={m.val}
+                id={`mood-score-${m.val}`}
                 type="button"
-                className={`choice-chip ${active ? 'selected' : ''}`}
-                onClick={() => handleSelectContext(opt.id)}
-                aria-pressed={active}
+                className={`scale-btn ${mood === m.val ? 'selected' : ''}`}
+                onClick={() => setMood(m.val)}
+                aria-pressed={mood === m.val}
               >
-                {opt.label}
+                <span className="scale-num">{m.val}</span>
+                <span className="scale-word">{m.word}</span>
               </button>
-            )
-          })}
-        </div>
-
-        {exerciseContext === 'after_exercise' && dayActivities.length > 0 && (
-          <div className="linked-activity-row">
-            <span className="linked-activity-hint">Link session (optional):</span>
-            <div className="chip-group">
-              {dayActivities.slice(0, 5).map((act) => {
-                const selected = linkedActivityId === act.id
-                return (
-                  <button
-                    key={act.id}
-                    type="button"
-                    className={`choice-chip compact ${selected ? 'selected' : ''}`}
-                    onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
-                    aria-pressed={selected}
-                  >
-                    {act.label} · {formatTimeOfDay(act.timestamp)}
-                  </button>
-                )
-              })}
-            </div>
+            ))}
           </div>
-        )}
-      </div>
-
-      <div>
-        <span className="field-label">How is your mood?</span>
-        <div className="scale-row">
-          {MOOD_LEVELS.map((m) => (
-            <button
-              key={m.val}
-              id={`mood-score-${m.val}`}
-              type="button"
-              className={`scale-btn ${mood === m.val ? 'selected' : ''}`}
-              onClick={() => setMood(m.val)}
-              aria-pressed={mood === m.val}
-            >
-              <span className="scale-num">{m.val}</span>
-              <span className="scale-word">{m.word}</span>
-            </button>
-          ))}
         </div>
-      </div>
 
-      <div>
-        <span className="field-label">Body energy</span>
-        <div className="scale-row">
-          {ENERGY_LEVELS.map((e) => (
-            <button
-              key={e.val}
-              id={`energy-score-${e.val}`}
-              type="button"
-              className={`scale-btn ${energy === e.val ? 'selected' : ''}`}
-              onClick={() => setEnergy(e.val)}
-              aria-pressed={energy === e.val}
-            >
-              <span className="scale-num">{e.val}</span>
-              <span className="scale-word">{e.word}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <span className="field-label">Context tags (optional, helps correlations)</span>
-        <div className="chip-group">
-          {MOOD_CONTEXT_TAGS.map((tag) => {
-            const active = tags.includes(tag.id)
-            return (
+        <div>
+          <span className="field-label">Energy</span>
+          <div className="scale-row">
+            {ENERGY_LEVELS.map((e) => (
               <button
-                key={tag.id}
+                key={e.val}
+                id={`energy-score-${e.val}`}
                 type="button"
-                className={`choice-chip ${active ? 'selected' : ''}`}
-                onClick={() => toggleTag(tag.id)}
-                aria-pressed={active}
+                className={`scale-btn ${energy === e.val ? 'selected' : ''}`}
+                onClick={() => setEnergy(e.val)}
+                aria-pressed={energy === e.val}
               >
-                {tag.label}
+                <span className="scale-num">{e.val}</span>
+                <span className="scale-word">{e.word}</span>
               </button>
-            )
-          })}
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label">Around exercise</span>
+          <div className="chip-group">
+            {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
+              const active = exerciseContext === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  id={`mood-ctx-${opt.id}`}
+                  type="button"
+                  className={`choice-chip ${active ? 'selected' : ''}`}
+                  onClick={() => handleSelectContext(opt.id)}
+                  aria-pressed={active}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {exerciseContext === 'after_exercise' && dayActivities.length > 0 && (
+            <div className="linked-activity-row">
+              <span className="linked-activity-hint">Link session:</span>
+              <div className="chip-group">
+                {dayActivities.slice(0, 5).map((act) => {
+                  const selected = linkedActivityId === act.id
+                  return (
+                    <button
+                      key={act.id}
+                      type="button"
+                      className={`choice-chip ${selected ? 'selected' : ''}`}
+                      onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
+                      aria-pressed={selected}
+                    >
+                      {act.label} · {formatTimeOfDay(act.timestamp)}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <span className="field-label">Context</span>
+          <div className="chip-group">
+            {MOOD_CONTEXT_TAGS.map((tag) => {
+              const active = tags.includes(tag.id)
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  className={`choice-chip ${active ? 'selected' : ''}`}
+                  onClick={() => toggleTag(tag.id)}
+                  aria-pressed={active}
+                >
+                  {tag.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="field-label" htmlFor="mood-note-input">
+            Note
+          </label>
+          <input
+            id="mood-note-input"
+            type="text"
+            className="text-input"
+            placeholder="One line (optional)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={120}
+          />
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <DateSelectorBar
+            todayKey={todayKey}
+            selectedDateKey={dateKey}
+            onSelectDateKey={handleSelectDateKey}
+          />
+          <div className="mood-meta-row">
+            <label className="inline-date-label" htmlFor="mood-time-input">
+              Time{existingDayCheckins > 0 ? ` · #${existingDayCheckins + 1} today` : ''}
+            </label>
+            <input
+              id="mood-time-input"
+              type="time"
+              className="mood-time-input mono-num"
+              value={timeValue}
+              onChange={(e) => {
+                setTimeValue(e.target.value)
+                setTimeTouched(true)
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      <div>
-        <label className="field-label" htmlFor="mood-note-input">
-          One-line reflection (optional)
-        </label>
-        <input
-          id="mood-note-input"
-          type="text"
-          className="text-input"
-          placeholder="What stands out?"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={120}
-        />
+      <div className="sheet-footer">
+        <button
+          id="save-mood-btn"
+          type="button"
+          className="primary-submit-btn"
+          disabled={!canSave}
+          onClick={handleSave}
+        >
+          <Check size={18} strokeWidth={2.4} />
+          <span>
+            {!canSave
+              ? 'Select mood & energy'
+              : existingDayCheckins > 0
+                ? `Save Check-in #${existingDayCheckins + 1}`
+                : 'Save Check-in'}
+          </span>
+        </button>
       </div>
-
-      <button
-        id="save-mood-btn"
-        type="button"
-        className="primary-submit-btn"
-        disabled={!canSave}
-        onClick={handleSave}
-      >
-        <Check size={18} strokeWidth={2.4} />
-        <span>
-          {!canSave
-            ? 'Select mood & energy'
-            : existingDayCheckins > 0
-              ? `Save Check-in #${existingDayCheckins + 1}`
-              : 'Save Check-in'}
-        </span>
-      </button>
     </>
   )
 }

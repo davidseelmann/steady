@@ -1,4 +1,5 @@
-import { Award, Lock } from 'lucide-react'
+import { useState } from 'react'
+import { Check } from 'lucide-react'
 import type { MilestoneBadge } from '../../types/wellness'
 
 interface BadgesShelfProps {
@@ -6,36 +7,47 @@ interface BadgesShelfProps {
 }
 
 export function BadgesShelf({ badges }: BadgesShelfProps) {
+  const [expanded, setExpanded] = useState(false)
   const unlockedCount = badges.filter((b) => b.unlocked).length
+  const visible = expanded ? badges : badges.slice(0, 4)
 
   return (
-    <section className="surface-card" aria-label="Milestone badges">
+    <section className="band" aria-label="Milestone badges">
       <div className="section-header">
-        <h2 className="section-title">Milestones</h2>
-        <span className="section-subtitle mono-num">
-          {unlockedCount} / {badges.length} unlocked
+        <h2 className="section-kicker">Milestones</h2>
+        <span className="section-meta mono-num">
+          {unlockedCount}/{badges.length} unlocked
         </span>
       </div>
 
-      <div className="badges-list">
-        {badges.map((badge) => (
+      <div className="milestones-list">
+        {visible.map((badge) => (
           <div
             key={badge.id}
-            className={`badge-tile ${badge.unlocked ? 'unlocked' : ''}`}
+            className={`milestone-row ${badge.unlocked ? 'unlocked' : 'locked'}`}
           >
-            <div className="badge-top">
-              <span className="badge-title">{badge.title}</span>
-              {badge.unlocked ? (
-                <Award size={16} color="var(--reflect-solid)" />
-              ) : (
-                <Lock size={14} color="var(--ink-muted)" />
-              )}
+            <div className="milestone-main">
+              <span className="milestone-title">
+                {badge.unlocked && <Check size={14} strokeWidth={2.5} color="var(--restore-solid)" />}
+                <span>{badge.title}</span>
+              </span>
+              <span className="milestone-desc">{badge.description}</span>
             </div>
-            <p className="badge-desc">{badge.description}</p>
-            <span className="badge-prog">{badge.progressLabel}</span>
+            <span className="milestone-prog mono-num">{badge.progressLabel}</span>
           </div>
         ))}
       </div>
+
+      {badges.length > 4 && (
+        <button
+          type="button"
+          className="secondary-btn"
+          style={{ width: '100%', marginTop: 12 }}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Show fewer' : `Show all ${badges.length} milestones`}
+        </button>
+      )}
     </section>
   )
 }

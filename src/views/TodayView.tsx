@@ -1,4 +1,4 @@
-import { Dumbbell, Footprints, HeartHandshake, RotateCw, Sparkles, Wind } from 'lucide-react'
+import { ChevronRight, RotateCw } from 'lucide-react'
 import type {
   ActivityEntry,
   DailyRingsStatus,
@@ -52,6 +52,13 @@ export function TodayView({
   const latestTodayActivity = todayActivities[0]
   const latestTodayMood = todayMoods[0]
 
+  const todayCounts = {
+    strength: todayActivities.filter((a) => a.category === 'strength').length,
+    run: todayActivities.filter((a) => a.category === 'run').length,
+    stretch: todayActivities.filter((a) => a.category === 'stretch').length,
+    meditation: todayActivities.filter((a) => a.category === 'meditation').length,
+  }
+
   const lastStrength = activities.find((a) => a.category === 'strength')
   const isBrandNew = activities.length === 0 && moods.length === 0
   const showReflectNudge =
@@ -60,155 +67,172 @@ export function TodayView({
 
   return (
     <>
-      <HeaderStreak title="Today" userName={userName} showGreeting streak={streak} />
+      <HeaderStreak title="Today" userName={userName} showGreeting showStreak streak={streak} />
 
       <main className="view-container animate-view">
-        <WellnessRings rings={todayRings} level={level} streak={streak} />
+        <WellnessRings
+          rings={todayRings}
+          level={level}
+          streak={streak}
+          onTapMove={() => onOpenLogger('strength')}
+          onTapRestore={() => onOpenLogger('stretch')}
+          onTapReflect={() => onOpenMoodCheckin()}
+        />
 
-        {/* Post-Activity Mood Reflection Nudge */}
-        {showReflectNudge && latestTodayActivity && (
-          <div className="instant-repeat-bar reflect-nudge">
-            <span className="instant-repeat-label">
-              <strong>After {latestTodayActivity.label}:</strong> How are your mood & energy now?
-            </span>
-            <button
-              id="nudge-checkin-btn"
-              type="button"
-              className="pill-action-btn"
-              onClick={() =>
-                onOpenMoodCheckin({
-                  exerciseContext: 'after_exercise',
-                  linkedActivityId: latestTodayActivity.id,
-                })
-              }
-            >
-              <Sparkles size={13} strokeWidth={2.3} />
-              <span>Check in</span>
-            </button>
-          </div>
-        )}
-
-        {/* Quick Log Grid */}
-        <section aria-label="Quick log actions">
+        {/* Direct Quick Log Ledger */}
+        <section className="band" aria-label="Log an entry">
           <div className="section-header">
-            <h2 className="section-title">Quick Log</h2>
-            <span className="section-subtitle">Tap to record</span>
+            <h2 className="section-kicker">Log</h2>
           </div>
 
-          <div className="quick-actions-grid">
+          <div className="action-ledger">
             <button
               id="open-strength-logger-btn"
               type="button"
-              className="quick-action-btn"
+              className="action-tile"
               onClick={() => onOpenLogger('strength')}
             >
-              <div className="qa-icon-box move">
-                <Dumbbell size={20} strokeWidth={2.1} />
-              </div>
-              <div className="qa-text">
-                <span className="qa-title">Strength</span>
-                <span className="qa-hint">Bodyweight</span>
-              </div>
+              <span className="action-tile-left">
+                <span className="action-tile-accent move" aria-hidden="true" />
+                <span className="action-tile-copy">
+                  <span className="action-tile-title">Strength</span>
+                  {todayCounts.strength > 0 && (
+                    <span className="action-tile-sub mono-num">{todayCounts.strength} today</span>
+                  )}
+                </span>
+              </span>
+              <ChevronRight size={16} className="action-tile-icon" />
             </button>
 
             <button
               id="open-run-logger-btn"
               type="button"
-              className="quick-action-btn"
+              className="action-tile"
               onClick={() => onOpenLogger('run')}
             >
-              <div className="qa-icon-box move">
-                <Footprints size={20} strokeWidth={2.1} />
-              </div>
-              <div className="qa-text">
-                <span className="qa-title">Free Run</span>
-                <span className="qa-hint">Time & feel</span>
-              </div>
+              <span className="action-tile-left">
+                <span className="action-tile-accent move" aria-hidden="true" />
+                <span className="action-tile-copy">
+                  <span className="action-tile-title">Run</span>
+                  {todayCounts.run > 0 && (
+                    <span className="action-tile-sub mono-num">{todayCounts.run} today</span>
+                  )}
+                </span>
+              </span>
+              <ChevronRight size={16} className="action-tile-icon" />
             </button>
 
             <button
               id="open-stretch-logger-btn"
               type="button"
-              className="quick-action-btn"
+              className="action-tile"
               onClick={() => onOpenLogger('stretch')}
             >
-              <div className="qa-icon-box restore">
-                <HeartHandshake size={20} strokeWidth={2.1} />
-              </div>
-              <div className="qa-text">
-                <span className="qa-title">Stretch</span>
-                <span className="qa-hint">Mobility reset</span>
-              </div>
+              <span className="action-tile-left">
+                <span className="action-tile-accent restore" aria-hidden="true" />
+                <span className="action-tile-copy">
+                  <span className="action-tile-title">Stretch</span>
+                  {todayCounts.stretch > 0 && (
+                    <span className="action-tile-sub mono-num">{todayCounts.stretch} today</span>
+                  )}
+                </span>
+              </span>
+              <ChevronRight size={16} className="action-tile-icon" />
             </button>
 
             <button
               id="open-meditation-logger-btn"
               type="button"
-              className="quick-action-btn"
+              className="action-tile"
               onClick={() => onOpenLogger('meditation')}
             >
-              <div className="qa-icon-box restore">
-                <Wind size={20} strokeWidth={2.1} />
-              </div>
-              <div className="qa-text">
-                <span className="qa-title">Meditate</span>
-                <span className="qa-hint">Timer & breath</span>
-              </div>
+              <span className="action-tile-left">
+                <span className="action-tile-accent restore" aria-hidden="true" />
+                <span className="action-tile-copy">
+                  <span className="action-tile-title">Meditate</span>
+                  {todayCounts.meditation > 0 && (
+                    <span className="action-tile-sub mono-num">{todayCounts.meditation} today</span>
+                  )}
+                </span>
+              </span>
+              <ChevronRight size={16} className="action-tile-icon" />
             </button>
 
             <button
               id="open-mood-logger-btn"
               type="button"
-              className="quick-action-btn span-full"
+              className="action-tile span-full"
               onClick={() => onOpenMoodCheckin()}
             >
-              <div className="qa-icon-box reflect">
-                <Sparkles size={20} strokeWidth={2.1} />
-              </div>
-              <div className="qa-text">
-                <span className="qa-title">Mood & Energy Check-in</span>
-                <span className="qa-hint">
-                  {todayMoods.length === 0
-                    ? 'Track mood along the day & around workouts'
-                    : todayMoods.length === 1
-                      ? '1 check-in today · tap to log another'
-                      : `${todayMoods.length} check-ins today · tap to add another`}
+              <span className="action-tile-left">
+                <span className="action-tile-accent reflect" aria-hidden="true" />
+                <span className="action-tile-copy">
+                  <span className="action-tile-title">Mood & Energy</span>
+                  <span className="action-tile-sub mono-num">
+                    {todayMoods.length === 0
+                      ? 'Not logged today'
+                      : `${todayMoods.length} check-in${todayMoods.length === 1 ? '' : 's'} today`}
+                  </span>
                 </span>
-              </div>
+              </span>
+              <ChevronRight size={16} className="action-tile-icon" />
             </button>
           </div>
+
+          {/* Post-Activity Mood Reflection Nudge */}
+          {showReflectNudge && latestTodayActivity && (
+            <div className="inline-callout banner-surface">
+              <span className="inline-callout-text">
+                <strong>After {latestTodayActivity.label}:</strong> log how you feel
+              </span>
+              <button
+                id="nudge-checkin-btn"
+                type="button"
+                className="pill-action-btn"
+                onClick={() =>
+                  onOpenMoodCheckin({
+                    exerciseContext: 'after_exercise',
+                    linkedActivityId: latestTodayActivity.id,
+                  })
+                }
+              >
+                Check in
+              </button>
+            </div>
+          )}
+
+          {/* 1-Tap Repeat Last Home Exercise */}
+          {lastStrength && (
+            <div className="inline-callout">
+              <span className="inline-callout-text">
+                Repeat{' '}
+                <strong>
+                  {lastStrength.sets && lastStrength.sets > 1 ? `${lastStrength.sets}× ` : ''}
+                  {lastStrength.reps
+                    ? `${lastStrength.reps} ${lastStrength.label}`
+                    : `${formatDurationShort(lastStrength.durationSec || 45)} ${lastStrength.label}`}
+                </strong>
+              </span>
+              <button
+                id="one-tap-repeat-btn"
+                type="button"
+                className="pill-action-btn"
+                onClick={() => onQuickRepeat(lastStrength)}
+              >
+                <RotateCw size={14} strokeWidth={2.3} />
+                <span>Repeat</span>
+              </button>
+            </div>
+          )}
         </section>
 
-        {/* 1-Tap Repeat Last Home Exercise */}
-        {lastStrength && (
-          <div className="instant-repeat-bar">
-            <span className="instant-repeat-label">
-              Last exercise:{' '}
-              <strong>
-                {lastStrength.sets && lastStrength.sets > 1 ? `${lastStrength.sets}× ` : ''}
-                {lastStrength.reps
-                  ? `${lastStrength.reps} ${lastStrength.label}`
-                  : `${formatDurationShort(lastStrength.durationSec || 45)} ${lastStrength.label}`}
-              </strong>
-            </span>
-            <button
-              id="one-tap-repeat-btn"
-              type="button"
-              className="pill-action-btn"
-              onClick={() => onQuickRepeat(lastStrength)}
-            >
-              <RotateCw size={13} strokeWidth={2.4} />
-              <span>Repeat</span>
-            </button>
-          </div>
-        )}
-
         {/* Today's Timeline */}
-        <section className="surface-card" aria-label="Today's logged entries">
+        <section className="band" aria-label="Today's logged entries">
           <div className="section-header">
-            <h2 className="section-title">Today’s Log</h2>
-            <span className="section-subtitle mono-num">
-              {todayActivities.length + todayMoods.length} entries
+            <h2 className="section-kicker">Today’s Log</h2>
+            <span className="section-meta mono-num">
+              {todayActivities.length + todayMoods.length}{' '}
+              {todayActivities.length + todayMoods.length === 1 ? 'entry' : 'entries'}
             </span>
           </div>
 
@@ -227,14 +251,14 @@ export function TodayView({
           />
 
           {isBrandNew && (
-            <div style={{ textAlign: 'center', marginTop: 8 }}>
+            <div style={{ marginTop: 8 }}>
               <button
                 id="home-load-sample-btn"
                 type="button"
                 className="secondary-btn"
                 onClick={onLoadSampleData}
               >
-                Explore with 24-day sample history
+                Load 24-day sample history
               </button>
             </div>
           )}

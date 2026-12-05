@@ -75,138 +75,146 @@ export function StrengthLogger({
 
   return (
     <>
-      <DateSelectorBar
-        todayKey={todayKey}
-        selectedDateKey={dateKey}
-        onSelectDateKey={setDateKey}
-      />
+      <div className="sheet-body">
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
 
-      <div>
-        <span className="field-label">Exercise (no equipment)</span>
-        <div className="chip-group">
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              id={`preset-chip-${p.id}`}
-              type="button"
-              className={`choice-chip ${p.id === selectedPreset.id ? 'selected' : ''}`}
-              onClick={() => handleSelectPreset(p)}
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {selectedPreset.unit === 'seconds' && (
-        <div className="sets-inline-row">
-          <span className="section-subtitle">Time your hold live?</span>
-          <button
-            id="toggle-hold-stopwatch-btn"
-            type="button"
-            className={`choice-chip ${useLiveTimer ? 'selected' : ''}`}
-            onClick={() => {
-              stopwatch.reset()
-              setUseLiveTimer((v) => !v)
-            }}
-          >
-            {useLiveTimer ? 'Using Stopwatch' : 'Open Stopwatch'}
-          </button>
-        </div>
-      )}
-
-      {selectedPreset.unit === 'seconds' && useLiveTimer ? (
-        <div className="timer-stage">
-          <span className="section-subtitle">
-            {stopwatch.targetCompleted
-              ? `Goal (${formatDurationShort(amount)}) reached — keep holding for a PR!`
-              : `Goal: ${formatDurationShort(amount)}`}
-          </span>
-          <div className="timer-readout">{formatClockTimer(stopwatch.elapsedSec)}</div>
-          <div className="timer-controls">
-            <button
-              id="stopwatch-play-pause-btn"
-              type="button"
-              className="pill-action-btn"
-              onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
-            >
-              {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
-              <span>{stopwatch.isRunning ? 'Pause' : 'Start Hold'}</span>
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={stopwatch.reset}
-              aria-label="Reset stopwatch"
-            >
-              <RotateCcw size={16} />
-            </button>
-          </div>
-        </div>
-      ) : (
         <div>
-          <span className="field-label">
-            {selectedPreset.unit === 'reps' ? 'Reps per set' : 'Hold duration'}
-          </span>
-          <div className="stepper-box">
-            <button
-              id="strength-minus-btn"
-              type="button"
-              className="stepper-btn"
-              onClick={() => setAmount((v) => Math.max(selectedPreset.step, v - selectedPreset.step))}
-              aria-label="Decrease amount"
-            >
-              −{selectedPreset.step}
-            </button>
-            <div className="stepper-value-wrap">
-              <span className="stepper-value">
-                {selectedPreset.unit === 'seconds' ? formatDurationShort(amount) : amount}
-              </span>
-              <span className="stepper-unit">
-                {selectedPreset.unit === 'reps' ? 'repetitions' : 'hold time'}
-              </span>
-            </div>
-            <button
-              id="strength-plus-btn"
-              type="button"
-              className="stepper-btn"
-              onClick={() => setAmount((v) => v + selectedPreset.step)}
-              aria-label="Increase amount"
-            >
-              +{selectedPreset.step}
-            </button>
+          <span className="field-label">Exercise</span>
+          <div className="chip-group">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                id={`preset-chip-${p.id}`}
+                type="button"
+                className={`choice-chip ${p.id === selectedPreset.id ? 'selected' : ''}`}
+                onClick={() => handleSelectPreset(p)}
+              >
+                {p.name}
+              </button>
+            ))}
           </div>
         </div>
-      )}
 
-      <div>
-        <span className="field-label">Sets completed</span>
-        <div className="sets-grid-row">
-          {[1, 2, 3, 4, 5].map((s) => (
+        {selectedPreset.unit === 'seconds' && (
+          <div className="sets-inline-row">
+            <span className="field-label" style={{ marginBottom: 0 }}>
+              Hold Timer
+            </span>
             <button
-              key={s}
+              id="toggle-hold-stopwatch-btn"
               type="button"
-              className={`choice-chip mono-num sets-grid-chip ${sets === s ? 'selected' : ''}`}
-              onClick={() => setSets(s)}
+              className={`choice-chip ${useLiveTimer ? 'selected' : ''}`}
+              onClick={() => {
+                stopwatch.reset()
+                setUseLiveTimer((v) => !v)
+              }}
             >
-              {s}×
+              {useLiveTimer ? 'Manual Entry' : 'Live Stopwatch'}
             </button>
-          ))}
+          </div>
+        )}
+
+        {selectedPreset.unit === 'seconds' && useLiveTimer ? (
+          <div className="timer-stage">
+            <span className="section-meta mono-num">
+              {stopwatch.targetCompleted
+                ? `Goal ${formatDurationShort(amount)} reached`
+                : `Target ${formatDurationShort(amount)}`}
+            </span>
+            <div className="timer-readout">{formatClockTimer(stopwatch.elapsedSec)}</div>
+            <div className="timer-controls">
+              <button
+                id="stopwatch-play-pause-btn"
+                type="button"
+                className="pill-action-btn"
+                onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
+              >
+                {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
+                <span>{stopwatch.isRunning ? 'Pause' : 'Start Hold'}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={stopwatch.reset}
+                aria-label="Reset stopwatch"
+              >
+                <RotateCcw size={16} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <span className="field-label">
+              {selectedPreset.unit === 'reps' ? 'Reps per set' : 'Hold duration'}
+            </span>
+            <div className="stepper-box">
+              <button
+                id="strength-minus-btn"
+                type="button"
+                className="stepper-btn mono-num"
+                onClick={() =>
+                  setAmount((v) => Math.max(selectedPreset.step, v - selectedPreset.step))
+                }
+                aria-label="Decrease amount"
+              >
+                −{selectedPreset.step}
+              </button>
+              <div className="stepper-value-wrap">
+                <span className="stepper-value">
+                  {selectedPreset.unit === 'seconds' ? formatDurationShort(amount) : amount}
+                </span>
+                <span className="stepper-unit">
+                  {selectedPreset.unit === 'reps' ? 'reps' : 'hold'}
+                </span>
+              </div>
+              <button
+                id="strength-plus-btn"
+                type="button"
+                className="stepper-btn mono-num"
+                onClick={() => setAmount((v) => v + selectedPreset.step)}
+                aria-label="Increase amount"
+              >
+                +{selectedPreset.step}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <span className="field-label">Sets</span>
+          <div className="sets-grid-row">
+            {[1, 2, 3, 4, 5].map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`choice-chip mono-num ${sets === s ? 'selected' : ''}`}
+                onClick={() => setSets(s)}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <button id="save-strength-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
-        <Check size={18} strokeWidth={2.4} />
-        <span>
-          Log {sets > 1 ? `${sets} × ` : ''}
-          {selectedPreset.unit === 'seconds'
-            ? formatDurationShort(
-                useLiveTimer && stopwatch.elapsedSec > 0 ? stopwatch.elapsedSec : amount,
-              )
-            : `${amount}`}{' '}
-          {selectedPreset.name}
-        </span>
-      </button>
+      <div className="sheet-footer">
+        <button id="save-strength-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
+          <Check size={18} strokeWidth={2.4} />
+          <span>
+            Log {sets > 1 ? `${sets} × ` : ''}
+            {selectedPreset.unit === 'seconds'
+              ? formatDurationShort(
+                  useLiveTimer && stopwatch.elapsedSec > 0 ? stopwatch.elapsedSec : amount,
+                )
+              : `${amount}`}{' '}
+            {selectedPreset.name}
+          </span>
+        </button>
+      </div>
     </>
   )
 }

@@ -14,13 +14,13 @@ export function DateSelectorBar({
   const yesterdayKey = addDays(todayKey, -1)
 
   return (
-    <div className="date-toggle-strip" role="group" aria-label="Entry date">
-      <span className="date-toggle-label">Logging for</span>
-      <div className="date-toggle-pills">
+    <div className="inline-date-row" role="group" aria-label="Entry date">
+      <span className="inline-date-label">Date</span>
+      <div className="seg-control">
         <button
           id="log-date-today-btn"
           type="button"
-          className={`date-pill ${selectedDateKey === todayKey ? 'selected' : ''}`}
+          className={`seg-btn ${selectedDateKey === todayKey ? 'active' : ''}`}
           onClick={() => onSelectDateKey(todayKey)}
         >
           Today
@@ -28,7 +28,7 @@ export function DateSelectorBar({
         <button
           id="log-date-yesterday-btn"
           type="button"
-          className={`date-pill ${selectedDateKey === yesterdayKey ? 'selected' : ''}`}
+          className={`seg-btn ${selectedDateKey === yesterdayKey ? 'active' : ''}`}
           onClick={() => onSelectDateKey(yesterdayKey)}
         >
           Yesterday

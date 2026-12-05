@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  Clock,
-  Footprints,
-  Moon,
-  Scissors,
-  Trash2,
-} from 'lucide-react'
+import { Footprints, Moon, Scissors, Trash2 } from 'lucide-react'
 import type { SleepEvent } from '../../types/wellness'
 import { formatTime24h, toLocalDateKey, truncateToMinute } from '../../domain/dateUtils'
 import {
@@ -88,7 +82,6 @@ export function SleepBlockSheet({
     setCarried(block.kind === 'sleep' || block.kind === 'nap' ? block.carried : false)
     setSplitOpen(false)
 
-    // Pre-fill split midpoint (15m waking centered in the block)
     const midTs = truncateToMinute(sTs + Math.floor((eTs - sTs) / 2))
     const wakeStart = Math.max(sTs + 60_000, midTs - 7 * 60_000)
     const wakeEnd = Math.min(eTs - 60_000, wakeStart + 15 * 60_000)
@@ -100,11 +93,7 @@ export function SleepBlockSheet({
   }, [block])
 
   if (!block) {
-    return (
-      <BottomSheet isOpen={false} title="" onClose={onClose}>
-        <div />
-      </BottomSheet>
-    )
+    return null
   }
 
   const draftStartTs =
@@ -136,8 +125,7 @@ export function SleepBlockSheet({
     setEndTime(timestampToTimeInput(nextTs))
   }
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSave = async () => {
     if (isSaving) return
     setIsSaving(true)
     try {
@@ -208,217 +196,12 @@ export function SleepBlockSheet({
   const canSplit = block.kind === 'sleep' && draftDurationMin >= 10
 
   return (
-    <BottomSheet isOpen={true} title={title} onClose={onClose}>
-      <form onSubmit={handleSave} className="sleep-sheet-form">
-        {/* Live Duration Summary Banner */}
-        <div className="block-sheet-summary">
-          <span className="block-sheet-range mono-num">
-            <Clock size={14} />
-            {formatTime24h(draftStartTs)} – {block.isLive ? 'Now' : formatTime24h(draftEndTs)}
-          </span>
-          <span className="block-sheet-dur mono-num">
-            {formatSleepDuration(draftDurationMin)}
-          </span>
-        </div>
-
-        {/* Start Time Editor */}
-        <div>
-          <label className="field-label" htmlFor="block-start-time">
-            Start time
-          </label>
-          <div className="sleep-time-row">
-            <input
-              id="block-start-time"
-              type="time"
-              className="text-input mono-num sleep-time-input"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              required
-            />
-            <input
-              type="date"
-              className="text-input mono-num"
-              style={{ maxWidth: 145 }}
-              value={startDateKey}
-              onChange={(e) => e.target.value && setStartDateKey(e.target.value)}
-              aria-label="Start date"
-            />
-          </div>
-          <div className="sleep-nudge-bar" style={{ marginTop: 6 }}>
-            {NUDGE_STEPS.map((delta) => (
-              <button
-                key={`s_${delta}`}
-                type="button"
-                className="sleep-nudge-btn mono-num"
-                onClick={() => nudgeStart(delta)}
-              >
-                {delta > 0 ? `+${delta}m` : `${delta}m`}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* End Time Editor or End Live Action */}
-        <div>
-          <label className="field-label" htmlFor="block-end-time">
-            End time
-          </label>
-          {block.isLive || !block.endEventId ? (
-            <div className="block-sheet-live-row">
-              <span className="section-subtitle">Currently in progress</span>
-              <button
-                type="button"
-                className="choice-chip selected"
-                onClick={handleEndLiveNow}
-                disabled={isSaving}
-              >
-                {block.kind === 'nap'
-                  ? 'Woke from Nap Now'
-                  : block.kind === 'walking'
-                    ? 'Stop Walking Now'
-                    : block.kind === 'night_waking'
-                      ? 'Back Asleep Now'
-                      : 'Woke Up Now'}
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="sleep-time-row">
-                <input
-                  id="block-end-time"
-                  type="time"
-                  className="text-input mono-num sleep-time-input"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  required
-                />
-                <input
-                  type="date"
-                  className="text-input mono-num"
-                  style={{ maxWidth: 145 }}
-                  value={endDateKey}
-                  onChange={(e) => e.target.value && setEndDateKey(e.target.value)}
-                  aria-label="End date"
-                />
-              </div>
-              <div className="sleep-nudge-bar" style={{ marginTop: 6 }}>
-                {NUDGE_STEPS.map((delta) => (
-                  <button
-                    key={`e_${delta}`}
-                    type="button"
-                    className="sleep-nudge-btn mono-num"
-                    onClick={() => nudgeEnd(delta)}
-                  >
-                    {delta > 0 ? `+${delta}m` : `${delta}m`}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Solo <-> Walked Toggle for Sleep & Nap */}
-        {(block.kind === 'sleep' || block.kind === 'nap') && (
-          <div>
-            <span className="field-label">Settling method</span>
-            <div className="day-binary-control" role="group" aria-label="Solo or walked">
-              <button
-                type="button"
-                className={`day-seg-btn ${!carried ? 'active-good' : ''}`}
-                onClick={() => setCarried(false)}
-              >
-                <Moon size={13} style={{ marginRight: 5 }} />
-                Solo
-              </button>
-              <button
-                type="button"
-                className={`day-seg-btn ${carried ? 'active-alert' : ''}`}
-                onClick={() => setCarried(true)}
-              >
-                <Footprints size={13} style={{ marginRight: 5 }} />
-                Walked
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Split Sleep Block with a Night Waking */}
-        {canSplit && (
-          <div className="block-sheet-split-box">
-            <button
-              type="button"
-              className="block-sheet-split-toggle"
-              onClick={() => setSplitOpen((v) => !v)}
-              aria-expanded={splitOpen}
-            >
-              <Scissors size={14} />
-              <span>{splitOpen ? 'Cancel split' : 'Split block with a waking'}</span>
-            </button>
-
-            {splitOpen && (
-              <div className="block-sheet-split-form">
-                <div className="sleep-time-row">
-                  <div style={{ flex: 1 }}>
-                    <label className="field-label" htmlFor="split-woke-time">
-                      Woke at
-                    </label>
-                    <input
-                      id="split-woke-time"
-                      type="time"
-                      className="text-input mono-num"
-                      value={wakeStartTime}
-                      onChange={(e) => setWakeStartTime(e.target.value)}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label className="field-label" htmlFor="split-asleep-time">
-                      Back asleep
-                    </label>
-                    <input
-                      id="split-asleep-time"
-                      type="time"
-                      className="text-input mono-num"
-                      value={wakeEndTime}
-                      onChange={(e) => setWakeEndTime(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="sleep-time-row" style={{ marginTop: 8 }}>
-                  <div className="day-binary-control" style={{ flex: 1, padding: 3 }}>
-                    <button
-                      type="button"
-                      className={`day-seg-btn ${!wakeBackCarried ? 'active-good' : ''}`}
-                      style={{ height: 32, fontSize: '0.75rem' }}
-                      onClick={() => setWakeBackCarried(false)}
-                    >
-                      Solo
-                    </button>
-                    <button
-                      type="button"
-                      className={`day-seg-btn ${wakeBackCarried ? 'active-alert' : ''}`}
-                      style={{ height: 32, fontSize: '0.75rem' }}
-                      onClick={() => setWakeBackCarried(true)}
-                    >
-                      Walked
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    style={{ height: 38 }}
-                    onClick={handleSplitWithWaking}
-                    disabled={isSaving}
-                  >
-                    Insert Waking
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Footer Actions: Delete & Save */}
-        <div className="sleep-sheet-actions">
+    <BottomSheet
+      isOpen={true}
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
           <button
             type="button"
             className="secondary-btn danger-btn"
@@ -426,18 +209,213 @@ export function SleepBlockSheet({
             disabled={isSaving}
           >
             <Trash2 size={15} />
-            <span>{block.kind === 'night_waking' ? 'Merge Sleep' : 'Delete'}</span>
+            <span>{block.kind === 'night_waking' ? 'Merge' : 'Delete'}</span>
           </button>
           <button
-            type="submit"
+            type="button"
             className="primary-submit-btn"
             style={{ flex: 1 }}
             disabled={isSaving}
+            onClick={handleSave}
           >
             Save Changes
           </button>
+        </>
+      }
+    >
+      <div className="block-sheet-summary">
+        <span className="block-sheet-range mono-num">
+          {formatTime24h(draftStartTs)} – {block.isLive ? 'Now' : formatTime24h(draftEndTs)}
+        </span>
+        <span className="block-sheet-dur mono-num">{formatSleepDuration(draftDurationMin)}</span>
+      </div>
+
+      <div>
+        <label className="field-label" htmlFor="block-start-time">
+          Start
+        </label>
+        <div className="sleep-inline-inputs">
+          <input
+            id="block-start-time"
+            type="time"
+            className="text-input mono-num"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            required
+          />
+          <input
+            type="date"
+            className="text-input mono-num"
+            value={startDateKey}
+            onChange={(e) => e.target.value && setStartDateKey(e.target.value)}
+            aria-label="Start date"
+          />
         </div>
-      </form>
+        <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+          {NUDGE_STEPS.map((delta) => (
+            <button
+              key={`s_${delta}`}
+              type="button"
+              className="sleep-nudge-btn mono-num"
+              onClick={() => nudgeStart(delta)}
+            >
+              {delta > 0 ? `+${delta}m` : `${delta}m`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="field-label" htmlFor="block-end-time">
+          End
+        </label>
+        {block.isLive || !block.endEventId ? (
+          <div className="sets-inline-row">
+            <span className="section-meta">In progress</span>
+            <button
+              type="button"
+              className="pill-action-btn"
+              onClick={handleEndLiveNow}
+              disabled={isSaving}
+            >
+              {block.kind === 'nap'
+                ? 'End Nap Now'
+                : block.kind === 'walking'
+                  ? 'Stop Walking'
+                  : block.kind === 'night_waking'
+                    ? 'Back Asleep'
+                    : 'Woke Up Now'}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="sleep-inline-inputs">
+              <input
+                id="block-end-time"
+                type="time"
+                className="text-input mono-num"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                required
+              />
+              <input
+                type="date"
+                className="text-input mono-num"
+                value={endDateKey}
+                onChange={(e) => e.target.value && setEndDateKey(e.target.value)}
+                aria-label="End date"
+              />
+            </div>
+            <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+              {NUDGE_STEPS.map((delta) => (
+                <button
+                  key={`e_${delta}`}
+                  type="button"
+                  className="sleep-nudge-btn mono-num"
+                  onClick={() => nudgeEnd(delta)}
+                >
+                  {delta > 0 ? `+${delta}m` : `${delta}m`}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {(block.kind === 'sleep' || block.kind === 'nap') && (
+        <div>
+          <span className="field-label">Settling</span>
+          <div className="seg-control full-width" role="group" aria-label="Solo or walked">
+            <button
+              type="button"
+              className={`seg-btn ${!carried ? 'active-good' : ''}`}
+              onClick={() => setCarried(false)}
+            >
+              <Moon size={14} />
+              <span>Solo</span>
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${carried ? 'active-alert' : ''}`}
+              onClick={() => setCarried(true)}
+            >
+              <Footprints size={14} />
+              <span>Walked</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {canSplit && (
+        <div style={{ paddingTop: 10, borderTop: '1px solid var(--hairline)' }}>
+          <button
+            type="button"
+            className="secondary-btn"
+            style={{ width: '100%' }}
+            onClick={() => setSplitOpen((v) => !v)}
+            aria-expanded={splitOpen}
+          >
+            <Scissors size={14} />
+            <span>{splitOpen ? 'Cancel split' : 'Split with night waking'}</span>
+          </button>
+
+          {splitOpen && (
+            <div className="settings-stack" style={{ marginTop: 12 }}>
+              <div className="sleep-inline-inputs">
+                <div>
+                  <label className="field-label" htmlFor="split-woke-time">
+                    Woke at
+                  </label>
+                  <input
+                    id="split-woke-time"
+                    type="time"
+                    className="text-input mono-num"
+                    value={wakeStartTime}
+                    onChange={(e) => setWakeStartTime(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="split-asleep-time">
+                    Back asleep
+                  </label>
+                  <input
+                    id="split-asleep-time"
+                    type="time"
+                    className="text-input mono-num"
+                    value={wakeEndTime}
+                    onChange={(e) => setWakeEndTime(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="seg-control full-width">
+                <button
+                  type="button"
+                  className={`seg-btn ${!wakeBackCarried ? 'active-good' : ''}`}
+                  onClick={() => setWakeBackCarried(false)}
+                >
+                  Solo
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${wakeBackCarried ? 'active-alert' : ''}`}
+                  onClick={() => setWakeBackCarried(true)}
+                >
+                  Walked
+                </button>
+              </div>
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ width: '100%' }}
+                onClick={handleSplitWithWaking}
+                disabled={isSaving}
+              >
+                Insert Waking
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </BottomSheet>
   )
 }

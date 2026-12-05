@@ -89,8 +89,7 @@ export function SleepEventSheet({
     setTimeStr(timestampToTimeInput(now))
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async () => {
     if (isSaving) return
     setIsSaving(true)
     try {
@@ -117,136 +116,8 @@ export function SleepEventSheet({
       isOpen={isOpen}
       title={editingEvent ? 'Edit Sleep Event' : 'Add Sleep Event'}
       onClose={onClose}
-    >
-      <form onSubmit={handleSubmit} className="sleep-sheet-form">
-        <div>
-          <span className="field-label">Event type</span>
-          <div className="sleep-type-grid">
-            {EVENT_TYPES.map(({ id, icon: Icon }) => {
-              const selected = type === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`sleep-type-option ${selected ? 'selected' : ''}`}
-                  onClick={() => setType(id)}
-                >
-                  <Icon size={16} />
-                  <span>{SLEEP_EVENT_META[id].shortLabel}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sleep-event-date">
-            Date (auto-filled · change anytime)
-          </label>
-          <div className="sleep-time-row">
-            <input
-              id="sleep-event-date"
-              type="date"
-              className="text-input mono-num sleep-time-input"
-              value={dateKey}
-              max={today}
-              onChange={(e) => e.target.value && setDateKey(e.target.value)}
-              required
-            />
-            <button
-              type="button"
-              className={`choice-chip ${dateKey === yesterday ? 'selected' : ''}`}
-              onClick={() => setDateKey(yesterday)}
-            >
-              Yesterday
-            </button>
-            <button
-              type="button"
-              className={`choice-chip ${dateKey === today ? 'selected' : ''}`}
-              onClick={() => setDateKey(today)}
-            >
-              Today
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sleep-event-time">
-            Clock time
-          </label>
-          <div className="sleep-time-row">
-            <input
-              id="sleep-event-time"
-              type="time"
-              className="text-input mono-num sleep-time-input"
-              value={timeStr}
-              onChange={(e) => setTimeStr(e.target.value)}
-              required
-            />
-            <button
-              type="button"
-              className="choice-chip"
-              onClick={handleSetNow}
-            >
-              Now
-            </button>
-          </div>
-          <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
-            {[-15, -5, -1, 1, 5, 15].map((delta) => (
-              <button
-                key={delta}
-                type="button"
-                className="sleep-nudge-btn mono-num"
-                onClick={() => nudgeMinutes(delta)}
-              >
-                {delta > 0 ? `+${delta}m` : `${delta}m`}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {(type === 'fell_asleep' || type === 'nap_start') && (
-          <div>
-            <span className="field-label">
-              {type === 'nap_start'
-                ? 'How did she fall asleep for this nap?'
-                : 'How did she fall asleep?'}
-            </span>
-            <div className="chip-group">
-              <button
-                type="button"
-                className={`choice-chip ${!carried ? 'selected' : ''}`}
-                onClick={() => setCarried(false)}
-              >
-                By herself (solo)
-              </button>
-              <button
-                type="button"
-                className={`choice-chip ${carried ? 'selected' : ''}`}
-                onClick={() => setCarried(true)}
-              >
-                Walked / carried
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div>
-          <label className="field-label" htmlFor="sleep-event-note">
-            Note (optional)
-          </label>
-          <input
-            id="sleep-event-note"
-            type="text"
-            className="text-input"
-            placeholder="e.g., drank water, calm patting, stroller nap"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={80}
-          />
-        </div>
-
-        <div className="sleep-sheet-actions">
+      footer={
+        <>
           {editingEvent && onDelete && (
             <button
               type="button"
@@ -256,20 +127,141 @@ export function SleepEventSheet({
                 onClose()
               }}
             >
-              <Trash2 size={15} />
+              <Trash2 size={16} />
               <span>Delete</span>
             </button>
           )}
           <button
-            type="submit"
+            id="save-sleep-event-btn"
+            type="button"
             className="primary-submit-btn"
             style={{ flex: 1 }}
             disabled={isSaving}
+            onClick={handleSubmit}
           >
             {editingEvent ? 'Save Changes' : 'Add Event'}
           </button>
+        </>
+      }
+    >
+      <div>
+        <span className="field-label">Event</span>
+        <div className="sleep-type-grid">
+          {EVENT_TYPES.map(({ id, icon: Icon }) => {
+            const selected = type === id
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`sleep-type-option ${selected ? 'selected' : ''}`}
+                onClick={() => setType(id)}
+              >
+                <Icon size={16} />
+                <span>{SLEEP_EVENT_META[id].shortLabel}</span>
+              </button>
+            )
+          })}
         </div>
-      </form>
+      </div>
+
+      <div>
+        <label className="field-label" htmlFor="sleep-event-date">
+          Date
+        </label>
+        <div className="sleep-time-row">
+          <input
+            id="sleep-event-date"
+            type="date"
+            className="text-input mono-num"
+            value={dateKey}
+            max={today}
+            onChange={(e) => e.target.value && setDateKey(e.target.value)}
+            required
+          />
+          <button
+            type="button"
+            className={`choice-chip ${dateKey === yesterday ? 'selected' : ''}`}
+            onClick={() => setDateKey(yesterday)}
+          >
+            Yest
+          </button>
+          <button
+            type="button"
+            className={`choice-chip ${dateKey === today ? 'selected' : ''}`}
+            onClick={() => setDateKey(today)}
+          >
+            Today
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <label className="field-label" htmlFor="sleep-event-time">
+          Time
+        </label>
+        <div className="sleep-time-row">
+          <input
+            id="sleep-event-time"
+            type="time"
+            className="text-input mono-num"
+            value={timeStr}
+            onChange={(e) => setTimeStr(e.target.value)}
+            required
+          />
+          <button type="button" className="choice-chip" onClick={handleSetNow}>
+            Now
+          </button>
+        </div>
+        <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+          {[-15, -5, -1, 1, 5, 15].map((delta) => (
+            <button
+              key={delta}
+              type="button"
+              className="sleep-nudge-btn mono-num"
+              onClick={() => nudgeMinutes(delta)}
+            >
+              {delta > 0 ? `+${delta}m` : `${delta}m`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {(type === 'fell_asleep' || type === 'nap_start') && (
+        <div>
+          <span className="field-label">Settling</span>
+          <div className="seg-control full-width" role="group" aria-label="Settling method">
+            <button
+              type="button"
+              className={`seg-btn ${!carried ? 'active-good' : ''}`}
+              onClick={() => setCarried(false)}
+            >
+              Solo
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${carried ? 'active-alert' : ''}`}
+              onClick={() => setCarried(true)}
+            >
+              Walked
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <label className="field-label" htmlFor="sleep-event-note">
+          Note
+        </label>
+        <input
+          id="sleep-event-note"
+          type="text"
+          className="text-input"
+          placeholder="Optional note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={80}
+        />
+      </div>
     </BottomSheet>
   )
 }

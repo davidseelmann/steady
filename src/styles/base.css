@@ -13,20 +13,20 @@ body {
   color: var(--ink-primary);
   font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior-y: none;
 }
 
-/* Subtle paper grain overlay on studio background for tactile warmth */
+/* Subtle organic paper texture on canvas */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.028;
+  opacity: 0.024;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -35,11 +35,23 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
   color: var(--ink-primary);
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+h2,
+h3,
+h4 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
 p {
@@ -64,7 +76,7 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.42;
 }
 
 :focus-visible {
@@ -77,7 +89,7 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* Mobile-first centered app shell */
+/* Mobile-first open canvas app shell */
 .app-shell {
   position: relative;
   z-index: 1;
@@ -89,19 +101,23 @@ button:disabled {
   display: flex;
   flex-direction: column;
   overflow-x: clip;
-  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 20px);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px);
 }
 
 @media (min-width: 540px) {
   .app-shell {
-    box-shadow: 0 0 0 1px var(--hairline), 0 20px 60px hsla(26, 24%, 10%, 0.08);
+    border-left: 1px solid var(--hairline);
+    border-right: 1px solid var(--hairline);
   }
 }
 
 .view-container {
   flex: 1;
-  padding: 16px 18px 28px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+}
+
+.view-container.has-sleep-dock {
+  padding-bottom: 138px;
 }

@@ -15,7 +15,6 @@ interface TrackableSeries {
 
 export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
   const seriesList = useMemo<TrackableSeries[]>(() => {
-    // Aggregate daily volume/best hold per subtype for strength + unstructured runs
     const bySubtype = new Map<
       string,
       { label: string; isSeconds: boolean; byDate: Map<string, number> }
@@ -36,7 +35,6 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
       }
 
       const prev = entry.byDate.get(act.dateKey) || 0
-      // For plank/holds take best hold of the day (unless run, where total time makes sense); for reps sum daily volume
       const merged =
         isSeconds && act.category === 'strength' ? Math.max(prev, val) : prev + val
       entry.byDate.set(act.dateKey, merged)
@@ -88,13 +86,13 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
   }
 
   return (
-    <section className="surface-card" aria-label="Exercise progression">
+    <section className="band" aria-label="Exercise progression">
       <div className="section-header">
-        <h2 className="section-title">Session Progression</h2>
-        <span className="section-subtitle">
+        <h2 className="section-kicker">Session Progression</h2>
+        <span className="section-meta mono-num">
           {activeSeries.sessions.length > 1 && diff !== 0
-            ? `${diff > 0 ? '+' : ''}${fmtVal(diff)} vs. start`
-            : `Last ${activeSeries.sessions.length} ${activeSeries.sessions.length === 1 ? 'day' : 'days'}`}
+            ? `${diff > 0 ? '+' : ''}${fmtVal(diff)} vs start`
+            : `${activeSeries.sessions.length} ${activeSeries.sessions.length === 1 ? 'session' : 'sessions'}`}
         </span>
       </div>
 

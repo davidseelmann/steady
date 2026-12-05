@@ -224,9 +224,10 @@ export function App() {
 
       {store.toast && (
         <div
-          className="toast-banner"
+          className={`toast-banner ${activeTab === 'sleep' ? 'above-sleep-dock' : ''}`}
           role="status"
           aria-live="polite"
+          onClick={() => store.dismissToast()}
         >
           <span>{store.toast.message}</span>
           {store.toast.onUndo && (
@@ -234,7 +235,8 @@ export function App() {
               id="toast-undo-btn"
               type="button"
               className="toast-undo-btn"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation()
                 store.toast?.onUndo?.()
                 store.dismissToast()
               }}

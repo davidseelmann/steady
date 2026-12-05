@@ -41,36 +41,36 @@ export function ProgressView({
 }: ProgressViewProps) {
   return (
     <>
-      <HeaderStreak title="Progress" streak={streak} />
+      <HeaderStreak title="Progress" showStreak streak={streak} />
 
       <main className="view-container animate-view">
         {/* Rolling 7-Day Snapshot */}
-        <section className="surface-card" aria-label="Past 7 days summary">
+        <section className="band" aria-label="Past 7 days summary">
           <div className="section-header">
-            <h2 className="section-title">Past 7 Days</h2>
-            <span className="section-subtitle">
+            <h2 className="section-kicker">Past 7 Days</h2>
+            <span className="section-meta mono-num">
               {streak.freezesAvailable >= 2
-                ? 'Max 2 Freeze Shields banked'
-                : `Next shield in ${streak.daysUntilNextFreeze} active d`}
+                ? '2/2 shields'
+                : `Shield in ${streak.daysUntilNextFreeze}d`}
             </span>
           </div>
 
-          <div className="stats-summary-strip">
-            <div className="mini-stat">
-              <span className="mini-stat-val">{weekly.activeDaysThisWeek}/7</span>
-              <span className="mini-stat-lbl">Active days</span>
+          <div className="metric-rail">
+            <div className="metric-cell">
+              <span className="metric-val">{weekly.activeDaysThisWeek}/7</span>
+              <span className="metric-lbl">Active</span>
             </div>
-            <div className="mini-stat">
-              <span className="mini-stat-val">{weekly.strengthSets}</span>
-              <span className="mini-stat-lbl">Home sets</span>
+            <div className="metric-cell">
+              <span className="metric-val">{weekly.strengthSets}</span>
+              <span className="metric-lbl">Sets</span>
             </div>
-            <div className="mini-stat">
-              <span className="mini-stat-val">{weekly.runMinutes}m</span>
-              <span className="mini-stat-lbl">Free runs</span>
+            <div className="metric-cell">
+              <span className="metric-val">{weekly.runMinutes}m</span>
+              <span className="metric-lbl">Runs</span>
             </div>
-            <div className="mini-stat">
-              <span className="mini-stat-val">{weekly.restoreMinutes}m</span>
-              <span className="mini-stat-lbl">Stretch/Sit</span>
+            <div className="metric-cell">
+              <span className="metric-val">{weekly.restoreMinutes}m</span>
+              <span className="metric-lbl">Restore</span>
             </div>
           </div>
         </section>

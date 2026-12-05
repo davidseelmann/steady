@@ -1,4 +1,4 @@
-import { Dumbbell, Footprints, HeartHandshake, Sparkles, Trash2, Wind } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import type { ActivityEntry, MoodEntry } from '../../types/wellness'
 import { formatDurationShort, formatTimeOfDay } from '../../domain/dateUtils'
 
@@ -36,7 +36,7 @@ export function TodayTimeline({
     return (
       <div className="empty-state">
         <p className="empty-state-text">
-          Nothing logged yet today. Even 10 pushups, a 5-minute stretch, or a quick mood check-in counts.
+          Nothing logged yet today. Ten pushups, a short walk, or a quick mood check-in starts the rhythm.
         </p>
       </div>
     )
@@ -48,14 +48,6 @@ export function TodayTimeline({
         if (item.kind === 'activity') {
           const act = item.data
           const isMove = act.category === 'strength' || act.category === 'run'
-          const Icon =
-            act.category === 'strength'
-              ? Dumbbell
-              : act.category === 'run'
-                ? Footprints
-                : act.category === 'stretch'
-                  ? HeartHandshake
-                  : Wind
 
           const details: string[] = []
           if (act.reps) {
@@ -73,23 +65,25 @@ export function TodayTimeline({
           if (act.feel) {
             details.push(act.feel)
           }
-          details.push(formatTimeOfDay(act.timestamp))
 
           return (
             <div key={act.id} className="timeline-row">
               <div className="timeline-left">
-                <div className={`timeline-marker ${isMove ? 'move' : 'restore'}`}>
-                  <Icon size={16} strokeWidth={2.1} />
-                </div>
+                <span className={`timeline-bar ${isMove ? 'move' : 'restore'}`} aria-hidden="true" />
                 <div className="timeline-body">
-                  <span className="timeline-title">{act.label}</span>
-                  <span className="timeline-meta">{details.join(' · ')}</span>
+                  <div className="timeline-title-line">
+                    <span className="timeline-title">{act.label}</span>
+                    <span className="timeline-time mono-num">{formatTimeOfDay(act.timestamp)}</span>
+                  </div>
+                  {details.length > 0 && (
+                    <span className="timeline-meta mono-num">{details.join(' · ')}</span>
+                  )}
                   {act.note && <span className="timeline-note">“{act.note}”</span>}
                 </div>
               </div>
               <button
                 type="button"
-                className="icon-ghost-btn"
+                className="icon-ghost-btn danger"
                 onClick={() => onDeleteActivity(act.id)}
                 aria-label={`Delete ${act.label}`}
               >
@@ -113,31 +107,32 @@ export function TodayTimeline({
                 ? 'No exercise'
                 : null
 
+        const metaParts = [
+          `Energy ${mood.energy}/5`,
+          ...(ctxLabel ? [ctxLabel] : []),
+          ...(mood.tags.length > 0
+            ? [mood.tags.map((t) => t.replace(/_/g, ' ')).join(', ')]
+            : []),
+        ]
+
         return (
           <div key={mood.id} className="timeline-row">
             <div className="timeline-left">
-              <div className="timeline-marker reflect">
-                <Sparkles size={16} strokeWidth={2.1} />
-              </div>
+              <span className="timeline-bar reflect" aria-hidden="true" />
               <div className="timeline-body">
-                <span className="timeline-title">
-                  Mood: {MOOD_WORDS[mood.mood]} ({mood.mood}/5) · Energy {mood.energy}/5
-                </span>
-                <span className="timeline-meta">
-                  {[
-                    ...(ctxLabel ? [ctxLabel] : []),
-                    ...(mood.tags.length > 0
-                      ? [mood.tags.map((t) => t.replace(/_/g, ' ')).join(', ')]
-                      : []),
-                    formatTimeOfDay(mood.timestamp),
-                  ].join(' · ')}
-                </span>
+                <div className="timeline-title-line">
+                  <span className="timeline-title">
+                    {MOOD_WORDS[mood.mood]} · <span className="mono-num">{mood.mood}/5</span>
+                  </span>
+                  <span className="timeline-time mono-num">{formatTimeOfDay(mood.timestamp)}</span>
+                </div>
+                <span className="timeline-meta">{metaParts.join(' · ')}</span>
                 {mood.note && <span className="timeline-note">“{mood.note}”</span>}
               </div>
             </div>
             <button
               type="button"
-              className="icon-ghost-btn"
+              className="icon-ghost-btn danger"
               onClick={() => onDeleteMood(mood.id)}
               aria-label="Delete mood check-in"
             >

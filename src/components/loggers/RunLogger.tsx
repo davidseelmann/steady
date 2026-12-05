@@ -44,134 +44,137 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
 
   return (
     <>
-      <DateSelectorBar
-        todayKey={todayKey}
-        selectedDateKey={dateKey}
-        onSelectDateKey={setDateKey}
-      />
+      <div className="sheet-body">
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
 
-      <div className="sets-inline-row">
-        <span className="section-subtitle">No miles, pace, or heart rate — just time & feel.</span>
-        <button
-          id="toggle-run-timer-btn"
-          type="button"
-          className={`choice-chip ${useTimer ? 'selected' : ''}`}
-          onClick={() => {
-            stopwatch.reset()
-            setUseTimer((v) => !v)
-          }}
-        >
-          {useTimer ? 'Quick Log' : 'Live Timer'}
-        </button>
-      </div>
-
-      {useTimer ? (
-        <div className="timer-stage">
-          <span className="section-subtitle">Unstructured Run Timer</span>
-          <div className="timer-readout">{formatClockTimer(stopwatch.elapsedSec)}</div>
-          <div className="timer-controls">
-            <button
-              type="button"
-              className="pill-action-btn"
-              onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
-            >
-              {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
-              <span>{stopwatch.isRunning ? 'Pause' : 'Start Run'}</span>
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={stopwatch.reset}
-              aria-label="Reset run timer"
-            >
-              <RotateCcw size={16} />
-            </button>
-          </div>
+        <div className="sets-inline-row">
+          <span className="field-label" style={{ marginBottom: 0 }}>
+            Duration
+          </span>
+          <button
+            id="toggle-run-timer-btn"
+            type="button"
+            className={`choice-chip ${useTimer ? 'selected' : ''}`}
+            onClick={() => {
+              stopwatch.reset()
+              setUseTimer((v) => !v)
+            }}
+          >
+            {useTimer ? 'Manual Entry' : 'Live Timer'}
+          </button>
         </div>
-      ) : (
-        <div>
-          <span className="field-label">Approximate time out</span>
-          <div className="chip-group" style={{ marginBottom: 10 }}>
-            {DURATION_PRESET_MINS.map((m) => (
+
+        {useTimer ? (
+          <div className="timer-stage">
+            <div className="timer-readout">{formatClockTimer(stopwatch.elapsedSec)}</div>
+            <div className="timer-controls">
               <button
-                key={m}
                 type="button"
-                className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
-                onClick={() => setMinutes(m)}
+                className="pill-action-btn"
+                onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
               >
-                {m}m
+                {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
+                <span>{stopwatch.isRunning ? 'Pause' : 'Start Run'}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={stopwatch.reset}
+                aria-label="Reset run timer"
+              >
+                <RotateCcw size={16} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="chip-group" style={{ marginBottom: 10 }}>
+              {DURATION_PRESET_MINS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+                  onClick={() => setMinutes(m)}
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+            <div className="stepper-box">
+              <button
+                type="button"
+                className="stepper-btn mono-num"
+                onClick={() => setMinutes((m) => Math.max(5, m - 5))}
+                aria-label="Subtract 5 minutes"
+              >
+                −5
+              </button>
+              <div className="stepper-value-wrap">
+                <span className="stepper-value">{minutes}m</span>
+              </div>
+              <button
+                type="button"
+                className="stepper-btn mono-num"
+                onClick={() => setMinutes((m) => m + 5)}
+                aria-label="Add 5 minutes"
+              >
+                +5
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <span className="field-label">Effort feel</span>
+          <div className="feel-grid">
+            {RUN_FEEL_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                id={`run-feel-${opt.id}`}
+                type="button"
+                className={`feel-option ${feel === opt.id ? 'selected' : ''}`}
+                aria-pressed={feel === opt.id}
+                onClick={() => setFeel((prev) => (prev === opt.id ? undefined : opt.id))}
+              >
+                <span className="feel-option-title">{opt.label}</span>
+                <span className="feel-option-hint">{opt.hint}</span>
               </button>
             ))}
           </div>
-          <div className="stepper-box">
-            <button
-              type="button"
-              className="stepper-btn"
-              onClick={() => setMinutes((m) => Math.max(5, m - 5))}
-              aria-label="Subtract 5 minutes"
-            >
-              −5
-            </button>
-            <div className="stepper-value-wrap">
-              <span className="stepper-value">{minutes}m</span>
-              <span className="stepper-unit">about {minutes} minutes</span>
-            </div>
-            <button
-              type="button"
-              className="stepper-btn"
-              onClick={() => setMinutes((m) => m + 5)}
-              aria-label="Add 5 minutes"
-            >
-              +5
-            </button>
-          </div>
         </div>
-      )}
 
-      <div>
-        <span className="field-label">How did it feel?</span>
-        <div className="feel-grid">
-          {RUN_FEEL_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              id={`run-feel-${opt.id}`}
-              type="button"
-              className={`feel-option ${feel === opt.id ? 'selected' : ''}`}
-              aria-pressed={feel === opt.id}
-              onClick={() => setFeel((prev) => (prev === opt.id ? undefined : opt.id))}
-            >
-              <span className="feel-option-title">{opt.label}</span>
-              <span className="feel-option-hint">{opt.hint}</span>
-            </button>
-          ))}
+        <div>
+          <label className="field-label" htmlFor="run-note-input">
+            Note
+          </label>
+          <input
+            id="run-note-input"
+            type="text"
+            className="text-input"
+            placeholder="Route or weather (optional)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={100}
+          />
         </div>
       </div>
 
-      <div>
-        <label className="field-label" htmlFor="run-note-input">
-          Optional note
-        </label>
-        <input
-          id="run-note-input"
-          type="text"
-          className="text-input"
-          placeholder="e.g., Sunset loop around the park"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={100}
-        />
+      <div className="sheet-footer">
+        <button id="save-run-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
+          <Check size={18} strokeWidth={2.4} />
+          <span>
+            Log{' '}
+            {useTimer && stopwatch.elapsedSec >= 30
+              ? `${Math.max(1, Math.round(stopwatch.elapsedSec / 60))}m`
+              : `${minutes}m`}{' '}
+            Run
+          </span>
+        </button>
       </div>
-
-      <button id="save-run-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
-        <Check size={18} strokeWidth={2.4} />
-        <span>
-          Log{' '}
-          {useTimer && stopwatch.elapsedSec >= 30
-            ? `${Math.max(1, Math.round(stopwatch.elapsedSec / 60))}m`
-            : `${minutes}m`}{' '}
-          Run
-        </span>
-      </button>
     </>
   )
 }

@@ -52,96 +52,98 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
 
   return (
     <>
-      <DateSelectorBar
-        todayKey={todayKey}
-        selectedDateKey={dateKey}
-        onSelectDateKey={setDateKey}
-      />
+      <div className="sheet-body">
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
 
-      <div>
-        <span className="field-label">Stretch focus</span>
-        <div className="chip-group">
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`choice-chip ${p.id === selected.id ? 'selected' : ''}`}
-              onClick={() => handleSelect(p)}
-            >
-              {p.name}
-            </button>
-          ))}
+        <div>
+          <span className="field-label">Focus</span>
+          <div className="chip-group">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`choice-chip ${p.id === selected.id ? 'selected' : ''}`}
+                onClick={() => handleSelect(p)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      <div>
-        <span className="field-label">Duration</span>
-        <div className="chip-group">
-          {STRETCH_MIN_PILLS.map((m) => (
+        <div>
+          <span className="field-label">Duration</span>
+          <div className="chip-group">
+            {STRETCH_MIN_PILLS.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+                onClick={() => {
+                  stopwatch.reset()
+                  setMinutes(m)
+                }}
+              >
+                {m}m
+              </button>
+            ))}
             <button
-              key={m}
               type="button"
-              className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+              className={`choice-chip ${showTimer ? 'selected' : ''}`}
               onClick={() => {
                 stopwatch.reset()
-                setMinutes(m)
+                setShowTimer((v) => !v)
               }}
             >
-              {m} min
+              {showTimer ? 'Hide Timer' : 'Timer'}
             </button>
-          ))}
-          <button
-            type="button"
-            className={`choice-chip ${showTimer ? 'selected' : ''}`}
-            onClick={() => {
-              stopwatch.reset()
-              setShowTimer((v) => !v)
-            }}
-          >
-            {showTimer ? 'Hide Timer' : 'Use Timer'}
-          </button>
+          </div>
         </div>
+
+        {showTimer && (
+          <div className="timer-stage">
+            <span className="section-meta mono-num">
+              {stopwatch.targetCompleted ? 'Complete' : `Chime at ${minutes}:00`}
+            </span>
+            <div className="timer-readout">
+              {stopwatch.targetCompleted
+                ? formatClockTimer(stopwatch.elapsedSec)
+                : formatClockTimer(stopwatch.remainingSec)}
+            </div>
+            <div className="timer-controls">
+              <button
+                type="button"
+                className="pill-action-btn"
+                onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
+              >
+                {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
+                <span>{stopwatch.isRunning ? 'Pause' : 'Start'}</span>
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={stopwatch.reset}
+                aria-label="Reset stretch timer"
+              >
+                <RotateCcw size={16} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {showTimer && (
-        <div className="timer-stage">
-          <span className="section-subtitle">
-            {stopwatch.targetCompleted
-              ? 'Stretch complete! Take one last deep breath.'
-              : `Soft chime plays at ${minutes}:00`}
+      <div className="sheet-footer">
+        <button id="save-stretch-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
+          <Check size={18} strokeWidth={2.4} />
+          <span>
+            Log {displayMins}m {selected.name}
           </span>
-          <div className="timer-readout">
-            {stopwatch.targetCompleted
-              ? formatClockTimer(stopwatch.elapsedSec)
-              : formatClockTimer(stopwatch.remainingSec)}
-          </div>
-          <div className="timer-controls">
-            <button
-              type="button"
-              className="pill-action-btn"
-              onClick={stopwatch.isRunning ? stopwatch.pause : stopwatch.start}
-            >
-              {stopwatch.isRunning ? <Pause size={16} /> : <Play size={16} />}
-              <span>{stopwatch.isRunning ? 'Pause' : 'Begin Stretch'}</span>
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={stopwatch.reset}
-              aria-label="Reset stretch timer"
-            >
-              <RotateCcw size={16} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      <button id="save-stretch-btn" type="button" className="primary-submit-btn" onClick={handleSave}>
-        <Check size={18} strokeWidth={2.4} />
-        <span>
-          Log {displayMins}m {selected.name}
-        </span>
-      </button>
+        </button>
+      </div>
     </>
   )
 }

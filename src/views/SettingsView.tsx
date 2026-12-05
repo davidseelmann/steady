@@ -44,7 +44,6 @@ export function SettingsView({
   sleepNights,
   settings,
   storageHealth,
-  streak,
   canInstallPwa,
   onInstallPwa,
   onUpdateSettings,
@@ -98,50 +97,48 @@ export function SettingsView({
 
   return (
     <>
-      <HeaderStreak title="Settings" streak={streak} />
+      <HeaderStreak title="Settings" />
 
       <main className="view-container animate-view">
-        {/* Profile & Appearance */}
-        <section className="surface-card" aria-label="Appearance and profile">
+        {/* Profile & Theme */}
+        <section className="band" aria-label="Appearance and profile">
           <div className="section-header">
-            <h2 className="section-title">Personalize</h2>
+            <h2 className="section-kicker">Profile & Theme</h2>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="settings-stack">
             <div>
               <label className="field-label" htmlFor="user-name-input">
-                Your name (optional greeting)
+                Name
               </label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  id="user-name-input"
-                  type="text"
-                  className="text-input"
-                  placeholder="e.g., Sam"
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  onBlur={() => {
-                    if (nameDraft.trim() !== settings.userName) {
-                      onUpdateSettings({ userName: nameDraft.trim() })
-                    }
-                  }}
-                  maxLength={32}
-                />
-              </div>
+              <input
+                id="user-name-input"
+                type="text"
+                className="text-input"
+                placeholder="Optional greeting name"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={() => {
+                  if (nameDraft.trim() !== settings.userName) {
+                    onUpdateSettings({ userName: nameDraft.trim() })
+                  }
+                }}
+                maxLength={32}
+              />
             </div>
 
             <div>
-              <span className="field-label">Color theme</span>
-              <div className="chip-group">
+              <span className="field-label">Theme</span>
+              <div className="seg-control full-width" role="group" aria-label="Color theme">
                 {(['system', 'light', 'dark'] as ThemePreference[]).map((th) => (
                   <button
                     key={th}
                     id={`theme-btn-${th}`}
                     type="button"
-                    className={`choice-chip ${settings.theme === th ? 'selected' : ''}`}
+                    className={`seg-btn ${settings.theme === th ? 'active' : ''}`}
                     onClick={() => onUpdateSettings({ theme: th })}
                   >
-                    {th === 'system' ? 'Auto' : th === 'light' ? 'Warm Light' : 'Forest Dark'}
+                    {th === 'system' ? 'Auto' : th === 'light' ? 'Light' : 'Dark'}
                   </button>
                 ))}
               </div>
@@ -150,37 +147,36 @@ export function SettingsView({
         </section>
 
         {/* Custom Home Exercises */}
-        <section className="surface-card" aria-label="Custom home exercises">
+        <section className="band" aria-label="Custom exercises">
           <div className="section-header">
-            <h2 className="section-title">Custom Exercises</h2>
-            <span className="section-subtitle">Bodyweight</span>
+            <h2 className="section-kicker">Custom Exercises</h2>
           </div>
 
-          <form onSubmit={handleAddExercise} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <form onSubmit={handleAddExercise} className="settings-stack">
             <input
               id="custom-exercise-input"
               type="text"
               className="text-input"
-              placeholder="Add exercise (e.g., Side Plank, Burpees)"
+              placeholder="e.g., Side Plank, Burpees"
               value={newExName}
               onChange={(e) => setNewExName(e.target.value)}
               maxLength={40}
             />
             <div className="sets-inline-row">
-              <div className="chip-group">
+              <div className="seg-control">
                 <button
                   type="button"
-                  className={`choice-chip ${newExUnit === 'reps' ? 'selected' : ''}`}
+                  className={`seg-btn ${newExUnit === 'reps' ? 'active' : ''}`}
                   onClick={() => setNewExUnit('reps')}
                 >
-                  Count Reps
+                  Reps
                 </button>
                 <button
                   type="button"
-                  className={`choice-chip ${newExUnit === 'seconds' ? 'selected' : ''}`}
+                  className={`seg-btn ${newExUnit === 'seconds' ? 'active' : ''}`}
                   onClick={() => setNewExUnit('seconds')}
                 >
-                  Timed Hold
+                  Hold
                 </button>
               </div>
               <button
@@ -189,7 +185,7 @@ export function SettingsView({
                 className="pill-action-btn"
                 disabled={!newExName.trim()}
               >
-                <Plus size={15} />
+                <Plus size={16} />
                 <span>Add</span>
               </button>
             </div>
@@ -202,16 +198,16 @@ export function SettingsView({
                   <div className="timeline-body">
                     <span className="timeline-title">{cp.name}</span>
                     <span className="timeline-meta">
-                      {cp.unit === 'reps' ? 'Repetition exercise' : 'Timed hold'}
+                      {cp.unit === 'reps' ? 'Reps' : 'Timed hold'}
                     </span>
                   </div>
                   <button
                     type="button"
-                    className="icon-ghost-btn"
+                    className="icon-ghost-btn danger"
                     onClick={() => onRemoveCustomPreset(cp.id)}
                     aria-label={`Remove ${cp.name}`}
                   >
-                    <Trash2 size={15} />
+                    <Trash2 size={16} />
                   </button>
                 </div>
               ))}
@@ -219,57 +215,22 @@ export function SettingsView({
           )}
         </section>
 
-        {/* Phone Home Screen PWA Install */}
-        <section className="surface-card" aria-label="Phone installation">
+        {/* Data & Backup */}
+        <section className="band" aria-label="Data and backup">
           <div className="section-header">
-            <h2 className="section-title">Phone Home Screen</h2>
-            <Smartphone size={18} color="var(--ink-muted)" />
-          </div>
-          <p className="corr-summary" style={{ marginBottom: canInstallPwa ? 12 : 0 }}>
-            Steady works 100% offline. On <strong>iPhone</strong>, tap Share in Safari and choose{' '}
-            <em>Add to Home Screen</em>. On <strong>Android</strong>, tap the browser menu and choose{' '}
-            <em>Install App</em>.
-          </p>
-          {canInstallPwa && (
-            <button type="button" className="primary-submit-btn" onClick={onInstallPwa}>
-              <Smartphone size={18} />
-              <span>Install Steady to Home Screen</span>
-            </button>
-          )}
-        </section>
-
-        {/* Offline Data & JSON Backup */}
-        <section className="surface-card" aria-label="Backup and data management">
-          <div className="section-header">
-            <h2 className="section-title">Offline Data & Backup</h2>
-            <span className="section-subtitle mono-num">
+            <h2 className="section-kicker">Local Data & Backup</h2>
+            <span className="section-meta mono-num">
               {activities.length + moods.length + sleepNights.length} records
             </span>
           </div>
 
-          <div className="instant-repeat-bar" style={{ marginBottom: 12 }}>
-            <span className="instant-repeat-label">
-              <strong>Saved locally on device</strong> ·{' '}
-              {storageHealth.engine === 'indexeddb+mirror'
-                ? 'IndexedDB + Local Mirror'
-                : 'Local Storage Mirror'}
-              {storageHealth.persistedGranted ? ' (Protected)' : ''}
-            </span>
-            {storageHealth.lastSavedAt && (
-              <span
-                className="section-subtitle mono-num"
-                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-              >
-                {formatTimeOfDay(storageHealth.lastSavedAt)}
-              </span>
-            )}
-          </div>
-
-          <p className="corr-summary" style={{ marginBottom: 14 }}>
-            Your workouts and mood check-ins persist automatically across reloads and offline sessions on your phone. Export a JSON backup anytime to keep an extra copy.
+          <p className="storage-meta-line">
+            Stored on device ({storageHealth.engine === 'indexeddb+mirror' ? 'IndexedDB + Mirror' : 'Local Mirror'}
+            {storageHealth.persistedGranted ? ', protected' : ''})
+            {storageHealth.lastSavedAt ? ` · Saved ${formatTimeOfDay(storageHealth.lastSavedAt)}` : ''}.
           </p>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <div className="settings-action-grid">
             <button
               id="export-backup-btn"
               type="button"
@@ -304,7 +265,7 @@ export function SettingsView({
               className="secondary-btn"
               onClick={onLoadDemoData}
             >
-              <span>Load Sample History</span>
+              <span>Load Sample</span>
             </button>
 
             {!confirmClear ? (
@@ -315,32 +276,49 @@ export function SettingsView({
                 onClick={() => setConfirmClear(true)}
               >
                 <Trash2 size={15} />
-                <span>Clear All Data</span>
+                <span>Clear Data</span>
               </button>
             ) : (
-              <div style={{ display: 'flex', gap: 8, width: '100%', marginTop: 4 }}>
-                <button
-                  id="confirm-clear-data-btn"
-                  type="button"
-                  className="secondary-btn danger-btn"
-                  style={{ flex: 1 }}
-                  onClick={async () => {
-                    await onClearAllData()
-                    setConfirmClear(false)
-                  }}
-                >
-                  Confirm Wipe Everything
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => setConfirmClear(false)}
-                >
-                  Cancel
-                </button>
-              </div>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setConfirmClear(false)}
+              >
+                Cancel
+              </button>
             )}
           </div>
+
+          {confirmClear && (
+            <button
+              id="confirm-clear-data-btn"
+              type="button"
+              className="primary-submit-btn danger-btn"
+              style={{ marginTop: 10 }}
+              onClick={async () => {
+                await onClearAllData()
+                setConfirmClear(false)
+              }}
+            >
+              Confirm Wipe Everything
+            </button>
+          )}
+        </section>
+
+        {/* Offline Install Footer */}
+        <section className="band" aria-label="Install app">
+          <div className="section-header">
+            <h2 className="section-kicker">Install Offline</h2>
+          </div>
+          <p className="corr-summary" style={{ marginBottom: canInstallPwa ? 12 : 0 }}>
+            iOS Safari: Share → Add to Home Screen. Android Chrome: Menu → Install App.
+          </p>
+          {canInstallPwa && (
+            <button type="button" className="primary-submit-btn" onClick={onInstallPwa}>
+              <Smartphone size={18} />
+              <span>Install Steady</span>
+            </button>
+          )}
         </section>
       </main>
     </>

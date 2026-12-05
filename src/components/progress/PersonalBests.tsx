@@ -6,18 +6,17 @@ interface PersonalBestsProps {
 
 export function PersonalBests({ items }: PersonalBestsProps) {
   return (
-    <section className="surface-card" aria-label="Personal bests and totals">
+    <section className="band" aria-label="Personal bests and totals">
       <div className="section-header">
-        <h2 className="section-title">Personal Highlights</h2>
-        <span className="section-subtitle">Home & outdoor</span>
+        <h2 className="section-kicker">Personal Highlights</h2>
       </div>
 
-      <div className="pb-grid">
+      <div className="highlights-ledger">
         {items.map((item) => (
-          <div key={item.id} className="pb-item">
-            <span className="pb-val">{item.valueLabel}</span>
-            <span className="pb-label">{item.label}</span>
-            <span className="pb-sub">{item.subLabel}</span>
+          <div key={item.id} className="highlight-cell">
+            <span className="highlight-val">{item.valueLabel}</span>
+            <span className="highlight-lbl">{item.label}</span>
+            <span className="highlight-sub">{item.subLabel}</span>
           </div>
         ))}
       </div>

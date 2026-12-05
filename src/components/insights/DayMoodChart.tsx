@@ -56,17 +56,16 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
   const rawMin = Math.min(...allMins)
   const rawMax = Math.max(...allMins)
 
-  // Fit cleanly around the day's events with comfortable visual breathing room
   const startMin = Math.max(0, Math.min(360, Math.floor((rawMin - 45) / 60) * 60))
   const endMin = Math.min(1440, Math.max(1260, Math.ceil((rawMax + 45) / 60) * 60))
   const spanMin = Math.max(180, endMin - startMin)
 
   const width = 360
-  const height = compact ? 132 : 148
-  const padLeft = 24
-  const padRight = 14
-  const padTop = 14
-  const padBottom = 34
+  const height = compact ? 124 : 142
+  const padLeft = 22
+  const padRight = 12
+  const padTop = 12
+  const padBottom = 32
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
 
@@ -87,7 +86,6 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
   const moodLine = moodPts.map((p) => `${p.x.toFixed(1)},${p.yMood.toFixed(1)}`).join(' ')
   const energyLine = moodPts.map((p) => `${p.x.toFixed(1)},${p.yEnergy.toFixed(1)}`).join(' ')
 
-  // 4 clean hour ticks along the bottom
   const tickCount = 4
   const ticks: { x: number; label: string }[] = []
   for (let i = 0; i < tickCount; i++) {
@@ -105,7 +103,7 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
     : null
 
   return (
-    <div className="intraday-chart-wrap">
+    <div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
@@ -125,7 +123,7 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
                 strokeDasharray="3 3"
               />
               <text
-                x={6}
+                x={4}
                 y={y + 3.5}
                 fontSize="9.5"
                 fill="var(--ink-muted)"
@@ -137,7 +135,6 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
           )
         })}
 
-        {/* Vertical exercise / restore markers */}
         {sortedActs.map((act) => {
           const x = toX(act.timestamp)
           const isMove = act.category === 'run' || act.category === 'strength'
@@ -154,17 +151,16 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
                 strokeDasharray="2 2"
                 opacity="0.55"
               />
-              <circle cx={x} cy={height - padBottom + 9} r="3.2" fill={color} />
+              <circle cx={x} cy={height - padBottom + 9} r="3" fill={color} />
             </g>
           )
         })}
 
-        {/* Energy dashed line */}
         {moodPts.length >= 2 && (
           <polyline
             fill="none"
             stroke="var(--restore-solid)"
-            strokeWidth="1.8"
+            strokeWidth="1.7"
             strokeDasharray="4 3"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -173,19 +169,17 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
           />
         )}
 
-        {/* Mood solid line */}
         {moodPts.length >= 2 && (
           <polyline
             fill="none"
             stroke="var(--reflect-solid)"
-            strokeWidth="2.5"
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
             points={moodLine}
           />
         )}
 
-        {/* Mood points */}
         {moodPts.map((p) => {
           const isSel = p.entry.id === selectedId
           return (
@@ -196,12 +190,12 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
                 setSelectedId((prev) => (prev === p.entry.id ? null : p.entry.id))
               }
             >
-              <circle cx={p.x} cy={p.yMood} r="12" fill="transparent" />
+              <circle cx={p.x} cy={p.yMood} r="13" fill="transparent" />
               <circle
                 cx={p.x}
                 cy={p.yMood}
-                r={isSel ? '5.2' : '3.8'}
-                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-surface)'}
+                r={isSel ? '5' : '3.8'}
+                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-app)'}
                 stroke="var(--reflect-solid)"
                 strokeWidth="2.2"
               />
@@ -209,7 +203,6 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
           )
         })}
 
-        {/* Hour ticks */}
         {ticks.map((t, idx) => (
           <text
             key={`${t.label}_${idx}`}
@@ -230,14 +223,14 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
           <span
             className="swatch-box"
             style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
-          />{' '}
+          />
           Mood
         </span>
         <span className="legend-swatch">
           <span
             className="swatch-box"
             style={{ background: 'var(--restore-solid)', opacity: 0.7 }}
-          />{' '}
+          />
           Energy
         </span>
         {sortedActs.some((a) => a.category === 'run' || a.category === 'strength') && (
@@ -245,16 +238,16 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
             <span
               className="swatch-box"
               style={{ background: 'var(--move-solid)', borderRadius: '50%' }}
-            />{' '}
+            />
             Exercise
           </span>
         )}
       </div>
 
       {activeMood && (
-        <div className="instant-repeat-bar" style={{ marginTop: 8 }}>
+        <div className="inline-callout banner-surface">
           <div className="timeline-body">
-            <span className="timeline-title">
+            <span className="timeline-title mono-num">
               {formatTimeOfDay(activeMood.timestamp)} · Mood {activeMood.mood}/5 · Energy{' '}
               {activeMood.energy}/5
             </span>

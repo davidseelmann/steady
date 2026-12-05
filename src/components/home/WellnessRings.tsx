@@ -4,89 +4,74 @@ interface WellnessRingsProps {
   rings: DailyRingsStatus
   level: LevelSummary
   streak: StreakSummary
+  onTapMove?: () => void
+  onTapRestore?: () => void
+  onTapReflect?: () => void
 }
 
-export function WellnessRings({ rings, level, streak }: WellnessRingsProps) {
-  const outerR = 50
-  const midR = 37
-  const innerR = 24
+export function WellnessRings({
+  rings,
+  level,
+  streak,
+  onTapMove,
+  onTapRestore,
+  onTapReflect,
+}: WellnessRingsProps) {
+  const outerR = 46
+  const midR = 36
+  const innerR = 26
 
   const outerCirc = 2 * Math.PI * outerR
   const midCirc = 2 * Math.PI * midR
   const innerCirc = 2 * Math.PI * innerR
 
-  // Show subtle starter nub (8%) when 0 so tracks feel alive, 100% when closed
-  const movePct = rings.moveDone ? 1 : 0.06
-  const restorePct = rings.restoreDone ? 1 : 0.06
-  const reflectPct = rings.reflectDone ? 1 : 0.06
+  const movePct = rings.moveDone ? 1 : 0.05
+  const restorePct = rings.restoreDone ? 1 : 0.05
+  const reflectPct = rings.reflectDone ? 1 : 0.05
 
   return (
-    <section className="surface-card" aria-label="Daily wellness rings">
-      <div className="rings-hero">
+    <section className="band" aria-label="Daily wellness rhythm">
+      <div className="rhythm-hero">
         <div className="rings-svg-wrap">
-          <svg width="124" height="124" viewBox="0 0 124 124">
-            <g transform="rotate(-90 62 62)">
-              {/* Move Ring (Outer) */}
-              <circle
-                cx="62"
-                cy="62"
-                r={outerR}
-                fill="none"
-                stroke="var(--move-track)"
-                strokeWidth="9"
-              />
+          <svg width="108" height="108" viewBox="0 0 108 108" aria-hidden="true">
+            <g transform="rotate(-90 54 54)">
+              <circle cx="54" cy="54" r={outerR} fill="none" stroke="var(--move-track)" strokeWidth="6.5" />
               <circle
                 className="ring-progress-circle"
-                cx="62"
-                cy="62"
+                cx="54"
+                cy="54"
                 r={outerR}
                 fill="none"
                 stroke="var(--move-solid)"
-                strokeWidth="9"
+                strokeWidth="6.5"
                 strokeLinecap="round"
                 strokeDasharray={outerCirc}
                 strokeDashoffset={outerCirc * (1 - movePct)}
               />
 
-              {/* Restore Ring (Middle) */}
-              <circle
-                cx="62"
-                cy="62"
-                r={midR}
-                fill="none"
-                stroke="var(--restore-track)"
-                strokeWidth="9"
-              />
+              <circle cx="54" cy="54" r={midR} fill="none" stroke="var(--restore-track)" strokeWidth="6.5" />
               <circle
                 className="ring-progress-circle"
-                cx="62"
-                cy="62"
+                cx="54"
+                cy="54"
                 r={midR}
                 fill="none"
                 stroke="var(--restore-solid)"
-                strokeWidth="9"
+                strokeWidth="6.5"
                 strokeLinecap="round"
                 strokeDasharray={midCirc}
                 strokeDashoffset={midCirc * (1 - restorePct)}
               />
 
-              {/* Reflect Ring (Inner) */}
-              <circle
-                cx="62"
-                cy="62"
-                r={innerR}
-                fill="none"
-                stroke="var(--reflect-track)"
-                strokeWidth="9"
-              />
+              <circle cx="54" cy="54" r={innerR} fill="none" stroke="var(--reflect-track)" strokeWidth="6.5" />
               <circle
                 className="ring-progress-circle"
-                cx="62"
-                cy="62"
+                cx="54"
+                cy="54"
                 r={innerR}
                 fill="none"
                 stroke="var(--reflect-solid)"
-                strokeWidth="9"
+                strokeWidth="6.5"
                 strokeLinecap="round"
                 strokeDasharray={innerCirc}
                 strokeDashoffset={innerCirc * (1 - reflectPct)}
@@ -96,46 +81,39 @@ export function WellnessRings({ rings, level, streak }: WellnessRingsProps) {
 
           <div className="rings-center-label">
             <span className="rings-center-count">{rings.ringsClosed}/3</span>
-            <span className="rings-center-sub">rings</span>
           </div>
         </div>
 
         <div className="rings-legend">
-          <div className="ring-legend-row">
-            <div className="ring-legend-left">
-              <span className="ring-dot move" />
-              <span className="ring-name">Move</span>
-            </div>
-            <span className="ring-status">
-              {rings.moveDone
-                ? `${rings.moveCount} logged`
-                : 'Strength or run'}
+          <button type="button" className="pillar-row-btn" onClick={onTapMove}>
+            <span className="pillar-left">
+              <span className="pillar-dot move" />
+              <span className="pillar-name">Move</span>
             </span>
-          </div>
+            <span className={`pillar-status mono-num ${rings.moveDone ? 'done' : ''}`}>
+              {rings.moveDone ? `${rings.moveCount} logged` : 'Log'}
+            </span>
+          </button>
 
-          <div className="ring-legend-row">
-            <div className="ring-legend-left">
-              <span className="ring-dot restore" />
-              <span className="ring-name">Restore</span>
-            </div>
-            <span className="ring-status">
-              {rings.restoreDone
-                ? `${rings.restoreCount} logged`
-                : 'Stretch or sit'}
+          <button type="button" className="pillar-row-btn" onClick={onTapRestore}>
+            <span className="pillar-left">
+              <span className="pillar-dot restore" />
+              <span className="pillar-name">Restore</span>
             </span>
-          </div>
+            <span className={`pillar-status mono-num ${rings.restoreDone ? 'done' : ''}`}>
+              {rings.restoreDone ? `${rings.restoreCount} logged` : 'Log'}
+            </span>
+          </button>
 
-          <div className="ring-legend-row">
-            <div className="ring-legend-left">
-              <span className="ring-dot reflect" />
-              <span className="ring-name">Reflect</span>
-            </div>
-            <span className="ring-status">
-              {rings.reflectDone
-                ? `${rings.reflectCount} check-in${rings.reflectCount === 1 ? '' : 's'}`
-                : 'Mood check-in'}
+          <button type="button" className="pillar-row-btn" onClick={onTapReflect}>
+            <span className="pillar-left">
+              <span className="pillar-dot reflect" />
+              <span className="pillar-name">Reflect</span>
             </span>
-          </div>
+            <span className={`pillar-status mono-num ${rings.reflectDone ? 'done' : ''}`}>
+              {rings.reflectDone ? `${rings.reflectCount} today` : 'Check in'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -145,13 +123,18 @@ export function WellnessRings({ rings, level, streak }: WellnessRingsProps) {
             Lv. {level.level} · {level.title}
           </span>
           <span className="level-xp-text mono-num">
-            {streak.activeToday
-              ? 'Streak safe today'
-              : `${level.currentLevelXp}/${level.nextLevelXp} XP`}
+            {level.currentLevelXp}/{level.nextLevelXp} XP
+            {streak.activeToday ? ' · Safe today' : ''}
           </span>
         </div>
-        <div className="xp-bar-track" role="progressbar" aria-valuenow={level.progressPct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="xp-bar-fill" style={{ width: `${Math.max(4, level.progressPct)}%` }} />
+        <div
+          className="xp-bar-track"
+          role="progressbar"
+          aria-valuenow={level.progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div className="xp-bar-fill" style={{ width: `${Math.max(3, level.progressPct)}%` }} />
         </div>
       </div>
     </section>
