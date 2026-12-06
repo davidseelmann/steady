@@ -66,11 +66,11 @@ export function SleepCharts({
   const scheduleSpan = Math.max(120, maxScheduleY - minScheduleY)
 
   const width = 360
-  const height = 176
-  const padLeft = 38
+  const height = 180
+  const padLeft = 40
   const padRight = 8
   const padTop = 12
-  const padBottom = 24
+  const padBottom = 26
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
   const colStep = plotW / keys.length
@@ -160,7 +160,7 @@ export function SleepCharts({
                 <text
                   x={4}
                   y={y + 3.5}
-                  fontSize="8.5"
+                  fontSize="9.5"
                   fill="var(--ink-muted)"
                   fontFamily="var(--font-mono)"
                 >
@@ -259,7 +259,7 @@ export function SleepCharts({
                 <text
                   x={2}
                   y={y + 3.5}
-                  fontSize="8.5"
+                  fontSize="9.5"
                   fill="var(--ink-muted)"
                   fontFamily="var(--font-mono)"
                 >

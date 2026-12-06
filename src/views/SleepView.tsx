@@ -88,12 +88,13 @@ interface SleepViewProps {
     >,
   ) => Promise<void>
   onLoadSampleSleep: () => Promise<void>
+  onDockVisibleChange?: (visible: boolean) => void
   onOpenSettings: () => void
 }
 
 type SleepTab = 'timeline' | 'log' | 'analysis'
 type FeedFilter = 'all' | 'naps' | 'night'
-type DeepDiveTab = 'factors' | 'wake_dinner' | 'simulator'
+type AnalysisLens = 'drivers' | 'simulator'
 
 function getEventToneClass(type: SleepEventType): string {
   if (type === 'nap_start') return 'restore'
@@ -156,10 +157,11 @@ export function SleepView({
   onRemoveEvent,
   onUpdateNightMeta,
   onLoadSampleSleep,
+  onDockVisibleChange,
   onOpenSettings,
 }: SleepViewProps) {
   const [activeTab, setActiveTab] = useState<SleepTab>('timeline')
-  const [deepDiveTab, setDeepDiveTab] = useState<DeepDiveTab>('factors')
+  const [analysisLens, setAnalysisLens] = useState<AnalysisLens>('drivers')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -173,6 +175,10 @@ export function SleepView({
   const [selectedBlock, setSelectedBlock] = useState<TimelineBlockSelection | null>(null)
   const [stateDateKey, setStateDateKey] = useState<string>(todayKey)
   const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    onDockVisibleChange?.(activeTab !== 'analysis')
+  }, [activeTab, onDockVisibleChange])
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
@@ -389,31 +395,35 @@ export function SleepView({
     </section>
   )
 
+  const liveNurseryStrip = (
+    <div className="live-nursery-strip" aria-label="Live nursery status">
+      <div className="live-nursery-left">
+        <span className={`thumb-status-dot phase-${liveState.phase}`} aria-hidden="true" />
+        <span className="dock-status-text">{liveState.statusLabel}</span>
+      </div>
+      {playbook.liveTargetChip && (
+        <div className="live-nursery-right">
+          <button
+            id="sleep-target-cue-btn"
+            type="button"
+            className="nursery-target-btn"
+            onClick={() => {
+              setActiveTab('analysis')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            aria-label={`Tonight's target: ${playbook.liveTargetChip}`}
+          >
+            <span className="mono-num">{playbook.liveTargetChip}</span>
+            <ChevronRight size={14} style={{ flexShrink: 0 }} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <>
-      <HeaderStreak
-        title="Sleep"
-        onOpenSettings={onOpenSettings}
-        headerAction={
-          playbook.liveTargetChip && activeTab !== 'analysis' ? (
-            <button
-              id="sleep-target-cue-btn"
-              type="button"
-              className="header-target-cue"
-              onClick={() => {
-                setActiveTab('analysis')
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-              aria-label={`Tonight's target: ${playbook.liveTargetChip}`}
-            >
-              <span className="header-target-cue-text mono-num">
-                {playbook.liveTargetChip}
-              </span>
-              <ChevronRight size={14} style={{ flexShrink: 0 }} />
-            </button>
-          ) : undefined
-        }
-      />
+      <HeaderStreak title="Sleep" onOpenSettings={onOpenSettings} />
 
       <div className="sleep-subtab-wrap">
         <div className="underline-tabs" role="tablist" aria-label="Sleep section view">
@@ -452,24 +462,28 @@ export function SleepView({
 
       <main className={`view-container animate-view ${activeTab !== 'analysis' ? 'has-sleep-dock' : ''}`}>
         {activeTab === 'timeline' && (
-          <DayNightRibbon
-            allSortedEvents={allSortedEvents}
-            flow={continuousFlow}
-            analytics={analytics}
-            windowHours={windowHours}
-            onChangeWindowHours={setWindowHours}
-            shiftHours={shiftHours}
-            onChangeShiftHours={setShiftHours}
-            nowMs={nowMs}
-            onSelectBlock={setSelectedBlock}
-            onSelectPointEvent={handleEditEvent}
-            onLoadSampleSleep={onLoadSampleSleep}
-            dayStateSlot={dayStateRow}
-          />
+          <>
+            {liveNurseryStrip}
+            <DayNightRibbon
+              allSortedEvents={allSortedEvents}
+              flow={continuousFlow}
+              analytics={analytics}
+              windowHours={windowHours}
+              onChangeWindowHours={setWindowHours}
+              shiftHours={shiftHours}
+              onChangeShiftHours={setShiftHours}
+              nowMs={nowMs}
+              onSelectBlock={setSelectedBlock}
+              onSelectPointEvent={handleEditEvent}
+              onLoadSampleSleep={onLoadSampleSleep}
+              dayStateSlot={dayStateRow}
+            />
+          </>
         )}
 
         {activeTab === 'log' && (
           <>
+            {liveNurseryStrip}
             {dayStateRow}
             <section className="band" aria-label="Sleep log feed">
               {allSortedEvents.length > 0 && (
@@ -596,20 +610,20 @@ export function SleepView({
 
                               <div className="sleep-inline-inputs">
                                 <input
-                                  type="date"
-                                  className="text-input mono-num"
-                                  value={evDateKey}
-                                  max={todayKey}
-                                  onChange={(e) => handleDirectDateChange(ev, e.target.value)}
-                                  aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
-                                />
-                                <input
                                   type="time"
                                   lang="en-GB"
                                   className="text-input mono-num"
                                   value={timestampToTimeInput(ev.timestamp)}
                                   onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
                                   aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
+                                />
+                                <input
+                                  type="date"
+                                  className="text-input mono-num"
+                                  value={evDateKey}
+                                  max={todayKey}
+                                  onChange={(e) => handleDirectDateChange(ev, e.target.value)}
+                                  aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
                                 />
                               </div>
 
@@ -702,129 +716,114 @@ export function SleepView({
                   onSelectNight={handleOpenNightFromChart}
                 />
 
-                <section className="band" aria-label="Median sleep benchmarks">
-                  <div className="section-header">
-                    <h2 className="section-kicker">Median Benchmarks</h2>
-                    <span className="section-meta mono-num">
-                      {analytics.nightsWithSleep} nights
-                    </span>
-                  </div>
-
-                  <div className="metric-rail cols-3 grid-2row">
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianTotalSleepMin !== null
-                          ? formatSleepDuration(analytics.medianTotalSleepMin)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">Night sleep</span>
-                    </div>
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianPreBedWakeWindowMin !== null
-                          ? formatSleepDuration(analytics.medianPreBedWakeWindowMin)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">Pre-bed WW</span>
-                    </div>
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianTotalNapMin !== null
-                          ? formatSleepDuration(analytics.medianTotalNapMin)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">Day naps</span>
-                    </div>
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianBedtimeMin !== null
-                          ? formatNightMinutes24h(analytics.medianBedtimeMin)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">In room</span>
-                    </div>
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianOnsetLatencyMin !== null
-                          ? formatSleepDuration(analytics.medianOnsetLatencyMin)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">To sleep</span>
-                    </div>
-                    <div className="metric-cell">
-                      <span className="metric-val">
-                        {analytics.medianNightWakings !== null
-                          ? analytics.medianNightWakings.toFixed(1)
-                          : '—'}
-                      </span>
-                      <span className="metric-lbl">Wakings</span>
-                    </div>
-                  </div>
-                </section>
-
                 <section className="band" aria-label="Deep sleep analysis">
-                  <div className="section-header">
-                    <h2 className="section-kicker">Deep Dive</h2>
-                  </div>
-
                   <div
                     className="underline-tabs"
                     role="tablist"
-                    aria-label="Sleep deep dive lens"
+                    aria-label="Sleep analysis lens"
                     style={{ marginBottom: 16 }}
                   >
                     <button
-                      id="sleep-dive-factors"
+                      id="sleep-dive-drivers"
                       type="button"
                       role="tab"
-                      aria-selected={deepDiveTab === 'factors'}
-                      className={`underline-tab ${deepDiveTab === 'factors' ? 'active' : ''}`}
-                      onClick={() => setDeepDiveTab('factors')}
+                      aria-selected={analysisLens === 'drivers'}
+                      className={`underline-tab ${analysisLens === 'drivers' ? 'active' : ''}`}
+                      onClick={() => setAnalysisLens('drivers')}
                     >
-                      Factors
-                    </button>
-                    <button
-                      id="sleep-dive-wake"
-                      type="button"
-                      role="tab"
-                      aria-selected={deepDiveTab === 'wake_dinner'}
-                      className={`underline-tab ${deepDiveTab === 'wake_dinner' ? 'active' : ''}`}
-                      onClick={() => setDeepDiveTab('wake_dinner')}
-                    >
-                      Wake & Food
+                      Drivers &amp; Windows
                     </button>
                     <button
                       id="sleep-dive-sim"
                       type="button"
                       role="tab"
-                      aria-selected={deepDiveTab === 'simulator'}
-                      className={`underline-tab ${deepDiveTab === 'simulator' ? 'active' : ''}`}
-                      onClick={() => setDeepDiveTab('simulator')}
+                      aria-selected={analysisLens === 'simulator'}
+                      className={`underline-tab ${analysisLens === 'simulator' ? 'active' : ''}`}
+                      onClick={() => setAnalysisLens('simulator')}
                     >
-                      Simulator
+                      What-If Tonight
                     </button>
                   </div>
 
-                  {deepDiveTab === 'factors' && (
-                    <div className="settings-stack" style={{ gap: 18 }}>
+                  {analysisLens === 'drivers' && (
+                    <div className="settings-stack" style={{ gap: 20 }}>
+                      <div>
+                        <div className="section-header">
+                          <h3 className="section-kicker">Median Benchmarks</h3>
+                          <span className="section-meta mono-num">
+                            {analytics.nightsWithSleep} nights
+                          </span>
+                        </div>
+
+                        <div className="metric-rail cols-3 grid-2row">
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianTotalSleepMin !== null
+                                ? formatSleepDuration(analytics.medianTotalSleepMin)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">Night sleep</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianPreBedWakeWindowMin !== null
+                                ? formatSleepDuration(analytics.medianPreBedWakeWindowMin)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">Pre-bed WW</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianTotalNapMin !== null
+                                ? formatSleepDuration(analytics.medianTotalNapMin)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">Day naps</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianBedtimeMin !== null
+                                ? formatNightMinutes24h(analytics.medianBedtimeMin)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">In room</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianOnsetLatencyMin !== null
+                                ? formatSleepDuration(analytics.medianOnsetLatencyMin)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">To sleep</span>
+                          </div>
+                          <div className="metric-cell">
+                            <span className="metric-val">
+                              {analytics.medianNightWakings !== null
+                                ? analytics.medianNightWakings.toFixed(1)
+                                : '—'}
+                            </span>
+                            <span className="metric-lbl">Wakings</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <SleepVariableAnalysis
+                        analytics={analytics}
+                        section="wake_dinner"
+                        onLoadSampleSleep={onLoadSampleSleep}
+                      />
+
                       <SleepOptimizerPanel
                         analytics={analytics}
                         recommendations={playbook.recommendations}
                         mode="factors"
                       />
+
                       <SleepVariableAnalysis analytics={analytics} section="impacts" />
                     </div>
                   )}
 
-                  {deepDiveTab === 'wake_dinner' && (
-                    <SleepVariableAnalysis
-                      analytics={analytics}
-                      section="wake_dinner"
-                      onLoadSampleSleep={onLoadSampleSleep}
-                    />
-                  )}
-
-                  {deepDiveTab === 'simulator' && (
+                  {analysisLens === 'simulator' && (
                     <SleepOptimizerPanel
                       analytics={analytics}
                       recommendations={playbook.recommendations}
@@ -843,7 +842,7 @@ export function SleepView({
           liveState={liveState}
           nowMs={nowMs}
           carriedMode={carriedMode}
-          onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
+          onSetCarriedMode={setCarriedMode}
           onQuickLog={handleDockQuickLog}
           onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
         />
@@ -856,6 +855,30 @@ export function SleepView({
           void handleSaveNote()
           setDayStateSheetOpen(false)
         }}
+        headerSlot={
+          <div className="sheet-day-switcher">
+            <button
+              type="button"
+              className="step-square-btn"
+              onClick={() => setStateDateKey((d) => addDays(d, -1))}
+              aria-label="Previous day state"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <strong style={{ fontSize: '0.92rem' }}>
+              {formatDividerDate(stateDateKey, todayKey)}
+            </strong>
+            <button
+              type="button"
+              className="step-square-btn"
+              disabled={!canAdvanceStateDate}
+              onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
+              aria-label="Next day state"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        }
         footer={
           <button
             type="button"
@@ -869,29 +892,6 @@ export function SleepView({
           </button>
         }
       >
-        <div className="sets-inline-row" style={{ paddingBottom: 10, borderBottom: '1px solid var(--hairline)' }}>
-          <button
-            type="button"
-            className="step-square-btn"
-            onClick={() => setStateDateKey((d) => addDays(d, -1))}
-            aria-label="Previous day state"
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <strong style={{ fontSize: '0.92rem' }}>
-            {formatDividerDate(stateDateKey, todayKey)}
-          </strong>
-          <button
-            type="button"
-            className="step-square-btn"
-            disabled={!canAdvanceStateDate}
-            onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
-            aria-label="Next day state"
-          >
-            <ChevronRight size={18} />
-          </button>
-        </div>
-
         <div className="pref-list">
           <div className="pref-row">
             <span className="pref-row-label">Health</span>

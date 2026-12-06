@@ -64,7 +64,7 @@ function resolveNonOverlappingBlocks(
   trackHeightPx: number,
 ): PositionedTrackItem[] {
   const sorted = [...items].sort((a, b) => a.startTs - b.startTs || a.endTs - b.endTs)
-  const GAP = 3
+  const GAP = 4
 
   for (let i = 0; i < sorted.length; i++) {
     const curr = sorted[i]
@@ -117,7 +117,7 @@ export function DayNightRibbon({
   const windowStartTs = windowEndTs - windowHours * 3_600_000
   const spanMs = windowEndTs - windowStartTs
 
-  const trackHeightPx = windowHours === 24 ? 420 : 660
+  const trackHeightPx = windowHours === 24 ? 540 : 860
 
   const toPct = (ts: number) =>
     Math.max(0, Math.min(100, ((ts - windowStartTs) / spanMs) * 100))
@@ -295,20 +295,27 @@ export function DayNightRibbon({
   const resolvedBlocks = resolveNonOverlappingBlocks(rawTrackItems, trackHeightPx)
 
   const wakingCoveredIds = new Set(visibleNightWakings.map((nw) => nw.startEventId))
-  const pointEvents = allSortedEvents
+  const rawPointEvents = allSortedEvents
     .filter(
       (e) =>
         e.timestamp >= windowStartTs &&
         e.timestamp <= windowEndTs &&
         (e.type === 'went_to_room' || (e.type === 'woke_up' && !wakingCoveredIds.has(e.id))),
     )
-    .map((ev) => ({ ev, topPx: Math.max(22, Math.min(trackHeightPx - 22, toPx(ev.timestamp))) }))
+    .map((ev) => ({ ev, topPx: Math.max(24, Math.min(trackHeightPx - 24, toPx(ev.timestamp))) }))
     .filter(({ topPx }) => {
       const collides = resolvedBlocks.some(
-        (b) => topPx + 22 > b.top && topPx - 22 < b.top + b.height,
+        (b) => topPx + 24 > b.top && topPx - 24 < b.top + b.height,
       )
       return !collides
     })
+
+  const pointEvents: typeof rawPointEvents = []
+  for (const pt of rawPointEvents) {
+    if (!pointEvents.some((prev) => Math.abs(prev.topPx - pt.topPx) < 48)) {
+      pointEvents.push(pt)
+    }
+  }
 
   const hasAnyVisible =
     resolvedBlocks.length > 0 || visibleWakeBands.length > 0 || pointEvents.length > 0
@@ -517,7 +524,7 @@ export function DayNightRibbon({
                     key={item.key}
                     id={item.domId}
                     type="button"
-                    className="sleep-vtimeline-block walking"
+                    className={`sleep-vtimeline-block walking ${item.height >= 64 ? 'is-tall' : ''}`}
                     style={{ top: `${item.top}px`, height: `${item.height}px` }}
                     onClick={() => onSelectBlock(item.selection)}
                     aria-label={`Walking ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
@@ -546,7 +553,7 @@ export function DayNightRibbon({
                   key={item.key}
                   id={item.domId}
                   type="button"
-                  className={`sleep-vtimeline-block ${toneClass}`}
+                  className={`sleep-vtimeline-block ${toneClass} ${item.height >= 64 ? 'is-tall' : ''}`}
                   style={{ top: `${item.top}px`, height: `${item.height}px` }}
                   onClick={() => onSelectBlock(item.selection)}
                   aria-label={`${item.kind === 'nap' ? 'Nap' : 'Sleep'} ${item.carried ? 'walked' : 'solo'} ${rangeText}, ${formatSleepDuration(item.durationMin)}`}

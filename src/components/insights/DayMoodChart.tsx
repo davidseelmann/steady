@@ -61,11 +61,11 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
   const spanMin = Math.max(180, endMin - startMin)
 
   const width = 360
-  const height = compact ? 124 : 142
-  const padLeft = 22
+  const height = compact ? 128 : 146
+  const padLeft = 24
   const padRight = 12
   const padTop = 12
-  const padBottom = 32
+  const padBottom = 34
   const plotW = width - padLeft - padRight
   const plotH = height - padTop - padBottom
 
@@ -125,7 +125,7 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
               <text
                 x={4}
                 y={y + 3.5}
-                fontSize="9.5"
+                fontSize="10"
                 fill="var(--ink-muted)"
                 fontFamily="var(--font-mono)"
               >
@@ -209,7 +209,7 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
             x={t.x}
             y={height - 4}
             textAnchor={idx === 0 ? 'start' : idx === ticks.length - 1 ? 'end' : 'middle'}
-            fontSize="9"
+            fontSize="10"
             fill="var(--ink-muted)"
             fontFamily="var(--font-mono)"
           >

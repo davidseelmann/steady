@@ -1,8 +1,8 @@
-import type { DailyRingsStatus, LevelSummary, StreakSummary } from '../../types/wellness'
+import { Check } from 'lucide-react'
+import type { DailyRingsStatus, StreakSummary } from '../../types/wellness'
 
 interface WellnessRingsProps {
   rings: DailyRingsStatus
-  level: LevelSummary
   streak: StreakSummary
   onTapMove?: () => void
   onTapRestore?: () => void
@@ -11,131 +11,150 @@ interface WellnessRingsProps {
 
 export function WellnessRings({
   rings,
-  level,
   streak,
   onTapMove,
   onTapRestore,
   onTapReflect,
 }: WellnessRingsProps) {
-  const outerR = 34
-  const midR = 26
-  const innerR = 18
+  const outerR = 18
+  const midR = 13.5
+  const innerR = 9
 
   const outerCirc = 2 * Math.PI * outerR
   const midCirc = 2 * Math.PI * midR
   const innerCirc = 2 * Math.PI * innerR
 
-  const movePct = rings.moveDone ? 1 : 0.06
-  const restorePct = rings.restoreDone ? 1 : 0.06
-  const reflectPct = rings.reflectDone ? 1 : 0.06
+  const movePct = rings.moveDone ? 1 : 0.08
+  const restorePct = rings.restoreDone ? 1 : 0.08
+  const reflectPct = rings.reflectDone ? 1 : 0.08
+
+  const heading =
+    rings.ringsClosed === 3
+      ? 'All 3 steady today'
+      : rings.ringsClosed > 0
+        ? `${rings.ringsClosed} of 3 closed`
+        : 'Start today’s rhythm'
+
+  const subline = streak.activeToday
+    ? `${streak.currentStreak}-day streak protected`
+    : 'Move, restore, or reflect with one tap'
 
   return (
     <section className="band band-rhythm" aria-label="Daily wellness rhythm">
-      <div className="rhythm-hero">
-        <div className="rings-svg-wrap">
-          <svg width="82" height="82" viewBox="0 0 82 82" aria-hidden="true">
-            <g transform="rotate(-90 41 41)">
-              <circle cx="41" cy="41" r={outerR} fill="none" stroke="var(--move-track)" strokeWidth="5.5" />
-              <circle
-                className="ring-progress-circle"
-                cx="41"
-                cy="41"
-                r={outerR}
-                fill="none"
-                stroke="var(--move-solid)"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeDasharray={outerCirc}
-                strokeDashoffset={outerCirc * (1 - movePct)}
-              />
+      <div className="rhythm-summary-head">
+        <div className="rhythm-summary-left">
+          <div className="rings-svg-mini" aria-hidden="true">
+            <svg width="44" height="44" viewBox="0 0 44 44">
+              <g transform="rotate(-90 22 22)">
+                <circle cx="22" cy="22" r={outerR} fill="none" stroke="var(--move-track)" strokeWidth="3.2" />
+                <circle
+                  className="ring-progress-circle"
+                  cx="22"
+                  cy="22"
+                  r={outerR}
+                  fill="none"
+                  stroke="var(--move-solid)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={outerCirc}
+                  strokeDashoffset={outerCirc * (1 - movePct)}
+                />
 
-              <circle cx="41" cy="41" r={midR} fill="none" stroke="var(--restore-track)" strokeWidth="5.5" />
-              <circle
-                className="ring-progress-circle"
-                cx="41"
-                cy="41"
-                r={midR}
-                fill="none"
-                stroke="var(--restore-solid)"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeDasharray={midCirc}
-                strokeDashoffset={midCirc * (1 - restorePct)}
-              />
+                <circle cx="22" cy="22" r={midR} fill="none" stroke="var(--restore-track)" strokeWidth="3.2" />
+                <circle
+                  className="ring-progress-circle"
+                  cx="22"
+                  cy="22"
+                  r={midR}
+                  fill="none"
+                  stroke="var(--restore-solid)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={midCirc}
+                  strokeDashoffset={midCirc * (1 - restorePct)}
+                />
 
-              <circle cx="41" cy="41" r={innerR} fill="none" stroke="var(--reflect-track)" strokeWidth="5.5" />
-              <circle
-                className="ring-progress-circle"
-                cx="41"
-                cy="41"
-                r={innerR}
-                fill="none"
-                stroke="var(--reflect-solid)"
-                strokeWidth="5.5"
-                strokeLinecap="round"
-                strokeDasharray={innerCirc}
-                strokeDashoffset={innerCirc * (1 - reflectPct)}
-              />
-            </g>
-          </svg>
-
-          <div className="rings-center-label">
-            <span className="rings-center-count">{rings.ringsClosed}/3</span>
+                <circle cx="22" cy="22" r={innerR} fill="none" stroke="var(--reflect-track)" strokeWidth="3.2" />
+                <circle
+                  className="ring-progress-circle"
+                  cx="22"
+                  cy="22"
+                  r={innerR}
+                  fill="none"
+                  stroke="var(--reflect-solid)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={innerCirc}
+                  strokeDashoffset={innerCirc * (1 - reflectPct)}
+                />
+              </g>
+            </svg>
+          </div>
+          <div className="rhythm-heading-group">
+            <h2 className="rhythm-status-title">{heading}</h2>
+            <span className="rhythm-status-sub">{subline}</span>
           </div>
         </div>
-
-        <div className="rings-legend">
-          <button type="button" className="pillar-row-btn" onClick={onTapMove}>
-            <span className="pillar-left">
-              <span className="pillar-dot move" />
-              <span className="pillar-name">Move</span>
-            </span>
-            <span className={`pillar-status mono-num ${rings.moveDone ? 'done' : ''}`}>
-              {rings.moveDone ? `${rings.moveCount} logged` : 'Log'}
-            </span>
-          </button>
-
-          <button type="button" className="pillar-row-btn" onClick={onTapRestore}>
-            <span className="pillar-left">
-              <span className="pillar-dot restore" />
-              <span className="pillar-name">Restore</span>
-            </span>
-            <span className={`pillar-status mono-num ${rings.restoreDone ? 'done' : ''}`}>
-              {rings.restoreDone ? `${rings.restoreCount} logged` : 'Log'}
-            </span>
-          </button>
-
-          <button type="button" className="pillar-row-btn" onClick={onTapReflect}>
-            <span className="pillar-left">
-              <span className="pillar-dot reflect" />
-              <span className="pillar-name">Reflect</span>
-            </span>
-            <span className={`pillar-status mono-num ${rings.reflectDone ? 'done' : ''}`}>
-              {rings.reflectDone ? `${rings.reflectCount} today` : 'Check in'}
-            </span>
-          </button>
-        </div>
+        <span className="rhythm-count-pill mono-num">{rings.ringsClosed}/3</span>
       </div>
 
-      <div className="level-strip">
-        <div className="level-strip-top">
-          <span className="level-badge-label">
-            Lv. {level.level} · {level.title}
-          </span>
-          <span className="level-xp-text mono-num">
-            {level.currentLevelXp}/{level.nextLevelXp} XP
-            {streak.activeToday ? ' · Safe today' : ''}
-          </span>
-        </div>
-        <div
-          className="xp-bar-track"
-          role="progressbar"
-          aria-valuenow={level.progressPct}
-          aria-valuemin={0}
-          aria-valuemax={100}
+      <div className="triad-grid">
+        <button
+          type="button"
+          className={`triad-tile move ${rings.moveDone ? 'done' : ''}`}
+          onClick={onTapMove}
         >
-          <div className="xp-bar-fill" style={{ width: `${Math.max(3, level.progressPct)}%` }} />
-        </div>
+          <span className="triad-tile-top">
+            <span className="pillar-dot move" />
+            {rings.moveDone && (
+              <span className="triad-check" aria-hidden="true">
+                <Check size={14} strokeWidth={2.6} />
+              </span>
+            )}
+          </span>
+          <span className="triad-name">Move</span>
+          <span className="triad-meta mono-num">
+            {rings.moveDone ? `${rings.moveCount} logged` : 'Log'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`triad-tile restore ${rings.restoreDone ? 'done' : ''}`}
+          onClick={onTapRestore}
+        >
+          <span className="triad-tile-top">
+            <span className="pillar-dot restore" />
+            {rings.restoreDone && (
+              <span className="triad-check" aria-hidden="true">
+                <Check size={14} strokeWidth={2.6} />
+              </span>
+            )}
+          </span>
+          <span className="triad-name">Restore</span>
+          <span className="triad-meta mono-num">
+            {rings.restoreDone ? `${rings.restoreCount} logged` : 'Log'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`triad-tile reflect ${rings.reflectDone ? 'done' : ''}`}
+          onClick={onTapReflect}
+        >
+          <span className="triad-tile-top">
+            <span className="pillar-dot reflect" />
+            {rings.reflectDone && (
+              <span className="triad-check" aria-hidden="true">
+                <Check size={14} strokeWidth={2.6} />
+              </span>
+            )}
+          </span>
+          <span className="triad-name">Reflect</span>
+          <span className="triad-meta mono-num">
+            {rings.reflectDone ? `${rings.reflectCount} today` : 'Check in'}
+          </span>
+        </button>
       </div>
     </section>
   )

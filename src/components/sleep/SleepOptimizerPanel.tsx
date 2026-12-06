@@ -196,26 +196,16 @@ export function SleepOptimizerPanel({
           <div>
             <div className="section-header section-header-center">
               <h3 className="section-kicker">Score Impact</h3>
-              <div className="underline-tabs compact" role="tablist" aria-label="Factor scope">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={factorScope === 'controllable'}
-                  className={`underline-tab ${factorScope === 'controllable' ? 'active' : ''}`}
-                  onClick={() => setFactorScope('controllable')}
-                >
-                  Levers
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={factorScope === 'all'}
-                  className={`underline-tab ${factorScope === 'all' ? 'active' : ''}`}
-                  onClick={() => setFactorScope('all')}
-                >
-                  All
-                </button>
-              </div>
+              <button
+                id="toggle-context-factors-btn"
+                type="button"
+                className={`choice-chip ${factorScope === 'all' ? 'selected' : ''}`}
+                onClick={() =>
+                  setFactorScope((prev) => (prev === 'controllable' ? 'all' : 'controllable'))
+                }
+              >
+                {factorScope === 'all' ? 'Showing all factors' : 'Include illness & context'}
+              </button>
             </div>
 
             <div>
@@ -319,7 +309,7 @@ export function SleepOptimizerPanel({
           return (
             <div key={factor.id} className="sim-switch-row">
               <span className="sim-control-lbl">{factor.label}</span>
-              <div className="inline-pill-pair">
+              <div className="inline-pill-pair two-up">
                 <button
                   type="button"
                   className={`inline-pill-btn ${isOptimal ? 'active-good' : ''}`}

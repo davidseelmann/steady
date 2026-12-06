@@ -51,11 +51,7 @@ export function BottomSheet({
   const handleTouchMove = (e: React.TouchEvent) => {
     if (touchStartYRef.current === null) return
     const delta = e.touches[0].clientY - touchStartYRef.current
-    if (delta > 0) {
-      setDragY(delta)
-    } else {
-      setDragY(0)
-    }
+    setDragY(delta > 0 ? delta : 0)
   }
 
   const handleTouchEnd = () => {

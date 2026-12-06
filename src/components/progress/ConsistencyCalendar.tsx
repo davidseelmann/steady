@@ -7,6 +7,7 @@ import {
   parseLocalDateKey,
   toLocalDateKey,
 } from '../../domain/dateUtils'
+import { BottomSheet } from '../loggers/BottomSheet'
 import { TodayTimeline } from '../home/TodayTimeline'
 
 interface ConsistencyCalendarProps {
@@ -130,52 +131,74 @@ export function ConsistencyCalendar({
 
       <div className="heatmap-legend">
         <span className="legend-swatch">
-          <span className="swatch-box" style={{ background: 'var(--restore-soft)' }} /> 1
+          <span
+            className="swatch-box"
+            style={{ background: 'var(--restore-soft)', border: '1px solid var(--restore-track)' }}
+          />{' '}
+          1
         </span>
         <span className="legend-swatch">
           <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} /> 2+
         </span>
         <span className="legend-swatch">
-          <span className="swatch-box" style={{ background: 'var(--freeze-soft)' }} /> Shield
+          <span
+            className="swatch-box"
+            style={{ background: 'var(--freeze-soft)', border: '1.5px solid var(--freeze-solid)' }}
+          />{' '}
+          Shield
         </span>
       </div>
 
-      {selectedKey && (
-        <div className="day-inspector-drawer">
-          <div className="sets-inline-row" style={{ marginBottom: 8 }}>
-            <strong style={{ fontSize: '0.92rem' }}>
-              {formatFriendlyDate(selectedKey, todayKey)}
-            </strong>
+      <BottomSheet
+        isOpen={selectedKey !== null}
+        title={selectedKey ? formatFriendlyDate(selectedKey, todayKey) : ''}
+        onClose={() => setSelectedKey(null)}
+        footer={
+          <button
+            type="button"
+            className="primary-submit-btn"
+            onClick={() => setSelectedKey(null)}
+          >
+            Done
+          </button>
+        }
+      >
+        {selectedKey && (
+          <>
             {inspectedActs.length === 0 && (
-              <button
-                type="button"
-                className={`choice-chip ${isSelectedManualRest ? 'selected' : ''}`}
-                onClick={() => onToggleRestDate(selectedKey)}
-              >
-                <Shield size={14} />
-                <span>{isSelectedManualRest ? 'Planned Rest' : 'Mark Rest'}</span>
-              </button>
+              <div className="sets-inline-row">
+                <span className="section-meta">
+                  {isSelectedAutoFrozen
+                    ? 'Protected by an earned Freeze Shield.'
+                    : 'No sessions logged on this day.'}
+                </span>
+                <button
+                  id="calendar-toggle-rest-btn"
+                  type="button"
+                  className={`choice-chip ${isSelectedManualRest ? 'selected' : ''}`}
+                  onClick={() => onToggleRestDate(selectedKey)}
+                >
+                  <Shield size={14} />
+                  <span>{isSelectedManualRest ? 'Planned Rest' : 'Mark Rest'}</span>
+                </button>
+              </div>
             )}
-          </div>
 
-          {isSelectedAutoFrozen && inspectedActs.length === 0 && (
-            <p className="corr-summary" style={{ marginBottom: 8 }}>
-              Protected by an earned Freeze Shield.
-            </p>
-          )}
-
-          {inspectedActs.length === 0 && inspectedMoods.length === 0 ? (
-            <p className="section-meta">No entries on this day.</p>
-          ) : (
-            <TodayTimeline
-              activities={inspectedActs}
-              moods={inspectedMoods}
-              onDeleteActivity={onDeleteActivity}
-              onDeleteMood={onDeleteMood}
-            />
-          )}
-        </div>
-      )}
+            {inspectedActs.length > 0 || inspectedMoods.length > 0 ? (
+              <TodayTimeline
+                activities={inspectedActs}
+                moods={inspectedMoods}
+                onDeleteActivity={onDeleteActivity}
+                onDeleteMood={onDeleteMood}
+              />
+            ) : (
+              <p className="empty-state-text">
+                Use Today to log a session, or mark this day as Planned Rest to keep your streak intact.
+              </p>
+            )}
+          </>
+        )}
+      </BottomSheet>
     </section>
   )
 }

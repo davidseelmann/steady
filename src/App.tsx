@@ -32,6 +32,7 @@ export function App() {
   const store = useWellnessData()
   const [activeTab, setActiveTab] = useState<AppTab>('today')
   const [prevTab, setPrevTab] = useState<Exclude<AppTab, 'settings'>>('today')
+  const [sleepDockVisible, setSleepDockVisible] = useState(true)
   const [activeSheet, setActiveSheet] = useState<'activity' | 'mood' | null>(null)
   const [activityKind, setActivityKind] = useState<ActivityModalKind>('strength')
   const [moodPreset, setMoodPreset] = useState<MoodCheckinPreset | null>(null)
@@ -120,7 +121,7 @@ export function App() {
 
   const sheetTitle = activeSheet === 'mood' ? 'Mood Check-in' : 'Log Activity'
   const toastDockClass =
-    activeTab === 'sleep'
+    activeTab === 'sleep' && sleepDockVisible
       ? 'above-sleep-dock'
       : activeTab === 'today'
         ? 'above-today-dock'
@@ -136,7 +137,6 @@ export function App() {
           moods={store.moods}
           streak={store.streak}
           todayRings={store.todayRings}
-          level={store.level}
           onOpenLogger={handleOpenLogger}
           onOpenMoodCheckin={handleOpenMoodCheckin}
           onQuickRepeat={handleQuickRepeat}
@@ -158,6 +158,7 @@ export function App() {
           onRemoveEvent={store.removeSleepEvent}
           onUpdateNightMeta={store.updateSleepNightMeta}
           onLoadSampleSleep={store.loadSampleSleepData}
+          onDockVisibleChange={setSleepDockVisible}
           onOpenSettings={handleOpenSettings}
         />
       )}
@@ -169,6 +170,7 @@ export function App() {
           moods={store.moods}
           manualFreezeDates={store.settings.manualFreezeDates}
           streak={store.streak}
+          level={store.level}
           weekly={store.weeklyOverview}
           personalBests={store.personalBests}
           badges={store.badges}

@@ -2,7 +2,6 @@ import { Plus, RotateCw, Smile } from 'lucide-react'
 import type {
   ActivityEntry,
   DailyRingsStatus,
-  LevelSummary,
   MoodEntry,
   StreakSummary,
 } from '../types/wellness'
@@ -22,7 +21,6 @@ interface TodayViewProps {
   moods: MoodEntry[]
   streak: StreakSummary
   todayRings: DailyRingsStatus
-  level: LevelSummary
   onOpenLogger: (modal: Exclude<LoggerModalType, null>) => void
   onOpenMoodCheckin: (preset?: MoodCheckinPreset) => void
   onQuickRepeat: (act: ActivityEntry) => void
@@ -33,16 +31,11 @@ interface TodayViewProps {
   onOpenSettings: () => void
 }
 
-function formatRepeatCompact(act: ActivityEntry): string {
-  const shortName = act.label
-    .replace(/^Bodyweight\s+/i, '')
-    .replace(/^Reverse\s+/i, '')
-    .replace(/^Glute\s+/i, '')
-    .replace(/\s+Hold$/i, '')
+function formatRepeatLabel(act: ActivityEntry): string {
   const qty = act.reps
     ? `${act.sets && act.sets > 1 ? `${act.sets}×` : ''}${act.reps}`
     : formatDurationShort(act.durationSec || 45)
-  return `${qty} ${shortName}`
+  return `${qty} ${act.label}`
 }
 
 export function TodayView({
@@ -52,7 +45,6 @@ export function TodayView({
   moods,
   streak,
   todayRings,
-  level,
   onOpenLogger,
   onOpenMoodCheckin,
   onQuickRepeat,
@@ -89,12 +81,31 @@ export function TodayView({
       <main className="view-container animate-view has-today-dock">
         <WellnessRings
           rings={todayRings}
-          level={level}
           streak={streak}
           onTapMove={() => onOpenLogger('strength')}
           onTapRestore={() => onOpenLogger('stretch')}
           onTapReflect={() => onOpenMoodCheckin()}
         />
+
+        {lastStrength && (
+          <section className="band-tight" aria-label="Quick repeat last strength set">
+            <button
+              id="one-tap-repeat-btn"
+              type="button"
+              className="repeat-strip-btn"
+              onClick={() => onQuickRepeat(lastStrength)}
+              aria-label={`Repeat ${formatRepeatLabel(lastStrength)}`}
+            >
+              <span className="repeat-strip-left">
+                <RotateCw size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
+                <span>Repeat last</span>
+              </span>
+              <span className="repeat-strip-val mono-num">
+                {formatRepeatLabel(lastStrength)}
+              </span>
+            </button>
+          </section>
+        )}
 
         {showReflectNudge && latestTodayActivity && (
           <section className="band-tight" aria-label="Post-activity mood prompt">
@@ -157,7 +168,7 @@ export function TodayView({
         </section>
       </main>
 
-      <aside className="today-bottom-dock" aria-label="Quick log bar">
+      <aside className="today-floating-dock" aria-label="Quick log pill">
         <button
           id="open-activity-logger-btn"
           type="button"
@@ -165,7 +176,7 @@ export function TodayView({
           onClick={() => onOpenLogger('strength')}
         >
           <Plus size={17} strokeWidth={2.4} />
-          <span>{lastStrength ? 'Log' : 'Activity'}</span>
+          <span>Log</span>
         </button>
 
         <button
@@ -177,22 +188,6 @@ export function TodayView({
           <Smile size={16} strokeWidth={2} />
           <span>Mood</span>
         </button>
-
-        {lastStrength && (
-          <button
-            id="one-tap-repeat-btn"
-            type="button"
-            className="today-dock-repeat"
-            onClick={() => onQuickRepeat(lastStrength)}
-            aria-label={`Repeat ${lastStrength.sets && lastStrength.sets > 1 ? `${lastStrength.sets} sets of ` : ''}${lastStrength.reps ? `${lastStrength.reps} ` : `${formatDurationShort(lastStrength.durationSec || 45)} `}${lastStrength.label}`}
-            title={`Repeat ${lastStrength.label}`}
-          >
-            <RotateCw size={14} strokeWidth={2.3} />
-            <span className="today-dock-repeat-text mono-num">
-              {formatRepeatCompact(lastStrength)}
-            </span>
-          </button>
-        )}
       </aside>
     </>
   )

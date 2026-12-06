@@ -12,12 +12,14 @@ interface MoodTrendChartProps {
   activities: ActivityEntry[]
   moods: MoodEntry[]
   todayKey?: string
+  embedded?: boolean
 }
 
 export function MoodTrendChart({
   activities,
   moods,
   todayKey = toLocalDateKey(),
+  embedded = false,
 }: MoodTrendChartProps) {
   const keys = getRecentDateKeys(todayKey, 14)
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null)
@@ -46,8 +48,8 @@ export function MoodTrendChart({
   }
 
   const width = 360
-  const height = 152
-  const padLeft = 22
+  const height = 156
+  const padLeft = 24
   const padRight = 10
   const padTop = 14
   const padBottom = 40
@@ -98,12 +100,14 @@ export function MoodTrendChart({
         .sort((a, b) => a.timestamp - b.timestamp)
     : []
 
-  return (
-    <section className="band" aria-label="14-day mood and energy timeline">
-      <div className="section-header">
-        <h2 className="section-kicker">14-Day Mood & Energy</h2>
-        <span className="section-meta">{moodPoints.length > 0 ? 'Tap point' : '1–5'}</span>
-      </div>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="section-header">
+          <h2 className="section-kicker">14-Day Mood & Energy</h2>
+          <span className="section-meta">{moodPoints.length > 0 ? 'Tap point' : '1–5'}</span>
+        </div>
+      )}
 
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -124,7 +128,7 @@ export function MoodTrendChart({
               <text
                 x={4}
                 y={y + 3.5}
-                fontSize="9.5"
+                fontSize="10"
                 fill="var(--ink-muted)"
                 fontFamily="var(--font-mono)"
               >
@@ -223,7 +227,7 @@ export function MoodTrendChart({
                   x={x}
                   y={height - 3}
                   textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
-                  fontSize="9"
+                  fontSize="10"
                   fill="var(--ink-muted)"
                   fontFamily="var(--font-mono)"
                 >
@@ -282,6 +286,14 @@ export function MoodTrendChart({
           </div>
         </div>
       )}
+    </>
+  )
+
+  if (embedded) return content
+
+  return (
+    <section className="band" aria-label="14-day mood and energy timeline">
+      {content}
     </section>
   )
 }

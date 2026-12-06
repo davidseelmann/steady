@@ -37,11 +37,11 @@ export function SleepVariableAnalysis({
   const renderWakeWindowScatter = () => {
     if (scatterPts.length < 3) return null
     const width = 340
-    const height = 126
-    const padL = 32
+    const height = 130
+    const padL = 36
     const padR = 12
     const padT = 12
-    const padB = 24
+    const padB = 26
     const plotW = width - padL - padR
     const plotH = height - padT - padB
 
@@ -92,7 +92,7 @@ export function SleepVariableAnalysis({
               <text
                 x={4}
                 y={y + 3.5}
-                fontSize="8.5"
+                fontSize="9.5"
                 fill="var(--ink-muted)"
                 fontFamily="var(--font-mono)"
               >
@@ -108,7 +108,7 @@ export function SleepVariableAnalysis({
             x={xForWw(ww)}
             y={height - 6}
             textAnchor={idx === 0 ? 'start' : idx === 2 ? 'end' : 'middle'}
-            fontSize="8.5"
+            fontSize="9.5"
             fill="var(--ink-muted)"
             fontFamily="var(--font-mono)"
           >

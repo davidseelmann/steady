@@ -30,7 +30,7 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon size={19} strokeWidth={isActive ? 2.3 : 1.75} />
+              <Icon size={20} strokeWidth={isActive ? 2.25 : 1.75} />
               <span>{item.label}</span>
             </button>
           )

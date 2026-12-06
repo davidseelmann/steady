@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { ArrowLeft, Flame, Settings, Shield } from 'lucide-react'
 import type { StreakSummary } from '../../types/wellness'
 
@@ -7,10 +6,8 @@ interface HeaderStreakProps {
   userName?: string
   showGreeting?: boolean
   showStreak?: boolean
-  eyebrowOverride?: string
   streak?: StreakSummary
   onStreakClick?: () => void
-  headerAction?: ReactNode
   onOpenSettings?: () => void
   onBack?: () => void
 }
@@ -20,10 +17,8 @@ export function HeaderStreak({
   userName,
   showGreeting = false,
   showStreak = false,
-  eyebrowOverride,
   streak,
   onStreakClick,
-  headerAction,
   onOpenSettings,
   onBack,
 }: HeaderStreakProps) {
@@ -33,11 +28,9 @@ export function HeaderStreak({
     day: 'numeric',
   })
 
-  const eyebrow =
-    eyebrowOverride ??
-    (showGreeting
-      ? `${todayFormatted}${userName ? ` · ${userName}` : ''}`
-      : undefined)
+  const eyebrow = showGreeting
+    ? `${todayFormatted}${userName ? ` · ${userName}` : ''}`
+    : undefined
 
   const streakContent = streak ? (
     <>
@@ -106,8 +99,6 @@ export function HeaderStreak({
               {streakContent}
             </div>
           ))}
-
-        {headerAction}
 
         {onOpenSettings && (
           <button

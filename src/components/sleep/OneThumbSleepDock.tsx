@@ -1,26 +1,26 @@
 import { useState } from 'react'
 import {
   BedDouble,
-  ChevronDown,
+  CalendarClock,
   ChevronUp,
   CircleStop,
   CloudSun,
   DoorClosed,
   Footprints,
   Moon,
-  Plus,
   Sun,
   Sunrise,
 } from 'lucide-react'
 import type { SleepEventType } from '../../types/wellness'
 import type { LiveSleepState } from '../../domain/sleepAnalytics'
 import { formatTime24h, truncateToMinute } from '../../domain/dateUtils'
+import { BottomSheet } from '../loggers/BottomSheet'
 
 interface OneThumbSleepDockProps {
   liveState: LiveSleepState
   nowMs: number
   carriedMode: boolean
-  onToggleCarriedMode: () => void
+  onSetCarriedMode: (carried: boolean) => void
   onQuickLog: (type: SleepEventType, offsetMinutes: number) => Promise<void>
   onOpenManualAdd: () => void
 }
@@ -57,7 +57,7 @@ export function OneThumbSleepDock({
   liveState,
   nowMs,
   carriedMode,
-  onToggleCarriedMode,
+  onSetCarriedMode,
   onQuickLog,
   onOpenManualAdd,
 }: OneThumbSleepDockProps) {
@@ -65,11 +65,6 @@ export function OneThumbSleepDock({
   const [offsetMin, setOffsetMin] = useState(0)
 
   const PrimaryIcon = iconForType(liveState.suggestedPrimary)
-  const showMethodToggle =
-    liveState.suggestedPrimary === 'fell_asleep' ||
-    liveState.suggestedPrimary === 'nap_start' ||
-    padOpen
-
   const stampedPreviewTime = formatTime24h(truncateToMinute(nowMs + offsetMin * 60_000))
 
   const handleTapEvent = async (type: SleepEventType) => {
@@ -79,9 +74,77 @@ export function OneThumbSleepDock({
   }
 
   return (
-    <aside className="sleep-bottom-dock" aria-label="One-thumb sleep logger">
-      {padOpen && (
-        <div className="dock-tray">
+    <>
+      <aside className="sleep-bottom-dock" aria-label="One-thumb sleep logger">
+        <button
+          id="thumb-primary-action"
+          type="button"
+          className={`dock-primary-btn ${
+            liveState.suggestedPrimary === 'carried_end' ||
+            liveState.suggestedPrimary === 'carried'
+              ? 'is-walking'
+              : ''
+          }`}
+          onClick={() => handleTapEvent(liveState.suggestedPrimary)}
+        >
+          <PrimaryIcon size={16} />
+          <span>
+            {liveState.suggestedPrimaryLabel}
+            {liveState.suggestedPrimary === 'fell_asleep' ||
+            liveState.suggestedPrimary === 'nap_start'
+              ? carriedMode
+                ? ' · Walked'
+                : ' · Solo'
+              : ''}
+          </span>
+        </button>
+
+        {liveState.suggestedSecondary && (
+          <button
+            id="thumb-secondary-action"
+            type="button"
+            className="dock-secondary-btn"
+            onClick={() => handleTapEvent(liveState.suggestedSecondary!)}
+          >
+            <span>{liveState.suggestedSecondaryLabel}</span>
+          </button>
+        )}
+
+        <button
+          id="thumb-expand-pad-btn"
+          type="button"
+          className="dock-all-btn"
+          onClick={() => setPadOpen(true)}
+          aria-expanded={padOpen}
+          aria-label="Open all sleep actions"
+        >
+          <span>All</span>
+          <ChevronUp size={15} />
+        </button>
+      </aside>
+
+      <BottomSheet
+        isOpen={padOpen}
+        title="Log Sleep Event"
+        onClose={() => setPadOpen(false)}
+        footer={
+          <button
+            id="sleep-custom-time-btn"
+            type="button"
+            className="secondary-btn"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setPadOpen(false)
+              onOpenManualAdd()
+            }}
+          >
+            <CalendarClock size={16} />
+            <span>Custom time &amp; note…</span>
+          </button>
+        }
+      >
+        <div>
+          <span className="field-label">Time Offset</span>
           <div className="dock-offset-row" role="group" aria-label="Log time offset">
             {QUICK_OFFSETS.map((o) => (
               <button
@@ -97,7 +160,30 @@ export function OneThumbSleepDock({
               {stampedPreviewTime}
             </span>
           </div>
+        </div>
 
+        <div className="pref-row" style={{ paddingTop: 4, paddingBottom: 12 }}>
+          <span className="pref-row-label">Settling</span>
+          <div className="inline-pill-pair" role="group" aria-label="Solo or walked">
+            <button
+              type="button"
+              className={`inline-pill-btn ${!carriedMode ? 'active-good' : ''}`}
+              onClick={() => onSetCarriedMode(false)}
+            >
+              Solo
+            </button>
+            <button
+              type="button"
+              className={`inline-pill-btn ${carriedMode ? 'active-alert' : ''}`}
+              onClick={() => onSetCarriedMode(true)}
+            >
+              Walked
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <span className="field-label">Choose Event</span>
           <div className="thumb-pad-grid">
             <button
               id="thumb-pad-nap_start"
@@ -165,89 +251,7 @@ export function OneThumbSleepDock({
             </button>
           </div>
         </div>
-      )}
-
-      <div className="dock-status-row">
-        <div className="dock-status-left">
-          <span className={`thumb-status-dot phase-${liveState.phase}`} />
-          <span className="dock-status-text">{liveState.statusLabel}</span>
-          {offsetMin !== 0 && (
-            <span className="dock-time-preview mono-num">{stampedPreviewTime}</span>
-          )}
-        </div>
-
-        <div className="dock-controls-right">
-          {showMethodToggle && (
-            <button
-              type="button"
-              className={`dock-chip-btn ${carriedMode ? 'is-carried' : ''}`}
-              onClick={onToggleCarriedMode}
-              data-carried={carriedMode ? 'true' : 'false'}
-              aria-label="Toggle walked or solo"
-            >
-              <Footprints size={13} />
-              <span>{carriedMode ? 'Walked' : 'Solo'}</span>
-            </button>
-          )}
-          <button
-            id="sleep-custom-time-btn"
-            type="button"
-            className="dock-chip-btn dock-icon-btn"
-            onClick={onOpenManualAdd}
-            aria-label="Add manual sleep event"
-            title="Add event at custom time"
-          >
-            <Plus size={16} />
-          </button>
-          <button
-            id="thumb-expand-pad-btn"
-            type="button"
-            className={`dock-chip-btn ${padOpen ? 'is-open' : ''}`}
-            onClick={() => setPadOpen((v) => !v)}
-            aria-expanded={padOpen}
-            aria-label={padOpen ? 'Hide all sleep actions' : 'Show all sleep actions'}
-          >
-            <span>All</span>
-            {padOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
-        </div>
-      </div>
-
-      <div className="dock-actions-row">
-        <button
-          id="thumb-primary-action"
-          type="button"
-          className={`dock-primary-btn ${
-            liveState.suggestedPrimary === 'carried_end' ||
-            liveState.suggestedPrimary === 'carried'
-              ? 'is-walking'
-              : ''
-          }`}
-          onClick={() => handleTapEvent(liveState.suggestedPrimary)}
-        >
-          <PrimaryIcon size={16} />
-          <span>
-            {liveState.suggestedPrimaryLabel}
-            {liveState.suggestedPrimary === 'fell_asleep' ||
-            liveState.suggestedPrimary === 'nap_start'
-              ? carriedMode
-                ? ' · Walked'
-                : ' · Solo'
-              : ''}
-          </span>
-        </button>
-
-        {liveState.suggestedSecondary && (
-          <button
-            id="thumb-secondary-action"
-            type="button"
-            className="dock-secondary-btn"
-            onClick={() => handleTapEvent(liveState.suggestedSecondary!)}
-          >
-            <span>{liveState.suggestedSecondaryLabel}</span>
-          </button>
-        )}
-      </div>
-    </aside>
+      </BottomSheet>
+    </>
   )
 }

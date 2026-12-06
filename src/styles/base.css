@@ -30,7 +30,7 @@ h4 {
 h1 {
   font-family: var(--font-display);
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
   line-height: 1.08;
 }
 
@@ -53,6 +53,14 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari auto-zoom on every interactive form control */
+input,
+textarea,
+select {
+  font-size: 1rem;
 }
 
 button {
@@ -60,7 +68,6 @@ button {
   border: none;
   background: none;
   padding: 0;
-  touch-action: manipulation;
 }
 
 button:disabled {
@@ -106,9 +113,9 @@ button:disabled {
 }
 
 .view-container.has-today-dock {
-  padding-bottom: 84px;
+  padding-bottom: 92px;
 }
 
 .view-container.has-sleep-dock {
-  padding-bottom: 118px;
+  padding-bottom: 92px;
 }
