@@ -1,6 +1,6 @@
-import { Flame, Shield } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ArrowLeft, Flame, Settings, Shield } from 'lucide-react'
 import type { StreakSummary } from '../../types/wellness'
-import { getGreetingForHour } from '../../domain/dateUtils'
 
 interface HeaderStreakProps {
   title: string
@@ -9,6 +9,10 @@ interface HeaderStreakProps {
   showStreak?: boolean
   eyebrowOverride?: string
   streak?: StreakSummary
+  onStreakClick?: () => void
+  headerAction?: ReactNode
+  onOpenSettings?: () => void
+  onBack?: () => void
 }
 
 export function HeaderStreak({
@@ -18,6 +22,10 @@ export function HeaderStreak({
   showStreak = false,
   eyebrowOverride,
   streak,
+  onStreakClick,
+  headerAction,
+  onOpenSettings,
+  onBack,
 }: HeaderStreakProps) {
   const todayFormatted = new Date().toLocaleDateString(undefined, {
     weekday: 'short',
@@ -28,43 +36,91 @@ export function HeaderStreak({
   const eyebrow =
     eyebrowOverride ??
     (showGreeting
-      ? `${todayFormatted} · ${getGreetingForHour()}${userName ? `, ${userName}` : ''}`
+      ? `${todayFormatted}${userName ? ` · ${userName}` : ''}`
       : undefined)
+
+  const streakContent = streak ? (
+    <>
+      <span
+        id="streak-counter-pill"
+        className={`streak-metric ${streak.currentStreak > 0 ? 'is-active' : ''}`}
+      >
+        <Flame size={15} strokeWidth={2.2} />
+        <span className="mono-num">{streak.currentStreak}d</span>
+      </span>
+
+      <span id="freeze-shield-pill" className="streak-metric is-freeze">
+        <Shield size={14} strokeWidth={2.1} />
+        <span className="mono-num">{streak.freezesAvailable}</span>
+      </span>
+    </>
+  ) : null
 
   return (
     <header className="top-header">
-      <div className="brand-greeting">
-        {eyebrow && <span className="brand-eyebrow">{eyebrow}</span>}
-        <h1 className="page-title">{title}</h1>
+      <div className="header-left-cluster">
+        {onBack && (
+          <button
+            id="header-back-btn"
+            type="button"
+            className="icon-ghost-btn"
+            onClick={onBack}
+            aria-label="Back"
+          >
+            <ArrowLeft size={20} />
+          </button>
+        )}
+        <div className="brand-greeting">
+          {eyebrow && <span className="brand-eyebrow">{eyebrow}</span>}
+          <h1 className="page-title">{title}</h1>
+        </div>
       </div>
 
-      {showStreak && streak && (
-        <div className="header-right">
-          <div className="streak-inline" aria-label="Streak and shield status">
-            <span
-              id="streak-counter-pill"
-              className={`streak-metric ${streak.currentStreak > 0 ? 'is-active' : ''}`}
+      <div className="header-right">
+        {showStreak &&
+          streak &&
+          (onStreakClick ? (
+            <button
+              type="button"
+              className="streak-inline-btn"
+              onClick={onStreakClick}
+              aria-label={`${streak.currentStreak}-day streak, ${streak.freezesAvailable} freeze shields`}
               title={
                 streak.activeToday
                   ? `${streak.currentStreak}-day streak — active today`
                   : `${streak.currentStreak}-day streak — log today to extend`
               }
             >
-              <Flame size={15} strokeWidth={2.2} />
-              <span className="mono-num">{streak.currentStreak}d</span>
-            </span>
-
-            <span
-              id="freeze-shield-pill"
-              className="streak-metric is-freeze"
-              title={`${streak.freezesAvailable} Freeze Shield${streak.freezesAvailable === 1 ? '' : 's'} banked`}
+              {streakContent}
+            </button>
+          ) : (
+            <div
+              className="streak-inline"
+              aria-label={`${streak.currentStreak}-day streak, ${streak.freezesAvailable} freeze shields`}
+              title={
+                streak.activeToday
+                  ? `${streak.currentStreak}-day streak — active today`
+                  : `${streak.currentStreak}-day streak — log today to extend`
+              }
             >
-              <Shield size={14} strokeWidth={2.1} />
-              <span className="mono-num">{streak.freezesAvailable}</span>
-            </span>
-          </div>
-        </div>
-      )}
+              {streakContent}
+            </div>
+          ))}
+
+        {headerAction}
+
+        {onOpenSettings && (
+          <button
+            id="nav-tab-settings"
+            type="button"
+            className="icon-ghost-btn"
+            onClick={onOpenSettings}
+            aria-label="Open settings"
+          >
+            <Settings size={20} strokeWidth={1.9} />
+          </button>
+        )}
+      </div>
     </header>
   )
 }

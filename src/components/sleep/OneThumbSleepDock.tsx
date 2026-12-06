@@ -8,6 +8,7 @@ import {
   DoorClosed,
   Footprints,
   Moon,
+  Plus,
   Sun,
   Sunrise,
 } from 'lucide-react'
@@ -21,8 +22,7 @@ interface OneThumbSleepDockProps {
   carriedMode: boolean
   onToggleCarriedMode: () => void
   onQuickLog: (type: SleepEventType, offsetMinutes: number) => Promise<void>
-  liveTargetChip?: string | null
-  onOpenPlaybook?: () => void
+  onOpenManualAdd: () => void
 }
 
 const QUICK_OFFSETS = [
@@ -59,6 +59,7 @@ export function OneThumbSleepDock({
   carriedMode,
   onToggleCarriedMode,
   onQuickLog,
+  onOpenManualAdd,
 }: OneThumbSleepDockProps) {
   const [padOpen, setPadOpen] = useState(false)
   const [offsetMin, setOffsetMin] = useState(0)
@@ -79,7 +80,6 @@ export function OneThumbSleepDock({
 
   return (
     <aside className="sleep-bottom-dock" aria-label="One-thumb sleep logger">
-      {/* Expandable Tray (Opens upward in thumb reach) */}
       {padOpen && (
         <div className="dock-tray">
           <div className="dock-offset-row" role="group" aria-label="Log time offset">
@@ -105,7 +105,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('nap_start')}
             >
-              <CloudSun size={15} className="tone-restore" />
               <span>Nap ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
@@ -114,7 +113,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('nap_end')}
             >
-              <Sunrise size={15} className="tone-reflect" />
               <span>Nap wake</span>
             </button>
             <button
@@ -123,7 +121,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('carried')}
             >
-              <Footprints size={15} className="tone-move" />
               <span>Start walking</span>
             </button>
             <button
@@ -132,7 +129,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('carried_end')}
             >
-              <CircleStop size={15} className="tone-move" />
               <span>Stop walking</span>
             </button>
             <button
@@ -141,7 +137,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('went_to_room')}
             >
-              <DoorClosed size={15} className="tone-sleep" />
               <span>Went to room</span>
             </button>
             <button
@@ -150,7 +145,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('fell_asleep')}
             >
-              <Moon size={15} className="tone-sleep" />
               <span>Asleep ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
@@ -159,7 +153,6 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('woke_up')}
             >
-              <BedDouble size={15} className="tone-reflect" />
               <span>Woke up</span>
             </button>
             <button
@@ -168,14 +161,12 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('morning_wake')}
             >
-              <Sun size={15} className="tone-restore" />
               <span>Up for day</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Status + Compact Controls Row */}
       <div className="dock-status-row">
         <div className="dock-status-left">
           <span className={`thumb-status-dot phase-${liveState.phase}`} />
@@ -199,6 +190,16 @@ export function OneThumbSleepDock({
             </button>
           )}
           <button
+            id="sleep-custom-time-btn"
+            type="button"
+            className="dock-chip-btn dock-icon-btn"
+            onClick={onOpenManualAdd}
+            aria-label="Add manual sleep event"
+            title="Add event at custom time"
+          >
+            <Plus size={16} />
+          </button>
+          <button
             id="thumb-expand-pad-btn"
             type="button"
             className={`dock-chip-btn ${padOpen ? 'is-open' : ''}`}
@@ -212,7 +213,6 @@ export function OneThumbSleepDock({
         </div>
       </div>
 
-      {/* Primary & Secondary Thumb Buttons */}
       <div className="dock-actions-row">
         <button
           id="thumb-primary-action"
@@ -225,7 +225,7 @@ export function OneThumbSleepDock({
           }`}
           onClick={() => handleTapEvent(liveState.suggestedPrimary)}
         >
-          <PrimaryIcon size={17} />
+          <PrimaryIcon size={16} />
           <span>
             {liveState.suggestedPrimaryLabel}
             {liveState.suggestedPrimary === 'fell_asleep' ||

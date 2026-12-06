@@ -53,12 +53,6 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
   return (
     <>
       <div className="sheet-body">
-        <DateSelectorBar
-          todayKey={todayKey}
-          selectedDateKey={dateKey}
-          onSelectDateKey={setDateKey}
-        />
-
         <div>
           <span className="field-label">Focus</span>
           <div className="chip-group">
@@ -105,7 +99,7 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
         </div>
 
         {showTimer && (
-          <div className="timer-stage">
+          <div className="timer-stage-open">
             <span className="section-meta mono-num">
               {stopwatch.targetCompleted ? 'Complete' : `Chime at ${minutes}:00`}
             </span>
@@ -134,6 +128,12 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
             </div>
           </div>
         )}
+
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
       </div>
 
       <div className="sheet-footer">

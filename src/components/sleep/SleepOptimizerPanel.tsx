@@ -106,7 +106,6 @@ export function SleepOptimizerPanel({
 
     return (
       <>
-        {/* 1. Open Typographic Night Quality Score */}
         <section className="band" aria-label="Night quality score summary">
           <div className="section-header">
             <h2 className="section-kicker">Night Quality · 7d Avg</h2>
@@ -131,9 +130,15 @@ export function SleepOptimizerPanel({
               </span>
             </div>
           </div>
+
+          <div className="score-gauge-track" aria-hidden="true">
+            <div
+              className="score-gauge-fill"
+              style={{ width: `${Math.max(4, Math.min(100, displayScore ?? 0))}%` }}
+            />
+          </div>
         </section>
 
-        {/* 2. Tonight's Playbook (Ruled Action List, Zero Multi-Pill Spam) */}
         {recommendations.length > 0 && (
           <section className="band" aria-label="Tonight's sleep playbook">
             <div className="section-header">
@@ -142,24 +147,28 @@ export function SleepOptimizerPanel({
             </div>
 
             <div className="playbook-list">
-              {shownRecs.map((rec) => (
+              {shownRecs.map((rec, idx) => (
                 <div
                   key={rec.id}
                   className={`playbook-row ${rec.status === 'done' ? 'is-done' : ''}`}
                 >
-                  <div className="playbook-row-top">
-                    <span className="playbook-row-title">
-                      {rec.status === 'done' && <CheckCircle2 size={15} />}
-                      <span>{rec.title}</span>
-                    </span>
+                  <span className="playbook-idx mono-num">
+                    {rec.status === 'done' ? (
+                      <CheckCircle2 size={15} />
+                    ) : (
+                      String(idx + 1).padStart(2, '0')
+                    )}
+                  </span>
+                  <div className="playbook-content">
+                    <span className="playbook-row-title">{rec.title}</span>
                     <span className="playbook-target mono-num">
                       {rec.targetValue}
                       {rec.expectedScoreLift !== null && rec.expectedScoreLift >= 2
                         ? ` · +${rec.expectedScoreLift}`
                         : ''}
                     </span>
+                    <p className="playbook-rationale">{rec.rationale}</p>
                   </div>
-                  <p className="playbook-rationale">{rec.rationale}</p>
                 </div>
               ))}
             </div>
@@ -187,12 +196,12 @@ export function SleepOptimizerPanel({
           <div>
             <div className="section-header section-header-center">
               <h3 className="section-kicker">Score Impact</h3>
-              <div className="seg-control" role="tablist" aria-label="Factor scope">
+              <div className="underline-tabs compact" role="tablist" aria-label="Factor scope">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={factorScope === 'controllable'}
-                  className={`seg-btn ${factorScope === 'controllable' ? 'active' : ''}`}
+                  className={`underline-tab ${factorScope === 'controllable' ? 'active' : ''}`}
                   onClick={() => setFactorScope('controllable')}
                 >
                   Levers
@@ -201,7 +210,7 @@ export function SleepOptimizerPanel({
                   type="button"
                   role="tab"
                   aria-selected={factorScope === 'all'}
-                  className={`seg-btn ${factorScope === 'all' ? 'active' : ''}`}
+                  className={`underline-tab ${factorScope === 'all' ? 'active' : ''}`}
                   onClick={() => setFactorScope('all')}
                 >
                   All
@@ -277,7 +286,6 @@ export function SleepOptimizerPanel({
     )
   }
 
-  // Simulator mode
   if (!simResult || activeSimFactors.length === 0) {
     return <p className="corr-summary">Log more varied nights to enable the tonight simulator.</p>
   }
@@ -309,12 +317,12 @@ export function SleepOptimizerPanel({
         {activeSimFactors.map((factor) => {
           const isOptimal = effectiveLeverState[factor.id] ?? true
           return (
-            <div key={factor.id} className="sim-control-row">
+            <div key={factor.id} className="sim-switch-row">
               <span className="sim-control-lbl">{factor.label}</span>
-              <div className="seg-control full-width">
+              <div className="inline-pill-pair">
                 <button
                   type="button"
-                  className={`seg-btn ${isOptimal ? 'active-good' : ''}`}
+                  className={`inline-pill-btn ${isOptimal ? 'active-good' : ''}`}
                   onClick={() =>
                     setLeverOverrides((prev) => ({ ...prev, [factor.id]: true }))
                   }
@@ -323,7 +331,7 @@ export function SleepOptimizerPanel({
                 </button>
                 <button
                   type="button"
-                  className={`seg-btn ${!isOptimal ? 'active-alert' : ''}`}
+                  className={`inline-pill-btn ${!isOptimal ? 'active-alert' : ''}`}
                   onClick={() =>
                     setLeverOverrides((prev) => ({ ...prev, [factor.id]: false }))
                   }

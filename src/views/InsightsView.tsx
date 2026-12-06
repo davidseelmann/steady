@@ -16,6 +16,7 @@ interface InsightsViewProps {
   streak: StreakSummary
   correlations: CorrelationReport
   onLoadSampleData: () => void
+  onOpenSettings: () => void
 }
 
 export function InsightsView({
@@ -24,12 +25,13 @@ export function InsightsView({
   moods,
   correlations,
   onLoadSampleData,
+  onOpenSettings,
 }: InsightsViewProps) {
   const isEmpty = moods.length === 0
 
   return (
     <>
-      <HeaderStreak title="Insights" />
+      <HeaderStreak title="Insights" onOpenSettings={onOpenSettings} />
 
       <main className="view-container animate-view">
         {isEmpty ? (
@@ -52,7 +54,6 @@ export function InsightsView({
           </section>
         ) : (
           <>
-            {/* Baseline Mood & Energy Rail */}
             <section className="band" aria-label="Mood baseline summary">
               <div className="section-header">
                 <h2 className="section-kicker">Baseline</h2>

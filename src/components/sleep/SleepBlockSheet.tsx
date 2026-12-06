@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Footprints, Moon, Scissors, Trash2 } from 'lucide-react'
+import { Scissors, Trash2 } from 'lucide-react'
 import type { SleepEvent } from '../../types/wellness'
 import { formatTime24h, toLocalDateKey, truncateToMinute } from '../../domain/dateUtils'
 import {
@@ -232,12 +232,13 @@ export function SleepBlockSheet({
 
       <div>
         <label className="field-label" htmlFor="block-start-time">
-          Start
+          Start · <span className="mono-num">{formatTime24h(draftStartTs)}</span>
         </label>
         <div className="sleep-inline-inputs">
           <input
             id="block-start-time"
             type="time"
+            lang="en-GB"
             className="text-input mono-num"
             value={startTime}
             onChange={(e) => setStartTime(e.target.value)}
@@ -267,7 +268,7 @@ export function SleepBlockSheet({
 
       <div>
         <label className="field-label" htmlFor="block-end-time">
-          End
+          End{!block.isLive ? ` · ${formatTime24h(draftEndTs)}` : ''}
         </label>
         {block.isLive || !block.endEventId ? (
           <div className="sets-inline-row">
@@ -293,6 +294,7 @@ export function SleepBlockSheet({
               <input
                 id="block-end-time"
                 type="time"
+                lang="en-GB"
                 className="text-input mono-num"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
@@ -323,24 +325,22 @@ export function SleepBlockSheet({
       </div>
 
       {(block.kind === 'sleep' || block.kind === 'nap') && (
-        <div>
-          <span className="field-label">Settling</span>
-          <div className="seg-control full-width" role="group" aria-label="Solo or walked">
+        <div className="pref-row">
+          <span className="pref-row-label">Settling</span>
+          <div className="inline-pill-pair" role="group" aria-label="Solo or walked">
             <button
               type="button"
-              className={`seg-btn ${!carried ? 'active-good' : ''}`}
+              className={`inline-pill-btn ${!carried ? 'active-good' : ''}`}
               onClick={() => setCarried(false)}
             >
-              <Moon size={14} />
-              <span>Solo</span>
+              Solo
             </button>
             <button
               type="button"
-              className={`seg-btn ${carried ? 'active-alert' : ''}`}
+              className={`inline-pill-btn ${carried ? 'active-alert' : ''}`}
               onClick={() => setCarried(true)}
             >
-              <Footprints size={14} />
-              <span>Walked</span>
+              Walked
             </button>
           </div>
         </div>
@@ -369,6 +369,7 @@ export function SleepBlockSheet({
                   <input
                     id="split-woke-time"
                     type="time"
+                    lang="en-GB"
                     className="text-input mono-num"
                     value={wakeStartTime}
                     onChange={(e) => setWakeStartTime(e.target.value)}
@@ -381,27 +382,31 @@ export function SleepBlockSheet({
                   <input
                     id="split-asleep-time"
                     type="time"
+                    lang="en-GB"
                     className="text-input mono-num"
                     value={wakeEndTime}
                     onChange={(e) => setWakeEndTime(e.target.value)}
                   />
                 </div>
               </div>
-              <div className="seg-control full-width">
-                <button
-                  type="button"
-                  className={`seg-btn ${!wakeBackCarried ? 'active-good' : ''}`}
-                  onClick={() => setWakeBackCarried(false)}
-                >
-                  Solo
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${wakeBackCarried ? 'active-alert' : ''}`}
-                  onClick={() => setWakeBackCarried(true)}
-                >
-                  Walked
-                </button>
+              <div className="pref-row">
+                <span className="pref-row-label">Settled back</span>
+                <div className="inline-pill-pair">
+                  <button
+                    type="button"
+                    className={`inline-pill-btn ${!wakeBackCarried ? 'active-good' : ''}`}
+                    onClick={() => setWakeBackCarried(false)}
+                  >
+                    Solo
+                  </button>
+                  <button
+                    type="button"
+                    className={`inline-pill-btn ${wakeBackCarried ? 'active-alert' : ''}`}
+                    onClick={() => setWakeBackCarried(true)}
+                  >
+                    Walked
+                  </button>
+                </div>
               </div>
               <button
                 type="button"

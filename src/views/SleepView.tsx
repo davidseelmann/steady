@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Pencil,
-  Plus,
   Trash2,
 } from 'lucide-react'
 import type {
@@ -44,6 +43,7 @@ import {
   truncateToMinute,
 } from '../domain/sleepAnalytics'
 import { buildPrescriptivePlaybook } from '../domain/sleepOptimizer'
+import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { BottomSheet } from '../components/loggers/BottomSheet'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
 import {
@@ -53,7 +53,6 @@ import {
 import { SleepCharts } from '../components/sleep/SleepCharts'
 import {
   DayNightRibbon,
-  type FlowDisplayMode,
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
@@ -89,9 +88,10 @@ interface SleepViewProps {
     >,
   ) => Promise<void>
   onLoadSampleSleep: () => Promise<void>
+  onOpenSettings: () => void
 }
 
-type SleepSubTab = 'log' | 'analysis'
+type SleepTab = 'timeline' | 'log' | 'analysis'
 type FeedFilter = 'all' | 'naps' | 'night'
 type DeepDiveTab = 'factors' | 'wake_dinner' | 'simulator'
 
@@ -156,10 +156,10 @@ export function SleepView({
   onRemoveEvent,
   onUpdateNightMeta,
   onLoadSampleSleep,
+  onOpenSettings,
 }: SleepViewProps) {
-  const [subTab, setSubTab] = useState<SleepSubTab>('log')
+  const [activeTab, setActiveTab] = useState<SleepTab>('timeline')
   const [deepDiveTab, setDeepDiveTab] = useState<DeepDiveTab>('factors')
-  const [flowView, setFlowView] = useState<FlowDisplayMode>('timeline')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -364,315 +364,329 @@ export function SleepView({
     const diffHrs = Math.round((targetEndMs - Date.now()) / 3_600_000)
     setShiftHours(Math.min(0, diffHrs))
     setStateDateKey(nightDateKey)
-    setFlowView('timeline')
-    setSubTab('log')
+    setActiveTab('timeline')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const dayStateRow = (
+    <section className="band-tight" aria-label="Day state summary">
+      <button
+        id="open-day-state-sheet-btn"
+        type="button"
+        className="day-state-row"
+        onClick={() => setDayStateSheetOpen(true)}
+      >
+        <span className="day-state-strip-copy">
+          <span className="day-state-strip-title">
+            Day State · {formatFriendlyDate(stateDateKey, todayKey)}
+          </span>
+          <span className="day-state-strip-summary">
+            {summarizeDayState(currentStateDay)}
+          </span>
+        </span>
+        <ChevronRight size={17} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
+      </button>
+    </section>
+  )
+
   return (
     <>
-      <header className="top-header">
-        <div className="brand-greeting">
-          <h1 className="page-title">Daughter’s Sleep</h1>
-        </div>
-        <div className="header-right">
-          <button
-            id="sleep-custom-time-btn"
-            type="button"
-            className="header-action-btn"
-            onClick={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
-            aria-label="Add manual sleep event"
-          >
-            <Plus size={16} />
-            <span>Add</span>
-          </button>
-        </div>
-      </header>
+      <HeaderStreak
+        title="Sleep"
+        onOpenSettings={onOpenSettings}
+        headerAction={
+          playbook.liveTargetChip && activeTab !== 'analysis' ? (
+            <button
+              id="sleep-target-cue-btn"
+              type="button"
+              className="header-target-cue"
+              onClick={() => {
+                setActiveTab('analysis')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              aria-label={`Tonight's target: ${playbook.liveTargetChip}`}
+            >
+              <span className="header-target-cue-text mono-num">
+                {playbook.liveTargetChip}
+              </span>
+              <ChevronRight size={14} style={{ flexShrink: 0 }} />
+            </button>
+          ) : undefined
+        }
+      />
 
-      {/* Clean Sub-tab Switcher */}
       <div className="sleep-subtab-wrap">
-        <div className="seg-control full-width" role="tablist" aria-label="Sleep section view">
+        <div className="underline-tabs" role="tablist" aria-label="Sleep section view">
           <button
-            id="sleep-subtab-log"
+            id="sleep-mode-timeline"
             type="button"
             role="tab"
-            aria-selected={subTab === 'log'}
-            className={`seg-btn ${subTab === 'log' ? 'active' : ''}`}
-            onClick={() => setSubTab('log')}
+            aria-selected={activeTab === 'timeline'}
+            className={`underline-tab ${activeTab === 'timeline' ? 'active' : ''}`}
+            onClick={() => setActiveTab('timeline')}
           >
-            Flow & Log
+            Timeline
+          </button>
+          <button
+            id="sleep-mode-log"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'log'}
+            className={`underline-tab ${activeTab === 'log' ? 'active' : ''}`}
+            onClick={() => setActiveTab('log')}
+          >
+            Log
           </button>
           <button
             id="sleep-subtab-analysis"
             type="button"
             role="tab"
-            aria-selected={subTab === 'analysis'}
-            className={`seg-btn ${subTab === 'analysis' ? 'active' : ''}`}
-            onClick={() => setSubTab('analysis')}
+            aria-selected={activeTab === 'analysis'}
+            className={`underline-tab ${activeTab === 'analysis' ? 'active' : ''}`}
+            onClick={() => setActiveTab('analysis')}
           >
             Analysis
           </button>
         </div>
       </div>
 
-      <main className={`view-container animate-view ${subTab === 'log' ? 'has-sleep-dock' : ''}`}>
-        {subTab === 'log' ? (
+      <main className={`view-container animate-view ${activeTab !== 'analysis' ? 'has-sleep-dock' : ''}`}>
+        {activeTab === 'timeline' && (
+          <DayNightRibbon
+            allSortedEvents={allSortedEvents}
+            flow={continuousFlow}
+            analytics={analytics}
+            windowHours={windowHours}
+            onChangeWindowHours={setWindowHours}
+            shiftHours={shiftHours}
+            onChangeShiftHours={setShiftHours}
+            nowMs={nowMs}
+            onSelectBlock={setSelectedBlock}
+            onSelectPointEvent={handleEditEvent}
+            onLoadSampleSleep={onLoadSampleSleep}
+            dayStateSlot={dayStateRow}
+          />
+        )}
+
+        {activeTab === 'log' && (
           <>
-            {/* Unified 24h / 48h Overview with [ Timeline | Log ] Mode */}
-            <DayNightRibbon
-              allSortedEvents={allSortedEvents}
-              flow={continuousFlow}
-              analytics={analytics}
-              displayMode={flowView}
-              onChangeDisplayMode={setFlowView}
-              windowHours={windowHours}
-              onChangeWindowHours={setWindowHours}
-              shiftHours={shiftHours}
-              onChangeShiftHours={setShiftHours}
-              nowMs={nowMs}
-              onSelectBlock={setSelectedBlock}
-              onSelectPointEvent={handleEditEvent}
-              onLoadSampleSleep={onLoadSampleSleep}
-              logContent={
-                <>
-                  {allSortedEvents.length > 0 && (
-                    <div className="chip-group" style={{ marginBottom: 12 }}>
-                      {(
-                        [
-                          { id: 'all', label: 'All' },
-                          { id: 'night', label: 'Night' },
-                          { id: 'naps', label: 'Naps' },
-                        ] as { id: FeedFilter; label: string }[]
-                      ).map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
-                          onClick={() => setFeedFilter(f.id)}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
+            {dayStateRow}
+            <section className="band" aria-label="Sleep log feed">
+              {allSortedEvents.length > 0 && (
+                <div className="chip-group" style={{ marginBottom: 12 }}>
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'night', label: 'Night' },
+                      { id: 'naps', label: 'Naps' },
+                    ] as { id: FeedFilter; label: string }[]
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
+                      onClick={() => setFeedFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {shownFeedEvents.length === 0 ? (
+                <div className="empty-state">
+                  <p className="empty-state-text">
+                    {allSortedEvents.length === 0
+                      ? 'No sleep events yet. Use the thumb dock below whenever she naps, goes to room, falls asleep, or wakes.'
+                      : 'No matching events in this filter.'}
+                  </p>
+                  {allSortedEvents.length === 0 && (
+                    <button
+                      id="load-sample-sleep-btn"
+                      type="button"
+                      className="secondary-btn"
+                      onClick={onLoadSampleSleep}
+                    >
+                      Load 14 Sample Days
+                    </button>
                   )}
+                </div>
+              ) : (
+                <div className="timeline-list">
+                  {shownFeedEvents.map((ev, idx) => {
+                    const evDateKey = toLocalDateKey(new Date(ev.timestamp))
+                    const prevShownDateKey =
+                      idx > 0
+                        ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
+                        : null
+                    const showDateDivider = evDateKey !== prevShownDateKey
 
-                  {shownFeedEvents.length === 0 ? (
-                    <div className="empty-state">
-                      <p className="empty-state-text">
-                        {allSortedEvents.length === 0
-                          ? 'No sleep events yet. Use the thumb dock below whenever she naps, goes to room, falls asleep, or wakes.'
-                          : 'No matching events in this filter.'}
-                      </p>
-                      {allSortedEvents.length === 0 && (
-                        <button
-                          id="load-sample-sleep-btn"
-                          type="button"
-                          className="secondary-btn"
-                          onClick={onLoadSampleSleep}
-                        >
-                          Load 14 Sample Days
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="timeline-list">
-                      {shownFeedEvents.map((ev, idx) => {
-                        const evDateKey = toLocalDateKey(new Date(ev.timestamp))
-                        const prevShownDateKey =
-                          idx > 0
-                            ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
-                            : null
-                        const showDateDivider = evDateKey !== prevShownDateKey
+                    const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
+                    const tone = getEventToneClass(ev.type)
+                    const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
+                    const isExpanded = expandedEventId === ev.id
+                    const pairedNapStart =
+                      ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
+                    const methodTarget =
+                      ev.type === 'fell_asleep' || ev.type === 'nap_start'
+                        ? ev
+                        : pairedNapStart
+                    const showMethodBadge =
+                      ev.type === 'nap_start' ||
+                      Boolean(pairedNapStart) ||
+                      (ev.type === 'fell_asleep' && ev.carried !== undefined)
+                    const methodIsWalked = Boolean(methodTarget?.carried)
 
-                        const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
-                        const tone = getEventToneClass(ev.type)
-                        const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
-                        const isExpanded = expandedEventId === ev.id
-                        const pairedNapStart =
-                          ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
-                        const methodTarget =
-                          ev.type === 'fell_asleep' || ev.type === 'nap_start'
-                            ? ev
-                            : pairedNapStart
-                        const showMethodBadge =
-                          ev.type === 'nap_start' ||
-                          Boolean(pairedNapStart) ||
-                          (ev.type === 'fell_asleep' && ev.carried !== undefined)
-                        const methodIsWalked = Boolean(methodTarget?.carried)
-
-                        return (
-                          <div key={ev.id}>
-                            {showDateDivider && (
-                              <div className="flow-date-divider">
-                                {formatDividerDate(evDateKey, todayKey)}
-                              </div>
-                            )}
-
-                            <div id={`sleep-ev-row-${ev.id}`} className="sleep-log-item">
-                              <button
-                                type="button"
-                                className="sleep-log-main"
-                                onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
-                                aria-expanded={isExpanded}
-                              >
-                                <div className="timeline-left">
-                                  <span className={`timeline-bar ${tone}`} aria-hidden="true" />
-                                  <div className="timeline-body">
-                                    <span className="timeline-title">
-                                      {SLEEP_EVENT_META[ev.type].label}
-                                      {showMethodBadge && methodTarget && (
-                                        <span
-                                          className={`sleep-method-tag ${methodIsWalked ? 'carried' : ''}`}
-                                        >
-                                          · {methodIsWalked ? 'Walked' : 'Solo'}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="timeline-meta">
-                                      {intervalText || SLEEP_EVENT_META[ev.type].hint}
-                                    </span>
-                                    {ev.note && <span className="timeline-note">“{ev.note}”</span>}
-                                  </div>
-                                </div>
-
-                                <span
-                                  className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}
-                                >
-                                  {formatTime24h(ev.timestamp)}
-                                </span>
-                              </button>
-
-                              {isExpanded && (
-                                <div className="sleep-inline-editor">
-                                  <div className="sleep-nudge-bar">
-                                    {[-15, -5, -1, 1, 5, 15].map((delta) => (
-                                      <button
-                                        key={delta}
-                                        type="button"
-                                        className="sleep-nudge-btn mono-num"
-                                        onClick={() => handleNudgeEventTime(ev, delta)}
-                                      >
-                                        {delta > 0 ? `+${delta}m` : `${delta}m`}
-                                      </button>
-                                    ))}
-                                  </div>
-
-                                  <div className="sleep-inline-inputs">
-                                    <input
-                                      type="date"
-                                      className="text-input mono-num"
-                                      value={evDateKey}
-                                      max={todayKey}
-                                      onChange={(e) => handleDirectDateChange(ev, e.target.value)}
-                                      aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
-                                    />
-                                    <input
-                                      type="time"
-                                      className="text-input mono-num"
-                                      value={timestampToTimeInput(ev.timestamp)}
-                                      onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
-                                      aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
-                                    />
-                                  </div>
-
-                                  <div className="sets-inline-row">
-                                    {methodTarget ? (
-                                      <div
-                                        className="seg-control"
-                                        style={{ flex: 1 }}
-                                        role="group"
-                                        aria-label="Settling method"
-                                      >
-                                        <button
-                                          type="button"
-                                          className={`seg-btn ${!methodTarget.carried ? 'active-good' : ''}`}
-                                          style={{ flex: 1 }}
-                                          onClick={() =>
-                                            handleSetEventCarried(methodTarget.id, false)
-                                          }
-                                        >
-                                          Solo
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
-                                          style={{ flex: 1 }}
-                                          onClick={() =>
-                                            handleSetEventCarried(methodTarget.id, true)
-                                          }
-                                        >
-                                          Walked
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      <span />
-                                    )}
-
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                      <button
-                                        type="button"
-                                        className="icon-ghost-btn"
-                                        onClick={() => handleEditEvent(ev)}
-                                        aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
-                                      >
-                                        <Pencil size={16} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="icon-ghost-btn danger"
-                                        onClick={() => onRemoveEvent(ev.id)}
-                                        aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
-                                      >
-                                        <Trash2 size={16} />
-                                      </button>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
+                    return (
+                      <div key={ev.id}>
+                        {showDateDivider && (
+                          <div className="flow-date-divider">
+                            {formatDividerDate(evDateKey, todayKey)}
                           </div>
-                        )
-                      })}
+                        )}
 
-                      {filteredFeedEvents.length > visibleCount && (
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          style={{ marginTop: 12, width: '100%' }}
-                          onClick={() => setVisibleCount((c) => c + 20)}
-                        >
-                          Show older ({filteredFeedEvents.length - visibleCount} more)
-                        </button>
-                      )}
-                    </div>
+                        <div id={`sleep-ev-row-${ev.id}`} className="sleep-log-item">
+                          <button
+                            type="button"
+                            className="sleep-log-main"
+                            onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
+                            aria-expanded={isExpanded}
+                          >
+                            <div className="timeline-left">
+                              <span className={`timeline-bar ${tone}`} aria-hidden="true" />
+                              <div className="timeline-body">
+                                <span className="timeline-title">
+                                  {SLEEP_EVENT_META[ev.type].label}
+                                  {showMethodBadge && methodTarget && (
+                                    <span
+                                      className={`sleep-method-tag ${methodIsWalked ? 'carried' : ''}`}
+                                    >
+                                      · {methodIsWalked ? 'Walked' : 'Solo'}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="timeline-meta">
+                                  {intervalText || SLEEP_EVENT_META[ev.type].hint}
+                                </span>
+                                {ev.note && <span className="timeline-note">“{ev.note}”</span>}
+                              </div>
+                            </div>
+
+                            <span
+                              className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}
+                            >
+                              {formatTime24h(ev.timestamp)}
+                            </span>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="sleep-inline-editor">
+                              <div className="sleep-nudge-bar">
+                                {[-15, -5, -1, 1, 5, 15].map((delta) => (
+                                  <button
+                                    key={delta}
+                                    type="button"
+                                    className="sleep-nudge-btn mono-num"
+                                    onClick={() => handleNudgeEventTime(ev, delta)}
+                                  >
+                                    {delta > 0 ? `+${delta}m` : `${delta}m`}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="sleep-inline-inputs">
+                                <input
+                                  type="date"
+                                  className="text-input mono-num"
+                                  value={evDateKey}
+                                  max={todayKey}
+                                  onChange={(e) => handleDirectDateChange(ev, e.target.value)}
+                                  aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
+                                />
+                                <input
+                                  type="time"
+                                  lang="en-GB"
+                                  className="text-input mono-num"
+                                  value={timestampToTimeInput(ev.timestamp)}
+                                  onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
+                                  aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
+                                />
+                              </div>
+
+                              <div className="sets-inline-row">
+                                {methodTarget ? (
+                                  <div
+                                    className="inline-pill-pair"
+                                    role="group"
+                                    aria-label="Settling method"
+                                  >
+                                    <button
+                                      type="button"
+                                      className={`inline-pill-btn ${!methodTarget.carried ? 'active-good' : ''}`}
+                                      onClick={() =>
+                                        handleSetEventCarried(methodTarget.id, false)
+                                      }
+                                    >
+                                      Solo
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`inline-pill-btn ${methodTarget.carried ? 'active-alert' : ''}`}
+                                      onClick={() =>
+                                        handleSetEventCarried(methodTarget.id, true)
+                                      }
+                                    >
+                                      Walked
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span />
+                                )}
+
+                                <div style={{ display: 'flex', gap: 4 }}>
+                                  <button
+                                    type="button"
+                                    className="icon-ghost-btn"
+                                    onClick={() => handleEditEvent(ev)}
+                                    aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
+                                  >
+                                    <Pencil size={16} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-ghost-btn danger"
+                                    onClick={() => onRemoveEvent(ev.id)}
+                                    aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+
+                  {filteredFeedEvents.length > visibleCount && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      style={{ marginTop: 12, width: '100%' }}
+                      onClick={() => setVisibleCount((c) => c + 20)}
+                    >
+                      Show older ({filteredFeedEvents.length - visibleCount} more)
+                    </button>
                   )}
-                </>
-              }
-            />
-
-            {/* Compact Tappable Day State Summary Strip (Opens Dedicated Sheet) */}
-            <section className="band-tight" aria-label="Day state summary">
-              <button
-                id="open-day-state-sheet-btn"
-                type="button"
-                className="day-state-strip"
-                onClick={() => setDayStateSheetOpen(true)}
-              >
-                <span className="day-state-strip-copy">
-                  <span className="day-state-strip-title">
-                    Day State · {formatFriendlyDate(stateDateKey, todayKey)}
-                  </span>
-                  <span className="day-state-strip-summary">
-                    {summarizeDayState(currentStateDay)}
-                  </span>
-                </span>
-                <ChevronRight size={17} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
-              </button>
+                </div>
+              )}
             </section>
           </>
-        ) : (
+        )}
+
+        {activeTab === 'analysis' && (
           <>
-            {/* 1. Night Quality Score + Tonight's Playbook */}
             <SleepOptimizerPanel
               analytics={analytics}
               recommendations={playbook.recommendations}
@@ -680,7 +694,6 @@ export function SleepView({
               onLoadSampleSleep={onLoadSampleSleep}
             />
 
-            {/* 2. 14-Day Pattern Charts */}
             {analytics.nightsTracked > 0 && (
               <>
                 <SleepCharts
@@ -689,7 +702,6 @@ export function SleepView({
                   onSelectNight={handleOpenNightFromChart}
                 />
 
-                {/* 3. Median Benchmarks Hairline Rail */}
                 <section className="band" aria-label="Median sleep benchmarks">
                   <div className="section-header">
                     <h2 className="section-kicker">Median Benchmarks</h2>
@@ -750,14 +762,13 @@ export function SleepView({
                   </div>
                 </section>
 
-                {/* 4. Focused Tabbed Deep Dive (Eliminates 6,000px Wall of Duplicate Cards!) */}
                 <section className="band" aria-label="Deep sleep analysis">
                   <div className="section-header">
                     <h2 className="section-kicker">Deep Dive</h2>
                   </div>
 
                   <div
-                    className="seg-control full-width"
+                    className="underline-tabs"
                     role="tablist"
                     aria-label="Sleep deep dive lens"
                     style={{ marginBottom: 16 }}
@@ -767,7 +778,7 @@ export function SleepView({
                       type="button"
                       role="tab"
                       aria-selected={deepDiveTab === 'factors'}
-                      className={`seg-btn ${deepDiveTab === 'factors' ? 'active' : ''}`}
+                      className={`underline-tab ${deepDiveTab === 'factors' ? 'active' : ''}`}
                       onClick={() => setDeepDiveTab('factors')}
                     >
                       Factors
@@ -777,7 +788,7 @@ export function SleepView({
                       type="button"
                       role="tab"
                       aria-selected={deepDiveTab === 'wake_dinner'}
-                      className={`seg-btn ${deepDiveTab === 'wake_dinner' ? 'active' : ''}`}
+                      className={`underline-tab ${deepDiveTab === 'wake_dinner' ? 'active' : ''}`}
                       onClick={() => setDeepDiveTab('wake_dinner')}
                     >
                       Wake & Food
@@ -787,7 +798,7 @@ export function SleepView({
                       type="button"
                       role="tab"
                       aria-selected={deepDiveTab === 'simulator'}
-                      className={`seg-btn ${deepDiveTab === 'simulator' ? 'active' : ''}`}
+                      className={`underline-tab ${deepDiveTab === 'simulator' ? 'active' : ''}`}
                       onClick={() => setDeepDiveTab('simulator')}
                     >
                       Simulator
@@ -827,23 +838,17 @@ export function SleepView({
         )}
       </main>
 
-      {/* True Bottom-Anchored One-Thumb Sleep Dock (Flow & Log only) */}
-      {subTab === 'log' && (
+      {activeTab !== 'analysis' && (
         <OneThumbSleepDock
           liveState={liveState}
           nowMs={nowMs}
           carriedMode={carriedMode}
           onToggleCarriedMode={() => setCarriedMode((prev) => !prev)}
           onQuickLog={handleDockQuickLog}
-          liveTargetChip={playbook.liveTargetChip}
-          onOpenPlaybook={() => {
-            setSubTab('analysis')
-            window.scrollTo({ top: 0, behavior: 'smooth' })
-          }}
+          onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
         />
       )}
 
-      {/* Day State & Mood Bottom Sheet */}
       <BottomSheet
         isOpen={dayStateSheetOpen}
         title="Day State & Mood"
@@ -887,111 +892,113 @@ export function SleepView({
           </button>
         </div>
 
-        <div>
-          <span className="field-label">Health</span>
-          <div className="seg-control full-width" role="group" aria-label="Health status">
-            <button
-              id="day-state-not-sick"
-              type="button"
-              className={`seg-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
-              onClick={() => handleSetBinaryModifier('isSick', false)}
-            >
-              Not sick
-            </button>
-            <button
-              id="day-state-sick"
-              type="button"
-              className={`seg-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
-              onClick={() => handleSetBinaryModifier('isSick', true)}
-            >
-              Sick
-            </button>
+        <div className="pref-list">
+          <div className="pref-row">
+            <span className="pref-row-label">Health</span>
+            <div className="inline-pill-pair" role="group" aria-label="Health status">
+              <button
+                id="day-state-not-sick"
+                type="button"
+                className={`inline-pill-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
+                onClick={() => handleSetBinaryModifier('isSick', false)}
+              >
+                Not sick
+              </button>
+              <button
+                id="day-state-sick"
+                type="button"
+                className={`inline-pill-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
+                onClick={() => handleSetBinaryModifier('isSick', true)}
+              >
+                Sick
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div>
-          <span className="field-label">Daycare / Home</span>
-          <div className="seg-control full-width" role="group" aria-label="Daycare or home">
-            {DAY_SETTING_OPTIONS.map((opt) => {
-              const active = currentStateDay?.daySetting === opt.id
-              return (
-                <button
-                  key={opt.id}
-                  id={`day-state-setting-${opt.id}`}
-                  type="button"
-                  className={`seg-btn ${active ? (opt.id === 'home' ? 'active-good' : 'active-ink') : ''}`}
-                  onClick={() => handleSetDaySetting(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
+          <div className="pref-row">
+            <span className="pref-row-label">Setting</span>
+            <div className="inline-pill-pair" role="group" aria-label="Daycare or home">
+              {DAY_SETTING_OPTIONS.map((opt) => {
+                const active = currentStateDay?.daySetting === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-setting-${opt.id}`}
+                    type="button"
+                    className={`inline-pill-btn ${active ? (opt.id === 'home' ? 'active-good' : 'selected') : ''}`}
+                    onClick={() => handleSetDaySetting(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
 
-        <div>
-          <span className="field-label">Dinner</span>
-          <div className="seg-control full-width" role="group" aria-label="Dinner intake">
-            {DINNER_INTAKE_OPTIONS.map((opt) => {
-              const active = currentStateDay?.dinnerIntake === opt.id
-              const activeClass =
-                opt.id === 'well'
-                  ? 'active-good'
-                  : opt.id === 'little'
-                    ? 'active-alert'
-                    : 'active-ink'
-              return (
-                <button
-                  key={opt.id}
-                  id={`day-state-dinner-${opt.id}`}
-                  type="button"
-                  className={`seg-btn ${active ? activeClass : ''}`}
-                  onClick={() => handleSetDinnerIntake(opt.id)}
-                >
-                  {opt.id === 'little' ? 'Little' : opt.label}
-                </button>
-              )
-            })}
+          <div className="pref-row">
+            <span className="pref-row-label">Outdoors</span>
+            <div className="inline-pill-pair" role="group" aria-label="Active or outdoors">
+              <button
+                type="button"
+                className={`inline-pill-btn ${currentStateDay?.activeDay === false ? 'selected' : ''}`}
+                onClick={() => handleSetBinaryModifier('activeDay', false)}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className={`inline-pill-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
+                onClick={() => handleSetBinaryModifier('activeDay', true)}
+              >
+                Yes
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div>
-          <span className="field-label">Bath</span>
-          <div className="seg-control full-width" role="group" aria-label="Bath timing">
-            {BATH_TIME_OPTIONS.map((opt) => {
-              const active = resolveBathTime(currentStateDay) === opt.id
-              return (
-                <button
-                  key={opt.id}
-                  id={`day-state-bath-${opt.id}`}
-                  type="button"
-                  className={`seg-btn ${active ? (opt.id === 'afternoon' ? 'active-good' : 'active-ink') : ''}`}
-                  onClick={() => handleSetBathTime(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
+          <div className="pref-row pref-row-stack">
+            <span className="pref-row-label">Dinner</span>
+            <div className="inline-pill-pair three-up" role="group" aria-label="Dinner intake">
+              {DINNER_INTAKE_OPTIONS.map((opt) => {
+                const active = currentStateDay?.dinnerIntake === opt.id
+                const activeClass =
+                  opt.id === 'well'
+                    ? 'active-good'
+                    : opt.id === 'little'
+                      ? 'active-alert'
+                      : 'selected'
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-dinner-${opt.id}`}
+                    type="button"
+                    className={`inline-pill-btn ${active ? activeClass : ''}`}
+                    onClick={() => handleSetDinnerIntake(opt.id)}
+                  >
+                    {opt.id === 'little' ? 'Little' : opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
 
-        <div>
-          <span className="field-label">Active / outdoors</span>
-          <div className="seg-control full-width" role="group" aria-label="Active or outdoors">
-            <button
-              type="button"
-              className={`seg-btn ${currentStateDay?.activeDay === false ? 'active-ink' : ''}`}
-              onClick={() => handleSetBinaryModifier('activeDay', false)}
-            >
-              No
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
-              onClick={() => handleSetBinaryModifier('activeDay', true)}
-            >
-              Yes
-            </button>
+          <div className="pref-row pref-row-stack">
+            <span className="pref-row-label">Bath</span>
+            <div className="inline-pill-pair three-up" role="group" aria-label="Bath timing">
+              {BATH_TIME_OPTIONS.map((opt) => {
+                const active = resolveBathTime(currentStateDay) === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-bath-${opt.id}`}
+                    type="button"
+                    className={`inline-pill-btn ${active ? (opt.id === 'afternoon' ? 'active-good' : 'selected') : ''}`}
+                    onClick={() => handleSetBathTime(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </div>
 

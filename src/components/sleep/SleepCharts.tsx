@@ -110,12 +110,12 @@ export function SleepCharts({
         </span>
       </div>
 
-      <div className="seg-control full-width" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
+      <div className="underline-tabs" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
         <button
           type="button"
           role="tab"
           aria-selected={mode === 'score'}
-          className={`seg-btn ${mode === 'score' ? 'active' : ''}`}
+          className={`underline-tab ${mode === 'score' ? 'active' : ''}`}
           onClick={() => setMode('score')}
         >
           Score
@@ -124,7 +124,7 @@ export function SleepCharts({
           type="button"
           role="tab"
           aria-selected={mode === 'schedule'}
-          className={`seg-btn ${mode === 'schedule' ? 'active' : ''}`}
+          className={`underline-tab ${mode === 'schedule' ? 'active' : ''}`}
           onClick={() => setMode('schedule')}
         >
           Schedule
@@ -133,7 +133,7 @@ export function SleepCharts({
           type="button"
           role="tab"
           aria-selected={mode === 'duration'}
-          className={`seg-btn ${mode === 'duration' ? 'active' : ''}`}
+          className={`underline-tab ${mode === 'duration' ? 'active' : ''}`}
           onClick={() => setMode('duration')}
         >
           Hours
@@ -206,7 +206,7 @@ export function SleepCharts({
                     height={Math.max(4, barH)}
                     rx="3"
                     fill={scoreColor(score)}
-                    opacity={isSel ? 1 : 0.86}
+                    opacity={isSel ? 1 : 0.88}
                   />
                 )}
                 {showDayLbl && (

@@ -132,7 +132,6 @@ export function MoodCheckin({
   return (
     <>
       <div className="sheet-body">
-        {/* Primary inputs FIRST: 2 taps to rate Mood & Energy without scrolling */}
         <div>
           <span className="field-label">Mood</span>
           <div className="scale-row">
@@ -249,7 +248,7 @@ export function MoodCheckin({
           />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="sheet-meta-footer">
           <DateSelectorBar
             todayKey={todayKey}
             selectedDateKey={dateKey}
@@ -262,6 +261,7 @@ export function MoodCheckin({
             <input
               id="mood-time-input"
               type="time"
+              lang="en-GB"
               className="mood-time-input mono-num"
               value={timeValue}
               onChange={(e) => {

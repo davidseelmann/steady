@@ -76,12 +76,6 @@ export function StrengthLogger({
   return (
     <>
       <div className="sheet-body">
-        <DateSelectorBar
-          todayKey={todayKey}
-          selectedDateKey={dateKey}
-          onSelectDateKey={setDateKey}
-        />
-
         <div>
           <span className="field-label">Exercise</span>
           <div className="chip-group">
@@ -119,7 +113,7 @@ export function StrengthLogger({
         )}
 
         {selectedPreset.unit === 'seconds' && useLiveTimer ? (
-          <div className="timer-stage">
+          <div className="timer-stage-open">
             <span className="section-meta mono-num">
               {stopwatch.targetCompleted
                 ? `Goal ${formatDurationShort(amount)} reached`
@@ -147,11 +141,11 @@ export function StrengthLogger({
             </div>
           </div>
         ) : (
-          <div>
+          <div className="sheet-section-ruled">
             <span className="field-label">
               {selectedPreset.unit === 'reps' ? 'Reps per set' : 'Hold duration'}
             </span>
-            <div className="stepper-box">
+            <div className="stepper-row">
               <button
                 id="strength-minus-btn"
                 type="button"
@@ -199,6 +193,12 @@ export function StrengthLogger({
             ))}
           </div>
         </div>
+
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
       </div>
 
       <div className="sheet-footer">

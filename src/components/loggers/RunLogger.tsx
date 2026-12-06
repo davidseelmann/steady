@@ -45,12 +45,6 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
   return (
     <>
       <div className="sheet-body">
-        <DateSelectorBar
-          todayKey={todayKey}
-          selectedDateKey={dateKey}
-          onSelectDateKey={setDateKey}
-        />
-
         <div className="sets-inline-row">
           <span className="field-label" style={{ marginBottom: 0 }}>
             Duration
@@ -69,7 +63,7 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
         </div>
 
         {useTimer ? (
-          <div className="timer-stage">
+          <div className="timer-stage-open">
             <div className="timer-readout">{formatClockTimer(stopwatch.elapsedSec)}</div>
             <div className="timer-controls">
               <button
@@ -91,8 +85,8 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
             </div>
           </div>
         ) : (
-          <div>
-            <div className="chip-group" style={{ marginBottom: 10 }}>
+          <div className="sheet-section-ruled">
+            <div className="chip-group" style={{ marginBottom: 12 }}>
               {DURATION_PRESET_MINS.map((m) => (
                 <button
                   key={m}
@@ -104,7 +98,7 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
                 </button>
               ))}
             </div>
-            <div className="stepper-box">
+            <div className="stepper-row">
               <button
                 type="button"
                 className="stepper-btn mono-num"
@@ -115,6 +109,7 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
               </button>
               <div className="stepper-value-wrap">
                 <span className="stepper-value">{minutes}m</span>
+                <span className="stepper-unit">minutes</span>
               </div>
               <button
                 type="button"
@@ -161,6 +156,12 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
             maxLength={100}
           />
         </div>
+
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
       </div>
 
       <div className="sheet-footer">

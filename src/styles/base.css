@@ -19,17 +19,6 @@ body {
   overscroll-behavior-y: none;
 }
 
-/* Subtle organic paper texture on canvas */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.024;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 h1,
 h2,
 h3,
@@ -40,9 +29,9 @@ h4 {
 
 h1 {
   font-family: var(--font-display);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
 }
 
 h2,
@@ -50,7 +39,7 @@ h3,
 h4 {
   font-family: var(--font-sans);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   line-height: 1.25;
 }
 
@@ -80,7 +69,7 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink-primary);
+  outline: 2px solid var(--accent-signal);
   outline-offset: 2px;
 }
 
@@ -89,10 +78,8 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* Mobile-first open canvas app shell */
 .app-shell {
   position: relative;
-  z-index: 1;
   width: 100%;
   max-width: var(--app-max-width);
   min-height: 100dvh;
@@ -102,7 +89,7 @@ button:disabled {
   flex-direction: column;
   overflow-x: clip;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px);
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 18px);
 }
 
 @media (min-width: 540px) {
@@ -118,6 +105,10 @@ button:disabled {
   flex-direction: column;
 }
 
+.view-container.has-today-dock {
+  padding-bottom: 84px;
+}
+
 .view-container.has-sleep-dock {
-  padding-bottom: 138px;
+  padding-bottom: 118px;
 }

@@ -19,18 +19,21 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
-const MODAL_TITLES: Record<Exclude<LoggerModalType, null>, string> = {
-  strength: 'Home Bodyweight',
-  run: 'Unstructured Run',
-  stretch: 'Stretch & Mobility',
-  meditation: 'Meditate & Breathe',
-  mood: 'Mood Check-in',
-}
+type ActivityModalKind = 'strength' | 'run' | 'stretch' | 'meditation'
+
+const ACTIVITY_TABS: { id: ActivityModalKind; label: string }[] = [
+  { id: 'strength', label: 'Strength' },
+  { id: 'run', label: 'Run' },
+  { id: 'stretch', label: 'Stretch' },
+  { id: 'meditation', label: 'Meditate' },
+]
 
 export function App() {
   const store = useWellnessData()
   const [activeTab, setActiveTab] = useState<AppTab>('today')
-  const [activeModal, setActiveModal] = useState<LoggerModalType>(null)
+  const [prevTab, setPrevTab] = useState<Exclude<AppTab, 'settings'>>('today')
+  const [activeSheet, setActiveSheet] = useState<'activity' | 'mood' | null>(null)
+  const [activityKind, setActivityKind] = useState<ActivityModalKind>('strength')
   const [moodPreset, setMoodPreset] = useState<MoodCheckinPreset | null>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
 
@@ -55,16 +58,43 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
   }, [activeTab])
 
+  const handleSelectTab = (tab: AppTab) => {
+    if (store.toast && !store.toast.onUndo) {
+      store.dismissToast()
+    }
+    if (tab !== 'settings') {
+      setPrevTab(tab)
+    } else if (activeTab !== 'settings') {
+      setPrevTab(activeTab)
+    }
+    setActiveTab(tab)
+  }
+
+  const handleOpenSettings = () => {
+    if (store.toast && !store.toast.onUndo) {
+      store.dismissToast()
+    }
+    if (activeTab !== 'settings') {
+      setPrevTab(activeTab)
+    }
+    setActiveTab('settings')
+  }
+
   const handleOpenLogger = (modal: Exclude<LoggerModalType, null>) => {
     store.dismissToast()
-    setMoodPreset(null)
-    setActiveModal(modal)
+    if (modal === 'mood') {
+      setMoodPreset(null)
+      setActiveSheet('mood')
+      return
+    }
+    setActivityKind(modal)
+    setActiveSheet('activity')
   }
 
   const handleOpenMoodCheckin = (preset?: MoodCheckinPreset) => {
     store.dismissToast()
     setMoodPreset(preset ?? null)
-    setActiveModal('mood')
+    setActiveSheet('mood')
   }
 
   const handleQuickRepeat = async (act: ActivityEntry) => {
@@ -88,6 +118,14 @@ export function App() {
     return <div className="app-shell" aria-busy="true" />
   }
 
+  const sheetTitle = activeSheet === 'mood' ? 'Mood Check-in' : 'Log Activity'
+  const toastDockClass =
+    activeTab === 'sleep'
+      ? 'above-sleep-dock'
+      : activeTab === 'today'
+        ? 'above-today-dock'
+        : ''
+
   return (
     <div className="app-shell">
       {activeTab === 'today' && (
@@ -105,6 +143,8 @@ export function App() {
           onDeleteActivity={store.removeActivity}
           onDeleteMood={store.removeMood}
           onLoadSampleData={store.loadDemoData}
+          onOpenProgress={() => handleSelectTab('progress')}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -118,6 +158,7 @@ export function App() {
           onRemoveEvent={store.removeSleepEvent}
           onUpdateNightMeta={store.updateSleepNightMeta}
           onLoadSampleSleep={store.loadSampleSleepData}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -134,6 +175,7 @@ export function App() {
           onToggleRestDate={store.togglePlannedRestDate}
           onDeleteActivity={store.removeActivity}
           onDeleteMood={store.removeMood}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -145,6 +187,7 @@ export function App() {
           streak={store.streak}
           correlations={store.correlations}
           onLoadSampleData={store.loadDemoData}
+          onOpenSettings={handleOpenSettings}
         />
       )}
 
@@ -165,49 +208,69 @@ export function App() {
           onClearAllData={store.clearAllData}
           onImportBackup={store.importBackup}
           onErrorToast={store.showToast}
+          onBack={() => setActiveTab(prevTab)}
         />
       )}
 
-      <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+      <BottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
 
       <BottomSheet
-        isOpen={activeModal !== null}
-        title={activeModal ? MODAL_TITLES[activeModal] : ''}
-        onClose={() => setActiveModal(null)}
+        isOpen={activeSheet !== null}
+        title={sheetTitle}
+        onClose={() => setActiveSheet(null)}
+        headerSlot={
+          activeSheet === 'activity' ? (
+            <div className="underline-tabs sheet-tabs" role="tablist" aria-label="Activity type">
+              {ACTIVITY_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  id={`activity-tab-${t.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={activityKind === t.id}
+                  className={`underline-tab ${activityKind === t.id ? 'active' : ''}`}
+                  onClick={() => setActivityKind(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          ) : undefined
+        }
       >
-        {activeModal === 'strength' && (
+        {activeSheet === 'activity' && activityKind === 'strength' && (
           <StrengthLogger
             todayKey={store.todayKey}
             presets={store.strengthPresets}
             recentActivities={store.activities}
             onLog={store.logActivity}
-            onDone={() => setActiveModal(null)}
+            onDone={() => setActiveSheet(null)}
           />
         )}
-        {activeModal === 'run' && (
+        {activeSheet === 'activity' && activityKind === 'run' && (
           <RunLogger
             todayKey={store.todayKey}
             onLog={store.logActivity}
-            onDone={() => setActiveModal(null)}
+            onDone={() => setActiveSheet(null)}
           />
         )}
-        {activeModal === 'stretch' && (
+        {activeSheet === 'activity' && activityKind === 'stretch' && (
           <StretchLogger
             todayKey={store.todayKey}
             presets={store.stretchPresets}
             onLog={store.logActivity}
-            onDone={() => setActiveModal(null)}
+            onDone={() => setActiveSheet(null)}
           />
         )}
-        {activeModal === 'meditation' && (
+        {activeSheet === 'activity' && activityKind === 'meditation' && (
           <MeditateLogger
             todayKey={store.todayKey}
             presets={store.meditationPresets}
             onLog={store.logActivity}
-            onDone={() => setActiveModal(null)}
+            onDone={() => setActiveSheet(null)}
           />
         )}
-        {activeModal === 'mood' && (
+        {activeSheet === 'mood' && (
           <MoodCheckin
             todayKey={store.todayKey}
             activities={store.activities}
@@ -216,7 +279,7 @@ export function App() {
             onLogMood={store.logMood}
             onDone={() => {
               setMoodPreset(null)
-              setActiveModal(null)
+              setActiveSheet(null)
             }}
           />
         )}
@@ -224,7 +287,7 @@ export function App() {
 
       {store.toast && (
         <div
-          className={`toast-banner ${activeTab === 'sleep' ? 'above-sleep-dock' : ''}`}
+          className={`toast-banner ${toastDockClass}`}
           role="status"
           aria-live="polite"
           onClick={() => store.dismissToast()}

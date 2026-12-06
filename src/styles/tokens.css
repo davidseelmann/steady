@@ -1,128 +1,130 @@
 :root {
-  /* Field Notebook & Pocket Instrument — Warm Paper Light */
-  --bg-studio: hsl(40, 22%, 88%);
-  --bg-app: hsl(42, 31%, 94%);
-  --bg-surface: hsl(42, 54%, 98%);
-  --bg-elevated: hsl(42, 56%, 98.5%);
-  --bg-recessed: hsl(40, 24%, 89%);
-  --bg-recessed-hover: hsl(40, 22%, 85%);
-  --bg-subtle: hsl(40, 24%, 89%);
-  --bg-subtle-hover: hsl(40, 22%, 85%);
-  --bg-sheet-backdrop: hsla(30, 22%, 10%, 0.48);
+  /* Swiss Pocket Chronograph — Crisp Warm-Neutral Instrument Light */
+  --bg-studio: #ecece8;
+  --bg-app: #f6f6f3;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-recessed: #eaeae5;
+  --bg-recessed-hover: #dfdfd9;
+  --bg-sheet-backdrop: rgba(15, 16, 18, 0.46);
 
   /* Ink Hierarchy (WCAG AA+) */
-  --ink-primary: hsl(30, 18%, 10%);
-  --ink-secondary: hsl(30, 11%, 32%);
-  --ink-muted: hsl(30, 9%, 44%);
-  --ink-inverse: hsl(42, 35%, 96%);
+  --ink-primary: #121314;
+  --ink-secondary: #4b4f55;
+  --ink-muted: #646970;
+  --ink-inverse: #f6f6f3;
 
-  /* Precision Hairlines & Restrained Elevation */
-  --hairline: hsla(30, 18%, 14%, 0.11);
-  --hairline-strong: hsla(30, 18%, 14%, 0.2);
-  --shadow-dock: 0 -2px 16px hsla(30, 24%, 10%, 0.06);
-  --shadow-elevated: 0 -8px 36px hsla(30, 24%, 10%, 0.16);
-  --shadow-toast: 0 8px 24px hsla(30, 24%, 10%, 0.2);
+  /* Precision Hairlines & Tactile Elevation */
+  --hairline: rgba(18, 19, 20, 0.09);
+  --hairline-strong: rgba(18, 19, 20, 0.18);
+  --shadow-dock: 0 -2px 18px rgba(18, 19, 20, 0.07);
+  --shadow-elevated: 0 -8px 36px rgba(18, 19, 20, 0.16);
+  --shadow-toast: 0 8px 24px rgba(18, 19, 20, 0.22);
 
-  /* Primary Interactive Accent (Solid Espresso Ink) */
-  --accent-primary: hsl(30, 18%, 11%);
-  --accent-primary-hover: hsl(30, 18%, 20%);
-  --accent-primary-ink: hsl(42, 40%, 96%);
+  /* Primary Ink & Single Functional Signal Accent (Vermilion) */
+  --accent-primary: #121314;
+  --accent-primary-hover: #242628;
+  --accent-primary-ink: #f6f6f3;
+  --accent-signal: #c84b29;
+  --accent-signal-strong: #a63b1d;
+  --accent-signal-soft: rgba(200, 75, 41, 0.11);
 
-  /* Semantic Domain Marks (Restrained, Functional Only) */
-  --move-solid: hsl(13, 56%, 48%);
-  --move-strong: hsl(13, 62%, 38%);
-  --move-soft: hsla(13, 56%, 48%, 0.12);
-  --move-track: hsla(13, 45%, 48%, 0.17);
+  /* Restrained Data-Encoding Tones (Charts, Timeline Blocks & Semantic Deltas Only) */
+  --move-solid: #c84b29;
+  --move-strong: #a63b1d;
+  --move-soft: rgba(200, 75, 41, 0.11);
+  --move-track: rgba(200, 75, 41, 0.18);
 
-  --restore-solid: hsl(148, 32%, 35%);
-  --restore-strong: hsl(148, 36%, 27%);
-  --restore-soft: hsla(148, 32%, 35%, 0.12);
-  --restore-track: hsla(148, 32%, 35%, 0.17);
+  --restore-solid: #256b4e;
+  --restore-strong: #1a4e38;
+  --restore-soft: rgba(37, 107, 78, 0.11);
+  --restore-track: rgba(37, 107, 78, 0.18);
 
-  --reflect-solid: hsl(38, 72%, 41%);
-  --reflect-strong: hsl(38, 76%, 31%);
-  --reflect-soft: hsla(38, 72%, 41%, 0.13);
-  --reflect-track: hsla(38, 72%, 41%, 0.18);
+  --reflect-solid: #a66914;
+  --reflect-strong: #7d4e0d;
+  --reflect-soft: rgba(166, 105, 20, 0.12);
+  --reflect-track: rgba(166, 105, 20, 0.19);
 
-  --sleep-solid: hsl(213, 42%, 38%);
-  --sleep-strong: hsl(213, 48%, 29%);
-  --sleep-soft: hsla(213, 42%, 38%, 0.12);
-  --sleep-track: hsla(213, 42%, 38%, 0.18);
+  --sleep-solid: #2d4f7c;
+  --sleep-strong: #1e385b;
+  --sleep-soft: rgba(45, 79, 124, 0.11);
+  --sleep-track: rgba(45, 79, 124, 0.18);
 
-  --freeze-solid: hsl(197, 34%, 40%);
-  --freeze-soft: hsla(197, 34%, 40%, 0.13);
-  --danger-solid: hsl(4, 56%, 46%);
-  --danger-soft: hsla(4, 56%, 46%, 0.11);
+  --freeze-solid: #3c6c7d;
+  --freeze-soft: rgba(60, 108, 125, 0.12);
+  --danger-solid: #b9382c;
+  --danger-soft: rgba(185, 56, 44, 0.10);
 
   /* Typography */
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Tight Geometric Radii */
+  /* Crisp Geometric Radii */
   --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 12px;
+  --radius-sm: 8px;
+  --radius-md: 11px;
   --radius-lg: 16px;
-  --radius-xl: 22px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
 
-  /* Layout Rhythm & Mobile Ergonomics */
+  /* Mobile Ergonomics & Spacing Rhythm */
   --gutter: 16px;
   --tap-min: 44px;
   --app-max-width: 480px;
-  --bottom-nav-height: 62px;
+  --bottom-nav-height: 58px;
 }
 
 [data-theme='dark'] {
-  /* Warm Obsidian Dark — Zero Purple, High-Craft Instrument */
-  --bg-studio: hsl(100, 6%, 5%);
-  --bg-app: hsl(100, 6%, 7.5%);
-  --bg-surface: hsl(100, 6%, 11%);
-  --bg-elevated: hsl(100, 6%, 11.5%);
-  --bg-recessed: hsl(100, 5%, 15%);
-  --bg-recessed-hover: hsl(100, 5%, 19%);
-  --bg-subtle: hsl(100, 5%, 15%);
-  --bg-subtle-hover: hsl(100, 5%, 19%);
-  --bg-sheet-backdrop: hsla(100, 10%, 3%, 0.72);
+  /* 2 AM Nursery-Safe Matte Charcoal — Zero Purple */
+  --bg-studio: #070809;
+  --bg-app: #0d0e10;
+  --bg-surface: #16181b;
+  --bg-elevated: #16181b;
+  --bg-recessed: #1f2227;
+  --bg-recessed-hover: #282c32;
+  --bg-sheet-backdrop: rgba(5, 6, 7, 0.74);
 
-  --ink-primary: hsl(40, 22%, 93%);
-  --ink-secondary: hsl(38, 10%, 71%);
-  --ink-muted: hsl(38, 8%, 56%);
-  --ink-inverse: hsl(100, 8%, 8%);
+  --ink-primary: #f2f3f0;
+  --ink-secondary: #a6abb2;
+  --ink-muted: #848a93;
+  --ink-inverse: #0d0e10;
 
-  --hairline: hsla(40, 22%, 92%, 0.10);
-  --hairline-strong: hsla(40, 22%, 92%, 0.18);
-  --shadow-dock: 0 -2px 20px hsla(0, 0%, 0%, 0.42);
-  --shadow-elevated: 0 -10px 40px hsla(0, 0%, 0%, 0.6);
-  --shadow-toast: 0 8px 28px hsla(0, 0%, 0%, 0.52);
+  --hairline: rgba(242, 243, 240, 0.09);
+  --hairline-strong: rgba(242, 243, 240, 0.18);
+  --shadow-dock: 0 -2px 22px rgba(0, 0, 0, 0.45);
+  --shadow-elevated: 0 -10px 40px rgba(0, 0, 0, 0.65);
+  --shadow-toast: 0 8px 28px rgba(0, 0, 0, 0.56);
 
-  --accent-primary: hsl(40, 28%, 91%);
-  --accent-primary-hover: hsl(40, 28%, 83%);
-  --accent-primary-ink: hsl(100, 8%, 8%);
+  --accent-primary: #f2f3f0;
+  --accent-primary-hover: #dcded9;
+  --accent-primary-ink: #0d0e10;
+  --accent-signal: #eb7452;
+  --accent-signal-strong: #f28e71;
+  --accent-signal-soft: rgba(235, 116, 82, 0.16);
 
-  --move-solid: hsl(14, 62%, 48%);
-  --move-strong: hsl(14, 72%, 68%);
-  --move-soft: hsla(14, 68%, 58%, 0.16);
-  --move-track: hsla(14, 52%, 58%, 0.22);
+  --move-solid: #d95b38;
+  --move-strong: #f28e71;
+  --move-soft: rgba(235, 116, 82, 0.17);
+  --move-track: rgba(235, 116, 82, 0.25);
 
-  --restore-solid: hsl(148, 34%, 39%);
-  --restore-strong: hsl(148, 46%, 64%);
-  --restore-soft: hsla(148, 36%, 50%, 0.16);
-  --restore-track: hsla(148, 36%, 50%, 0.22);
+  --restore-solid: #2e7d5c;
+  --restore-strong: #67c49b;
+  --restore-soft: rgba(79, 168, 130, 0.17);
+  --restore-track: rgba(79, 168, 130, 0.25);
 
-  --reflect-solid: hsl(40, 74%, 52%);
-  --reflect-strong: hsl(40, 84%, 68%);
-  --reflect-soft: hsla(40, 76%, 54%, 0.16);
-  --reflect-track: hsla(40, 76%, 54%, 0.22);
+  --reflect-solid: #c88421;
+  --reflect-strong: #ebb25e;
+  --reflect-soft: rgba(222, 159, 66, 0.18);
+  --reflect-track: rgba(222, 159, 66, 0.25);
 
-  --sleep-solid: hsl(213, 46%, 44%);
-  --sleep-strong: hsl(213, 66%, 72%);
-  --sleep-soft: hsla(213, 52%, 56%, 0.17);
-  --sleep-track: hsla(213, 52%, 56%, 0.24);
+  --sleep-solid: #3f6aa3;
+  --sleep-strong: #87b0e5;
+  --sleep-soft: rgba(90, 134, 191, 0.18);
+  --sleep-track: rgba(90, 134, 191, 0.25);
 
-  --freeze-solid: hsl(197, 46%, 60%);
-  --freeze-soft: hsla(197, 46%, 60%, 0.16);
-  --danger-solid: hsl(4, 70%, 64%);
-  --danger-soft: hsla(4, 70%, 64%, 0.16);
+  --freeze-solid: #69a8bf;
+  --freeze-soft: rgba(105, 168, 191, 0.17);
+  --danger-solid: #e36b60;
+  --danger-soft: rgba(227, 107, 96, 0.16);
 }

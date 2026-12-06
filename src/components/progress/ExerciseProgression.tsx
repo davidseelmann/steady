@@ -97,7 +97,7 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
       </div>
 
       {seriesList.length > 1 && (
-        <div className="chip-group" style={{ marginBottom: 14 }}>
+        <div className="scroll-strip" style={{ marginBottom: 14 }}>
           {seriesList.map((s) => (
             <button
               key={s.subtype}

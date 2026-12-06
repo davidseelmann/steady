@@ -1,4 +1,4 @@
-import { ChevronRight, RotateCw } from 'lucide-react'
+import { Plus, RotateCw, Smile } from 'lucide-react'
 import type {
   ActivityEntry,
   DailyRingsStatus,
@@ -29,6 +29,20 @@ interface TodayViewProps {
   onDeleteActivity: (id: string) => void
   onDeleteMood: (id: string) => void
   onLoadSampleData: () => void
+  onOpenProgress: () => void
+  onOpenSettings: () => void
+}
+
+function formatRepeatCompact(act: ActivityEntry): string {
+  const shortName = act.label
+    .replace(/^Bodyweight\s+/i, '')
+    .replace(/^Reverse\s+/i, '')
+    .replace(/^Glute\s+/i, '')
+    .replace(/\s+Hold$/i, '')
+  const qty = act.reps
+    ? `${act.sets && act.sets > 1 ? `${act.sets}×` : ''}${act.reps}`
+    : formatDurationShort(act.durationSec || 45)
+  return `${qty} ${shortName}`
 }
 
 export function TodayView({
@@ -45,19 +59,14 @@ export function TodayView({
   onDeleteActivity,
   onDeleteMood,
   onLoadSampleData,
+  onOpenProgress,
+  onOpenSettings,
 }: TodayViewProps) {
   const todayActivities = activities.filter((a) => a.dateKey === todayKey)
   const todayMoods = moods.filter((m) => m.dateKey === todayKey)
 
   const latestTodayActivity = todayActivities[0]
   const latestTodayMood = todayMoods[0]
-
-  const todayCounts = {
-    strength: todayActivities.filter((a) => a.category === 'strength').length,
-    run: todayActivities.filter((a) => a.category === 'run').length,
-    stretch: todayActivities.filter((a) => a.category === 'stretch').length,
-    meditation: todayActivities.filter((a) => a.category === 'meditation').length,
-  }
 
   const lastStrength = activities.find((a) => a.category === 'strength')
   const isBrandNew = activities.length === 0 && moods.length === 0
@@ -67,9 +76,17 @@ export function TodayView({
 
   return (
     <>
-      <HeaderStreak title="Today" userName={userName} showGreeting showStreak streak={streak} />
+      <HeaderStreak
+        title="Today"
+        userName={userName}
+        showGreeting
+        showStreak
+        streak={streak}
+        onStreakClick={onOpenProgress}
+        onOpenSettings={onOpenSettings}
+      />
 
-      <main className="view-container animate-view">
+      <main className="view-container animate-view has-today-dock">
         <WellnessRings
           rings={todayRings}
           level={level}
@@ -79,109 +96,9 @@ export function TodayView({
           onTapReflect={() => onOpenMoodCheckin()}
         />
 
-        {/* Direct Quick Log Ledger */}
-        <section className="band" aria-label="Log an entry">
-          <div className="section-header">
-            <h2 className="section-kicker">Log</h2>
-          </div>
-
-          <div className="action-ledger">
-            <button
-              id="open-strength-logger-btn"
-              type="button"
-              className="action-tile"
-              onClick={() => onOpenLogger('strength')}
-            >
-              <span className="action-tile-left">
-                <span className="action-tile-accent move" aria-hidden="true" />
-                <span className="action-tile-copy">
-                  <span className="action-tile-title">Strength</span>
-                  {todayCounts.strength > 0 && (
-                    <span className="action-tile-sub mono-num">{todayCounts.strength} today</span>
-                  )}
-                </span>
-              </span>
-              <ChevronRight size={16} className="action-tile-icon" />
-            </button>
-
-            <button
-              id="open-run-logger-btn"
-              type="button"
-              className="action-tile"
-              onClick={() => onOpenLogger('run')}
-            >
-              <span className="action-tile-left">
-                <span className="action-tile-accent move" aria-hidden="true" />
-                <span className="action-tile-copy">
-                  <span className="action-tile-title">Run</span>
-                  {todayCounts.run > 0 && (
-                    <span className="action-tile-sub mono-num">{todayCounts.run} today</span>
-                  )}
-                </span>
-              </span>
-              <ChevronRight size={16} className="action-tile-icon" />
-            </button>
-
-            <button
-              id="open-stretch-logger-btn"
-              type="button"
-              className="action-tile"
-              onClick={() => onOpenLogger('stretch')}
-            >
-              <span className="action-tile-left">
-                <span className="action-tile-accent restore" aria-hidden="true" />
-                <span className="action-tile-copy">
-                  <span className="action-tile-title">Stretch</span>
-                  {todayCounts.stretch > 0 && (
-                    <span className="action-tile-sub mono-num">{todayCounts.stretch} today</span>
-                  )}
-                </span>
-              </span>
-              <ChevronRight size={16} className="action-tile-icon" />
-            </button>
-
-            <button
-              id="open-meditation-logger-btn"
-              type="button"
-              className="action-tile"
-              onClick={() => onOpenLogger('meditation')}
-            >
-              <span className="action-tile-left">
-                <span className="action-tile-accent restore" aria-hidden="true" />
-                <span className="action-tile-copy">
-                  <span className="action-tile-title">Meditate</span>
-                  {todayCounts.meditation > 0 && (
-                    <span className="action-tile-sub mono-num">{todayCounts.meditation} today</span>
-                  )}
-                </span>
-              </span>
-              <ChevronRight size={16} className="action-tile-icon" />
-            </button>
-
-            <button
-              id="open-mood-logger-btn"
-              type="button"
-              className="action-tile span-full"
-              onClick={() => onOpenMoodCheckin()}
-            >
-              <span className="action-tile-left">
-                <span className="action-tile-accent reflect" aria-hidden="true" />
-                <span className="action-tile-copy">
-                  <span className="action-tile-title">Mood & Energy</span>
-                  <span className="action-tile-sub mono-num">
-                    {todayMoods.length === 0
-                      ? 'Not logged today'
-                      : `${todayMoods.length} check-in${todayMoods.length === 1 ? '' : 's'} today`}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight size={16} className="action-tile-icon" />
-            </button>
-          </div>
-
-          {/* Post-Activity Mood Reflection Nudge */}
-          {showReflectNudge && latestTodayActivity && (
-            <div className="inline-callout banner-surface">
+        {showReflectNudge && latestTodayActivity && (
+          <section className="band-tight" aria-label="Post-activity mood prompt">
+            <div className="inline-callout">
               <span className="inline-callout-text">
                 <strong>After {latestTodayActivity.label}:</strong> log how you feel
               </span>
@@ -199,34 +116,9 @@ export function TodayView({
                 Check in
               </button>
             </div>
-          )}
+          </section>
+        )}
 
-          {/* 1-Tap Repeat Last Home Exercise */}
-          {lastStrength && (
-            <div className="inline-callout">
-              <span className="inline-callout-text">
-                Repeat{' '}
-                <strong>
-                  {lastStrength.sets && lastStrength.sets > 1 ? `${lastStrength.sets}× ` : ''}
-                  {lastStrength.reps
-                    ? `${lastStrength.reps} ${lastStrength.label}`
-                    : `${formatDurationShort(lastStrength.durationSec || 45)} ${lastStrength.label}`}
-                </strong>
-              </span>
-              <button
-                id="one-tap-repeat-btn"
-                type="button"
-                className="pill-action-btn"
-                onClick={() => onQuickRepeat(lastStrength)}
-              >
-                <RotateCw size={14} strokeWidth={2.3} />
-                <span>Repeat</span>
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* Today's Timeline */}
         <section className="band" aria-label="Today's logged entries">
           <div className="section-header">
             <h2 className="section-kicker">Today’s Log</h2>
@@ -251,7 +143,7 @@ export function TodayView({
           />
 
           {isBrandNew && (
-            <div style={{ marginTop: 8 }}>
+            <div style={{ marginTop: 10 }}>
               <button
                 id="home-load-sample-btn"
                 type="button"
@@ -264,6 +156,44 @@ export function TodayView({
           )}
         </section>
       </main>
+
+      <aside className="today-bottom-dock" aria-label="Quick log bar">
+        <button
+          id="open-activity-logger-btn"
+          type="button"
+          className="today-dock-primary"
+          onClick={() => onOpenLogger('strength')}
+        >
+          <Plus size={17} strokeWidth={2.4} />
+          <span>{lastStrength ? 'Log' : 'Activity'}</span>
+        </button>
+
+        <button
+          id="open-mood-logger-btn"
+          type="button"
+          className="today-dock-secondary"
+          onClick={() => onOpenMoodCheckin()}
+        >
+          <Smile size={16} strokeWidth={2} />
+          <span>Mood</span>
+        </button>
+
+        {lastStrength && (
+          <button
+            id="one-tap-repeat-btn"
+            type="button"
+            className="today-dock-repeat"
+            onClick={() => onQuickRepeat(lastStrength)}
+            aria-label={`Repeat ${lastStrength.sets && lastStrength.sets > 1 ? `${lastStrength.sets} sets of ` : ''}${lastStrength.reps ? `${lastStrength.reps} ` : `${formatDurationShort(lastStrength.durationSec || 45)} `}${lastStrength.label}`}
+            title={`Repeat ${lastStrength.label}`}
+          >
+            <RotateCw size={14} strokeWidth={2.3} />
+            <span className="today-dock-repeat-text mono-num">
+              {formatRepeatCompact(lastStrength)}
+            </span>
+          </button>
+        )}
+      </aside>
     </>
   )
 }

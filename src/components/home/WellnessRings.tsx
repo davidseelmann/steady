@@ -17,61 +17,61 @@ export function WellnessRings({
   onTapRestore,
   onTapReflect,
 }: WellnessRingsProps) {
-  const outerR = 46
-  const midR = 36
-  const innerR = 26
+  const outerR = 34
+  const midR = 26
+  const innerR = 18
 
   const outerCirc = 2 * Math.PI * outerR
   const midCirc = 2 * Math.PI * midR
   const innerCirc = 2 * Math.PI * innerR
 
-  const movePct = rings.moveDone ? 1 : 0.05
-  const restorePct = rings.restoreDone ? 1 : 0.05
-  const reflectPct = rings.reflectDone ? 1 : 0.05
+  const movePct = rings.moveDone ? 1 : 0.06
+  const restorePct = rings.restoreDone ? 1 : 0.06
+  const reflectPct = rings.reflectDone ? 1 : 0.06
 
   return (
-    <section className="band" aria-label="Daily wellness rhythm">
+    <section className="band band-rhythm" aria-label="Daily wellness rhythm">
       <div className="rhythm-hero">
         <div className="rings-svg-wrap">
-          <svg width="108" height="108" viewBox="0 0 108 108" aria-hidden="true">
-            <g transform="rotate(-90 54 54)">
-              <circle cx="54" cy="54" r={outerR} fill="none" stroke="var(--move-track)" strokeWidth="6.5" />
+          <svg width="82" height="82" viewBox="0 0 82 82" aria-hidden="true">
+            <g transform="rotate(-90 41 41)">
+              <circle cx="41" cy="41" r={outerR} fill="none" stroke="var(--move-track)" strokeWidth="5.5" />
               <circle
                 className="ring-progress-circle"
-                cx="54"
-                cy="54"
+                cx="41"
+                cy="41"
                 r={outerR}
                 fill="none"
                 stroke="var(--move-solid)"
-                strokeWidth="6.5"
+                strokeWidth="5.5"
                 strokeLinecap="round"
                 strokeDasharray={outerCirc}
                 strokeDashoffset={outerCirc * (1 - movePct)}
               />
 
-              <circle cx="54" cy="54" r={midR} fill="none" stroke="var(--restore-track)" strokeWidth="6.5" />
+              <circle cx="41" cy="41" r={midR} fill="none" stroke="var(--restore-track)" strokeWidth="5.5" />
               <circle
                 className="ring-progress-circle"
-                cx="54"
-                cy="54"
+                cx="41"
+                cy="41"
                 r={midR}
                 fill="none"
                 stroke="var(--restore-solid)"
-                strokeWidth="6.5"
+                strokeWidth="5.5"
                 strokeLinecap="round"
                 strokeDasharray={midCirc}
                 strokeDashoffset={midCirc * (1 - restorePct)}
               />
 
-              <circle cx="54" cy="54" r={innerR} fill="none" stroke="var(--reflect-track)" strokeWidth="6.5" />
+              <circle cx="41" cy="41" r={innerR} fill="none" stroke="var(--reflect-track)" strokeWidth="5.5" />
               <circle
                 className="ring-progress-circle"
-                cx="54"
-                cy="54"
+                cx="41"
+                cy="41"
                 r={innerR}
                 fill="none"
                 stroke="var(--reflect-solid)"
-                strokeWidth="6.5"
+                strokeWidth="5.5"
                 strokeLinecap="round"
                 strokeDasharray={innerCirc}
                 strokeDashoffset={innerCirc * (1 - reflectPct)}

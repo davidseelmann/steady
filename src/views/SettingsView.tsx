@@ -36,6 +36,7 @@ interface SettingsViewProps {
   onClearAllData: () => Promise<void>
   onImportBackup: (backup: WellnessBackupV1) => Promise<void>
   onErrorToast: (msg: string) => void
+  onBack: () => void
 }
 
 export function SettingsView({
@@ -53,13 +54,16 @@ export function SettingsView({
   onClearAllData,
   onImportBackup,
   onErrorToast,
+  onBack,
 }: SettingsViewProps) {
   const [nameDraft, setNameDraft] = useState(settings.userName)
   const [newExName, setNewExName] = useState('')
   const [newExUnit, setNewExUnit] = useState<ExerciseUnit>('reps')
   const [confirmClear, setConfirmClear] = useState(false)
+  const [confirmLoadSample, setConfirmLoadSample] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const totalRecords = activities.length + moods.length + sleepNights.length
 
   const handleAddExercise = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -97,10 +101,9 @@ export function SettingsView({
 
   return (
     <>
-      <HeaderStreak title="Settings" />
+      <HeaderStreak title="Settings" onBack={onBack} />
 
       <main className="view-container animate-view">
-        {/* Profile & Theme */}
         <section className="band" aria-label="Appearance and profile">
           <div className="section-header">
             <h2 className="section-kicker">Profile & Theme</h2>
@@ -129,13 +132,13 @@ export function SettingsView({
 
             <div>
               <span className="field-label">Theme</span>
-              <div className="seg-control full-width" role="group" aria-label="Color theme">
+              <div className="inline-pill-pair three-up" role="group" aria-label="Color theme">
                 {(['system', 'light', 'dark'] as ThemePreference[]).map((th) => (
                   <button
                     key={th}
                     id={`theme-btn-${th}`}
                     type="button"
-                    className={`seg-btn ${settings.theme === th ? 'active' : ''}`}
+                    className={`inline-pill-btn ${settings.theme === th ? 'selected' : ''}`}
                     onClick={() => onUpdateSettings({ theme: th })}
                   >
                     {th === 'system' ? 'Auto' : th === 'light' ? 'Light' : 'Dark'}
@@ -146,7 +149,6 @@ export function SettingsView({
           </div>
         </section>
 
-        {/* Custom Home Exercises */}
         <section className="band" aria-label="Custom exercises">
           <div className="section-header">
             <h2 className="section-kicker">Custom Exercises</h2>
@@ -163,17 +165,17 @@ export function SettingsView({
               maxLength={40}
             />
             <div className="sets-inline-row">
-              <div className="seg-control">
+              <div className="inline-pill-pair">
                 <button
                   type="button"
-                  className={`seg-btn ${newExUnit === 'reps' ? 'active' : ''}`}
+                  className={`inline-pill-btn ${newExUnit === 'reps' ? 'selected' : ''}`}
                   onClick={() => setNewExUnit('reps')}
                 >
                   Reps
                 </button>
                 <button
                   type="button"
-                  className={`seg-btn ${newExUnit === 'seconds' ? 'active' : ''}`}
+                  className={`inline-pill-btn ${newExUnit === 'seconds' ? 'selected' : ''}`}
                   onClick={() => setNewExUnit('seconds')}
                 >
                   Hold
@@ -215,12 +217,11 @@ export function SettingsView({
           )}
         </section>
 
-        {/* Data & Backup */}
         <section className="band" aria-label="Data and backup">
           <div className="section-header">
             <h2 className="section-kicker">Local Data & Backup</h2>
             <span className="section-meta mono-num">
-              {activities.length + moods.length + sleepNights.length} records
+              {totalRecords} records
             </span>
           </div>
 
@@ -259,21 +260,41 @@ export function SettingsView({
               onChange={handleFileChange}
             />
 
-            <button
-              id="settings-load-demo-btn"
-              type="button"
-              className="secondary-btn"
-              onClick={onLoadDemoData}
-            >
-              <span>Load Sample</span>
-            </button>
+            {!confirmLoadSample ? (
+              <button
+                id="settings-load-demo-btn"
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  setConfirmClear(false)
+                  if (totalRecords > 0) {
+                    setConfirmLoadSample(true)
+                  } else {
+                    void onLoadDemoData()
+                  }
+                }}
+              >
+                <span>Load Sample</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setConfirmLoadSample(false)}
+              >
+                Cancel Sample
+              </button>
+            )}
 
             {!confirmClear ? (
               <button
                 id="clear-data-btn"
                 type="button"
                 className="secondary-btn danger-btn"
-                onClick={() => setConfirmClear(true)}
+                onClick={() => {
+                  setConfirmLoadSample(false)
+                  setConfirmClear(true)
+                }}
               >
                 <Trash2 size={15} />
                 <span>Clear Data</span>
@@ -288,6 +309,21 @@ export function SettingsView({
               </button>
             )}
           </div>
+
+          {confirmLoadSample && (
+            <button
+              id="confirm-load-sample-btn"
+              type="button"
+              className="primary-submit-btn"
+              style={{ marginTop: 10 }}
+              onClick={async () => {
+                await onLoadDemoData()
+                setConfirmLoadSample(false)
+              }}
+            >
+              Replace {totalRecords} records with sample data
+            </button>
+          )}
 
           {confirmClear && (
             <button
@@ -305,7 +341,6 @@ export function SettingsView({
           )}
         </section>
 
-        {/* Offline Install Footer */}
         <section className="band" aria-label="Install app">
           <div className="section-header">
             <h2 className="section-kicker">Install Offline</h2>

@@ -156,12 +156,6 @@ export function MeditateLogger({ todayKey, presets, onLog, onDone }: MeditateLog
   return (
     <>
       <div className="sheet-body">
-        <DateSelectorBar
-          todayKey={todayKey}
-          selectedDateKey={dateKey}
-          onSelectDateKey={setDateKey}
-        />
-
         <div>
           <span className="field-label">Practice</span>
           <div className="chip-group">
@@ -197,7 +191,7 @@ export function MeditateLogger({ todayKey, presets, onLog, onDone }: MeditateLog
           </div>
         </div>
 
-        <div className="timer-stage">
+        <div className="timer-stage-open">
           <span className="section-meta">
             {stopwatch.targetCompleted ? 'Session complete' : breath.cadenceLabel}
           </span>
@@ -274,6 +268,12 @@ export function MeditateLogger({ todayKey, presets, onLog, onDone }: MeditateLog
             )}
           </div>
         </div>
+
+        <DateSelectorBar
+          todayKey={todayKey}
+          selectedDateKey={dateKey}
+          onSelectDateKey={setDateKey}
+        />
       </div>
 
       <div className="sheet-footer">

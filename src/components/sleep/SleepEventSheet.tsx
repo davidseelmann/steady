@@ -1,18 +1,8 @@
 import { useEffect, useState } from 'react'
-import {
-  BedDouble,
-  CircleStop,
-  CloudSun,
-  DoorClosed,
-  Footprints,
-  Moon,
-  Sun,
-  Sunrise,
-  Trash2,
-} from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import type { SleepEvent, SleepEventType } from '../../types/wellness'
 import { SLEEP_EVENT_META } from '../../db/seedPresets'
-import { addDays, toLocalDateKey } from '../../domain/dateUtils'
+import { addDays, formatTime24h, toLocalDateKey } from '../../domain/dateUtils'
 import {
   dateAndTimeToTimestamp,
   timestampToTimeInput,
@@ -30,15 +20,15 @@ interface SleepEventSheetProps {
   onClose: () => void
 }
 
-const EVENT_TYPES: { id: SleepEventType; icon: typeof Moon }[] = [
-  { id: 'nap_start', icon: CloudSun },
-  { id: 'nap_end', icon: Sunrise },
-  { id: 'went_to_room', icon: DoorClosed },
-  { id: 'carried', icon: Footprints },
-  { id: 'carried_end', icon: CircleStop },
-  { id: 'fell_asleep', icon: Moon },
-  { id: 'woke_up', icon: BedDouble },
-  { id: 'morning_wake', icon: Sun },
+const EVENT_TYPES: SleepEventType[] = [
+  'nap_start',
+  'nap_end',
+  'went_to_room',
+  'carried',
+  'carried_end',
+  'fell_asleep',
+  'woke_up',
+  'morning_wake',
 ]
 
 export function SleepEventSheet({
@@ -110,6 +100,7 @@ export function SleepEventSheet({
 
   const today = toLocalDateKey()
   const yesterday = addDays(today, -1)
+  const previewTs = dateAndTimeToTimestamp(dateKey, timeStr)
 
   return (
     <BottomSheet
@@ -147,7 +138,7 @@ export function SleepEventSheet({
       <div>
         <span className="field-label">Event</span>
         <div className="sleep-type-grid">
-          {EVENT_TYPES.map(({ id, icon: Icon }) => {
+          {EVENT_TYPES.map((id) => {
             const selected = type === id
             return (
               <button
@@ -156,7 +147,6 @@ export function SleepEventSheet({
                 className={`sleep-type-option ${selected ? 'selected' : ''}`}
                 onClick={() => setType(id)}
               >
-                <Icon size={16} />
                 <span>{SLEEP_EVENT_META[id].shortLabel}</span>
               </button>
             )
@@ -165,10 +155,24 @@ export function SleepEventSheet({
       </div>
 
       <div>
-        <label className="field-label" htmlFor="sleep-event-date">
-          Date
-        </label>
-        <div className="sleep-time-row">
+        <div className="sets-inline-row" style={{ marginBottom: 8 }}>
+          <label className="field-label" htmlFor="sleep-event-time" style={{ marginBottom: 0 }}>
+            Time · <span className="mono-num">{formatTime24h(previewTs)}</span>
+          </label>
+          <button type="button" className="inline-pill-btn" onClick={handleSetNow}>
+            Now
+          </button>
+        </div>
+        <div className="sleep-inline-inputs">
+          <input
+            id="sleep-event-time"
+            type="time"
+            lang="en-GB"
+            className="text-input mono-num"
+            value={timeStr}
+            onChange={(e) => setTimeStr(e.target.value)}
+            required
+          />
           <input
             id="sleep-event-date"
             type="date"
@@ -176,41 +180,9 @@ export function SleepEventSheet({
             value={dateKey}
             max={today}
             onChange={(e) => e.target.value && setDateKey(e.target.value)}
+            aria-label="Date"
             required
           />
-          <button
-            type="button"
-            className={`choice-chip ${dateKey === yesterday ? 'selected' : ''}`}
-            onClick={() => setDateKey(yesterday)}
-          >
-            Yest
-          </button>
-          <button
-            type="button"
-            className={`choice-chip ${dateKey === today ? 'selected' : ''}`}
-            onClick={() => setDateKey(today)}
-          >
-            Today
-          </button>
-        </div>
-      </div>
-
-      <div>
-        <label className="field-label" htmlFor="sleep-event-time">
-          Time
-        </label>
-        <div className="sleep-time-row">
-          <input
-            id="sleep-event-time"
-            type="time"
-            className="text-input mono-num"
-            value={timeStr}
-            onChange={(e) => setTimeStr(e.target.value)}
-            required
-          />
-          <button type="button" className="choice-chip" onClick={handleSetNow}>
-            Now
-          </button>
         </div>
         <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
           {[-15, -5, -1, 1, 5, 15].map((delta) => (
@@ -224,22 +196,38 @@ export function SleepEventSheet({
             </button>
           ))}
         </div>
+        <div className="inline-pill-pair" style={{ marginTop: 8 }}>
+          <button
+            type="button"
+            className={`inline-pill-btn ${dateKey === yesterday ? 'selected' : ''}`}
+            onClick={() => setDateKey(yesterday)}
+          >
+            Yesterday
+          </button>
+          <button
+            type="button"
+            className={`inline-pill-btn ${dateKey === today ? 'selected' : ''}`}
+            onClick={() => setDateKey(today)}
+          >
+            Today
+          </button>
+        </div>
       </div>
 
       {(type === 'fell_asleep' || type === 'nap_start') && (
-        <div>
-          <span className="field-label">Settling</span>
-          <div className="seg-control full-width" role="group" aria-label="Settling method">
+        <div className="pref-row">
+          <span className="pref-row-label">Settling</span>
+          <div className="inline-pill-pair" role="group" aria-label="Settling method">
             <button
               type="button"
-              className={`seg-btn ${!carried ? 'active-good' : ''}`}
+              className={`inline-pill-btn ${!carried ? 'active-good' : ''}`}
               onClick={() => setCarried(false)}
             >
               Solo
             </button>
             <button
               type="button"
-              className={`seg-btn ${carried ? 'active-alert' : ''}`}
+              className={`inline-pill-btn ${carried ? 'active-alert' : ''}`}
               onClick={() => setCarried(true)}
             >
               Walked

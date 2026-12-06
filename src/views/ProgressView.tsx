@@ -24,6 +24,7 @@ interface ProgressViewProps {
   onToggleRestDate: (dateKey: string) => void
   onDeleteActivity: (id: string) => void
   onDeleteMood: (id: string) => void
+  onOpenSettings: () => void
 }
 
 export function ProgressView({
@@ -38,13 +39,18 @@ export function ProgressView({
   onToggleRestDate,
   onDeleteActivity,
   onDeleteMood,
+  onOpenSettings,
 }: ProgressViewProps) {
   return (
     <>
-      <HeaderStreak title="Progress" showStreak streak={streak} />
+      <HeaderStreak
+        title="Progress"
+        showStreak
+        streak={streak}
+        onOpenSettings={onOpenSettings}
+      />
 
       <main className="view-container animate-view">
-        {/* Rolling 7-Day Snapshot */}
         <section className="band" aria-label="Past 7 days summary">
           <div className="section-header">
             <h2 className="section-kicker">Past 7 Days</h2>
