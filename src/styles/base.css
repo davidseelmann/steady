@@ -31,7 +31,7 @@ h1 {
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.08;
+  line-height: 1.1;
 }
 
 h2,
@@ -76,8 +76,12 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-signal);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
 }
 
 .mono-num {
@@ -91,18 +95,18 @@ button:disabled {
   max-width: var(--app-max-width);
   min-height: 100dvh;
   margin: 0 auto;
-  background-color: var(--bg-app);
+  background-color: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   overflow-x: clip;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 18px);
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 12px);
 }
 
 @media (min-width: 540px) {
   .app-shell {
-    border-left: 1px solid var(--hairline);
-    border-right: 1px solid var(--hairline);
+    border-left: 1px solid var(--rule);
+    border-right: 1px solid var(--rule);
   }
 }
 
@@ -112,10 +116,7 @@ button:disabled {
   flex-direction: column;
 }
 
-.view-container.has-today-dock {
-  padding-bottom: 92px;
-}
-
+.view-container.has-today-dock,
 .view-container.has-sleep-dock {
-  padding-bottom: 92px;
+  padding-bottom: 70px;
 }

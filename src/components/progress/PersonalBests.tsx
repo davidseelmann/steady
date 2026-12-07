@@ -5,6 +5,11 @@ interface PersonalBestsProps {
 }
 
 export function PersonalBests({ items }: PersonalBestsProps) {
+  const hasAnyBest = items.some((item) => item.valueLabel !== '—')
+  if (!hasAnyBest) {
+    return null
+  }
+
   return (
     <section className="band" aria-label="Personal bests and totals">
       <div className="section-header">

@@ -1,4 +1,4 @@
-import { CalendarRange, Compass, Moon, Sparkles } from 'lucide-react'
+import { Calendar, Moon, Sun, TrendingUp } from 'lucide-react'
 
 export type AppTab = 'today' | 'sleep' | 'progress' | 'insights' | 'settings'
 
@@ -8,11 +8,11 @@ interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
-  const items: { id: Exclude<AppTab, 'settings'>; label: string; icon: typeof Compass }[] = [
-    { id: 'today', label: 'Today', icon: Compass },
+  const items: { id: Exclude<AppTab, 'settings'>; label: string; icon: typeof Sun }[] = [
+    { id: 'today', label: 'Today', icon: Sun },
     { id: 'sleep', label: 'Sleep', icon: Moon },
-    { id: 'progress', label: 'Progress', icon: CalendarRange },
-    { id: 'insights', label: 'Insights', icon: Sparkles },
+    { id: 'progress', label: 'Progress', icon: Calendar },
+    { id: 'insights', label: 'Insights', icon: TrendingUp },
   ]
 
   return (
@@ -30,7 +30,7 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon size={20} strokeWidth={isActive ? 2.25 : 1.75} />
+              <Icon size={20} strokeWidth={isActive ? 2.2 : 1.75} />
               <span>{item.label}</span>
             </button>
           )

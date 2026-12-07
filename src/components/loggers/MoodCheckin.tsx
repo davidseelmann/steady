@@ -49,6 +49,13 @@ const ENERGY_LEVELS: { val: MoodScore; word: string }[] = [
   { val: 5, word: 'Vibrant' },
 ]
 
+const SHORT_CTX_LABELS: Record<MoodExerciseContext, string> = {
+  general: 'General',
+  before_exercise: 'Before',
+  after_exercise: 'After',
+  no_exercise: 'Rest day',
+}
+
 export function MoodCheckin({
   todayKey,
   activities,
@@ -134,13 +141,13 @@ export function MoodCheckin({
       <div className="sheet-body">
         <div>
           <span className="field-label">Mood</span>
-          <div className="scale-row">
+          <div className="seg-track cols-5">
             {MOOD_LEVELS.map((m) => (
               <button
                 key={m.val}
                 id={`mood-score-${m.val}`}
                 type="button"
-                className={`scale-btn ${mood === m.val ? 'selected' : ''}`}
+                className={`seg-btn scale-seg ${mood === m.val ? 'active-accent' : ''}`}
                 onClick={() => setMood(m.val)}
                 aria-pressed={mood === m.val}
               >
@@ -153,13 +160,13 @@ export function MoodCheckin({
 
         <div>
           <span className="field-label">Energy</span>
-          <div className="scale-row">
+          <div className="seg-track cols-5">
             {ENERGY_LEVELS.map((e) => (
               <button
                 key={e.val}
                 id={`energy-score-${e.val}`}
                 type="button"
-                className={`scale-btn ${energy === e.val ? 'selected' : ''}`}
+                className={`seg-btn scale-seg ${energy === e.val ? 'active-accent' : ''}`}
                 onClick={() => setEnergy(e.val)}
                 aria-pressed={energy === e.val}
               >
@@ -172,7 +179,7 @@ export function MoodCheckin({
 
         <div>
           <span className="field-label">Around exercise</span>
-          <div className="chip-group">
+          <div className="seg-track cols-4">
             {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
               const active = exerciseContext === opt.id
               return (
@@ -180,11 +187,11 @@ export function MoodCheckin({
                   key={opt.id}
                   id={`mood-ctx-${opt.id}`}
                   type="button"
-                  className={`choice-chip ${active ? 'selected' : ''}`}
+                  className={`seg-btn ${active ? 'active-accent' : ''}`}
                   onClick={() => handleSelectContext(opt.id)}
                   aria-pressed={active}
                 >
-                  {opt.label}
+                  {SHORT_CTX_LABELS[opt.id]}
                 </button>
               )
             })}
@@ -200,7 +207,7 @@ export function MoodCheckin({
                     <button
                       key={act.id}
                       type="button"
-                      className={`choice-chip ${selected ? 'selected' : ''}`}
+                      className={`tonal-chip ${selected ? 'selected' : ''}`}
                       onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
                       aria-pressed={selected}
                     >
@@ -222,7 +229,7 @@ export function MoodCheckin({
                 <button
                   key={tag.id}
                   type="button"
-                  className={`choice-chip ${active ? 'selected' : ''}`}
+                  className={`tonal-chip ${active ? 'selected' : ''}`}
                   onClick={() => toggleTag(tag.id)}
                   aria-pressed={active}
                 >

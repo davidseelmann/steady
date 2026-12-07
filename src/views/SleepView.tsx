@@ -94,7 +94,7 @@ interface SleepViewProps {
 
 type SleepTab = 'timeline' | 'log' | 'analysis'
 type FeedFilter = 'all' | 'naps' | 'night'
-type AnalysisLens = 'drivers' | 'simulator'
+type AnalysisLens = 'overview' | 'drivers' | 'simulator'
 
 function getEventToneClass(type: SleepEventType): string {
   if (type === 'nap_start') return 'restore'
@@ -161,7 +161,7 @@ export function SleepView({
   onOpenSettings,
 }: SleepViewProps) {
   const [activeTab, setActiveTab] = useState<SleepTab>('timeline')
-  const [analysisLens, setAnalysisLens] = useState<AnalysisLens>('drivers')
+  const [analysisLens, setAnalysisLens] = useState<AnalysisLens>('overview')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -409,6 +409,7 @@ export function SleepView({
             className="nursery-target-btn"
             onClick={() => {
               setActiveTab('analysis')
+              setAnalysisLens('overview')
               window.scrollTo({ top: 0, behavior: 'smooth' })
             }}
             aria-label={`Tonight's target: ${playbook.liveTargetChip}`}
@@ -426,13 +427,13 @@ export function SleepView({
       <HeaderStreak title="Sleep" onOpenSettings={onOpenSettings} />
 
       <div className="sleep-subtab-wrap">
-        <div className="underline-tabs" role="tablist" aria-label="Sleep section view">
+        <div className="seg-track cols-3" role="tablist" aria-label="Sleep section view">
           <button
             id="sleep-mode-timeline"
             type="button"
             role="tab"
             aria-selected={activeTab === 'timeline'}
-            className={`underline-tab ${activeTab === 'timeline' ? 'active' : ''}`}
+            className={`seg-btn ${activeTab === 'timeline' ? 'active' : ''}`}
             onClick={() => setActiveTab('timeline')}
           >
             Timeline
@@ -442,7 +443,7 @@ export function SleepView({
             type="button"
             role="tab"
             aria-selected={activeTab === 'log'}
-            className={`underline-tab ${activeTab === 'log' ? 'active' : ''}`}
+            className={`seg-btn ${activeTab === 'log' ? 'active' : ''}`}
             onClick={() => setActiveTab('log')}
           >
             Log
@@ -452,7 +453,7 @@ export function SleepView({
             type="button"
             role="tab"
             aria-selected={activeTab === 'analysis'}
-            className={`underline-tab ${activeTab === 'analysis' ? 'active' : ''}`}
+            className={`seg-btn ${activeTab === 'analysis' ? 'active' : ''}`}
             onClick={() => setActiveTab('analysis')}
           >
             Analysis
@@ -487,7 +488,7 @@ export function SleepView({
             {dayStateRow}
             <section className="band" aria-label="Sleep log feed">
               {allSortedEvents.length > 0 && (
-                <div className="chip-group" style={{ marginBottom: 12 }}>
+                <div className="seg-track cols-3" style={{ marginBottom: 10 }}>
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -498,7 +499,7 @@ export function SleepView({
                     <button
                       key={f.id}
                       type="button"
-                      className={`choice-chip ${feedFilter === f.id ? 'selected' : ''}`}
+                      className={`seg-btn ${feedFilter === f.id ? 'active' : ''}`}
                       onClick={() => setFeedFilter(f.id)}
                     >
                       {f.label}
@@ -595,12 +596,12 @@ export function SleepView({
 
                           {isExpanded && (
                             <div className="sleep-inline-editor">
-                              <div className="sleep-nudge-bar">
+                              <div className="nudge-rail">
                                 {[-15, -5, -1, 1, 5, 15].map((delta) => (
                                   <button
                                     key={delta}
                                     type="button"
-                                    className="sleep-nudge-btn mono-num"
+                                    className="nudge-btn mono-num"
                                     onClick={() => handleNudgeEventTime(ev, delta)}
                                   >
                                     {delta > 0 ? `+${delta}m` : `${delta}m`}
@@ -630,13 +631,14 @@ export function SleepView({
                               <div className="sets-inline-row">
                                 {methodTarget ? (
                                   <div
-                                    className="inline-pill-pair"
+                                    className="seg-track cols-2 inline-compact"
+                                    style={{ width: 176 }}
                                     role="group"
                                     aria-label="Settling method"
                                   >
                                     <button
                                       type="button"
-                                      className={`inline-pill-btn ${!methodTarget.carried ? 'active-good' : ''}`}
+                                      className={`seg-btn ${!methodTarget.carried ? 'active-good' : ''}`}
                                       onClick={() =>
                                         handleSetEventCarried(methodTarget.id, false)
                                       }
@@ -645,7 +647,7 @@ export function SleepView({
                                     </button>
                                     <button
                                       type="button"
-                                      className={`inline-pill-btn ${methodTarget.carried ? 'active-alert' : ''}`}
+                                      className={`seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
                                       onClick={() =>
                                         handleSetEventCarried(methodTarget.id, true)
                                       }
@@ -653,26 +655,26 @@ export function SleepView({
                                       Walked
                                     </button>
                                   </div>
-                                ) : (
-                                  <span />
-                                )}
+                                ) : null}
 
-                                <div style={{ display: 'flex', gap: 4 }}>
+                                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
                                   <button
                                     type="button"
-                                    className="icon-ghost-btn"
+                                    className="row-action-btn"
                                     onClick={() => handleEditEvent(ev)}
                                     aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
                                   >
-                                    <Pencil size={16} />
+                                    <Pencil size={14} />
+                                    <span>Edit</span>
                                   </button>
                                   <button
                                     type="button"
-                                    className="icon-ghost-btn danger"
+                                    className="row-action-btn danger"
                                     onClick={() => onRemoveEvent(ev.id)}
                                     aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
                                   >
-                                    <Trash2 size={16} />
+                                    <Trash2 size={14} />
+                                    <span>Delete</span>
                                   </button>
                                 </div>
                               </div>
@@ -701,136 +703,158 @@ export function SleepView({
 
         {activeTab === 'analysis' && (
           <>
-            <SleepOptimizerPanel
-              analytics={analytics}
-              recommendations={playbook.recommendations}
-              mode="overview"
-              onLoadSampleSleep={onLoadSampleSleep}
-            />
-
-            {analytics.nightsTracked > 0 && (
+            {!analytics.factorModel.ready ? (
+              <SleepOptimizerPanel
+                analytics={analytics}
+                recommendations={playbook.recommendations}
+                mode="overview"
+                onLoadSampleSleep={onLoadSampleSleep}
+              />
+            ) : (
               <>
-                <SleepCharts
-                  analytics={analytics}
-                  todayKey={todayKey}
-                  onSelectNight={handleOpenNightFromChart}
-                />
-
-                <section className="band" aria-label="Deep sleep analysis">
-                  <div
-                    className="underline-tabs"
-                    role="tablist"
-                    aria-label="Sleep analysis lens"
-                    style={{ marginBottom: 16 }}
-                  >
+                <div className="band-tight">
+                  <div className="seg-track cols-3" role="tablist" aria-label="Sleep analysis lens">
+                    <button
+                      id="sleep-analysis-overview"
+                      type="button"
+                      role="tab"
+                      aria-selected={analysisLens === 'overview'}
+                      className={`seg-btn ${analysisLens === 'overview' ? 'active' : ''}`}
+                      onClick={() => setAnalysisLens('overview')}
+                    >
+                      Overview
+                    </button>
                     <button
                       id="sleep-dive-drivers"
                       type="button"
                       role="tab"
                       aria-selected={analysisLens === 'drivers'}
-                      className={`underline-tab ${analysisLens === 'drivers' ? 'active' : ''}`}
+                      className={`seg-btn ${analysisLens === 'drivers' ? 'active' : ''}`}
                       onClick={() => setAnalysisLens('drivers')}
                     >
-                      Drivers &amp; Windows
+                      Drivers
                     </button>
                     <button
                       id="sleep-dive-sim"
                       type="button"
                       role="tab"
                       aria-selected={analysisLens === 'simulator'}
-                      className={`underline-tab ${analysisLens === 'simulator' ? 'active' : ''}`}
+                      className={`seg-btn ${analysisLens === 'simulator' ? 'active' : ''}`}
                       onClick={() => setAnalysisLens('simulator')}
                     >
-                      What-If Tonight
+                      What-If
                     </button>
                   </div>
+                </div>
 
-                  {analysisLens === 'drivers' && (
-                    <div className="settings-stack" style={{ gap: 20 }}>
-                      <div>
-                        <div className="section-header">
-                          <h3 className="section-kicker">Median Benchmarks</h3>
-                          <span className="section-meta mono-num">
-                            {analytics.nightsWithSleep} nights
-                          </span>
-                        </div>
+                {analysisLens === 'overview' && (
+                  <>
+                    <SleepOptimizerPanel
+                      analytics={analytics}
+                      recommendations={playbook.recommendations}
+                      mode="overview"
+                      onLoadSampleSleep={onLoadSampleSleep}
+                    />
 
-                        <div className="metric-rail cols-3 grid-2row">
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianTotalSleepMin !== null
-                                ? formatSleepDuration(analytics.medianTotalSleepMin)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">Night sleep</span>
-                          </div>
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianPreBedWakeWindowMin !== null
-                                ? formatSleepDuration(analytics.medianPreBedWakeWindowMin)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">Pre-bed WW</span>
-                          </div>
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianTotalNapMin !== null
-                                ? formatSleepDuration(analytics.medianTotalNapMin)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">Day naps</span>
-                          </div>
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianBedtimeMin !== null
-                                ? formatNightMinutes24h(analytics.medianBedtimeMin)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">In room</span>
-                          </div>
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianOnsetLatencyMin !== null
-                                ? formatSleepDuration(analytics.medianOnsetLatencyMin)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">To sleep</span>
-                          </div>
-                          <div className="metric-cell">
-                            <span className="metric-val">
-                              {analytics.medianNightWakings !== null
-                                ? analytics.medianNightWakings.toFixed(1)
-                                : '—'}
-                            </span>
-                            <span className="metric-lbl">Wakings</span>
-                          </div>
-                        </div>
+                    <SleepCharts
+                      analytics={analytics}
+                      todayKey={todayKey}
+                      onSelectNight={handleOpenNightFromChart}
+                    />
+
+                    <section className="band" aria-label="Median sleep benchmarks">
+                      <div className="section-header">
+                        <h3 className="section-kicker">Median Benchmarks</h3>
+                        <span className="section-meta tnum">
+                          {analytics.nightsWithSleep} nights
+                        </span>
                       </div>
 
-                      <SleepVariableAnalysis
-                        analytics={analytics}
-                        section="wake_dinner"
-                        onLoadSampleSleep={onLoadSampleSleep}
-                      />
+                      <div className="metric-rail cols-3 grid-2row">
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianTotalSleepMin !== null
+                              ? formatSleepDuration(analytics.medianTotalSleepMin)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">Night sleep</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianPreBedWakeWindowMin !== null
+                              ? formatSleepDuration(analytics.medianPreBedWakeWindowMin)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">Pre-bed WW</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianTotalNapMin !== null
+                              ? formatSleepDuration(analytics.medianTotalNapMin)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">Day naps</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianBedtimeMin !== null
+                              ? formatNightMinutes24h(analytics.medianBedtimeMin)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">In room</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianOnsetLatencyMin !== null
+                              ? formatSleepDuration(analytics.medianOnsetLatencyMin)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">To sleep</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="metric-val">
+                            {analytics.medianNightWakings !== null
+                              ? analytics.medianNightWakings.toFixed(1)
+                              : '—'}
+                          </span>
+                          <span className="metric-lbl">Wakings</span>
+                        </div>
+                      </div>
+                    </section>
+                  </>
+                )}
 
+                {analysisLens === 'drivers' && (
+                  <section className="band" aria-label="Sleep drivers and windows">
+                    <div className="settings-stack" style={{ gap: 20 }}>
                       <SleepOptimizerPanel
                         analytics={analytics}
                         recommendations={playbook.recommendations}
                         mode="factors"
                       />
 
+                      <div style={{ paddingTop: 14, borderTop: '1px solid var(--rule)' }}>
+                        <SleepVariableAnalysis
+                          analytics={analytics}
+                          section="wake_dinner"
+                          onLoadSampleSleep={onLoadSampleSleep}
+                        />
+                      </div>
+
                       <SleepVariableAnalysis analytics={analytics} section="impacts" />
                     </div>
-                  )}
+                  </section>
+                )}
 
-                  {analysisLens === 'simulator' && (
+                {analysisLens === 'simulator' && (
+                  <section className="band" aria-label="What-If tonight simulator">
                     <SleepOptimizerPanel
                       analytics={analytics}
                       recommendations={playbook.recommendations}
                       mode="simulator"
                     />
-                  )}
-                </section>
+                  </section>
+                )}
               </>
             )}
           </>
@@ -895,19 +919,19 @@ export function SleepView({
         <div className="pref-list">
           <div className="pref-row">
             <span className="pref-row-label">Health</span>
-            <div className="inline-pill-pair" role="group" aria-label="Health status">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Health status">
               <button
                 id="day-state-not-sick"
                 type="button"
-                className={`inline-pill-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
+                className={`seg-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
                 onClick={() => handleSetBinaryModifier('isSick', false)}
               >
-                Not sick
+                Healthy
               </button>
               <button
                 id="day-state-sick"
                 type="button"
-                className={`inline-pill-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
+                className={`seg-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
                 onClick={() => handleSetBinaryModifier('isSick', true)}
               >
                 Sick
@@ -917,7 +941,7 @@ export function SleepView({
 
           <div className="pref-row">
             <span className="pref-row-label">Setting</span>
-            <div className="inline-pill-pair" role="group" aria-label="Daycare or home">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Daycare or home">
               {DAY_SETTING_OPTIONS.map((opt) => {
                 const active = currentStateDay?.daySetting === opt.id
                 return (
@@ -925,7 +949,7 @@ export function SleepView({
                     key={opt.id}
                     id={`day-state-setting-${opt.id}`}
                     type="button"
-                    className={`inline-pill-btn ${active ? (opt.id === 'home' ? 'active-good' : 'selected') : ''}`}
+                    className={`seg-btn ${active ? (opt.id === 'home' ? 'active-good' : 'active-accent') : ''}`}
                     onClick={() => handleSetDaySetting(opt.id)}
                   >
                     {opt.label}
@@ -937,17 +961,17 @@ export function SleepView({
 
           <div className="pref-row">
             <span className="pref-row-label">Outdoors</span>
-            <div className="inline-pill-pair" role="group" aria-label="Active or outdoors">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Active or outdoors">
               <button
                 type="button"
-                className={`inline-pill-btn ${currentStateDay?.activeDay === false ? 'selected' : ''}`}
+                className={`seg-btn ${currentStateDay?.activeDay === false ? 'active-accent' : ''}`}
                 onClick={() => handleSetBinaryModifier('activeDay', false)}
               >
                 No
               </button>
               <button
                 type="button"
-                className={`inline-pill-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
+                className={`seg-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
                 onClick={() => handleSetBinaryModifier('activeDay', true)}
               >
                 Yes
@@ -957,7 +981,7 @@ export function SleepView({
 
           <div className="pref-row pref-row-stack">
             <span className="pref-row-label">Dinner</span>
-            <div className="inline-pill-pair three-up" role="group" aria-label="Dinner intake">
+            <div className="seg-track cols-3" role="group" aria-label="Dinner intake">
               {DINNER_INTAKE_OPTIONS.map((opt) => {
                 const active = currentStateDay?.dinnerIntake === opt.id
                 const activeClass =
@@ -965,13 +989,13 @@ export function SleepView({
                     ? 'active-good'
                     : opt.id === 'little'
                       ? 'active-alert'
-                      : 'selected'
+                      : 'active-accent'
                 return (
                   <button
                     key={opt.id}
                     id={`day-state-dinner-${opt.id}`}
                     type="button"
-                    className={`inline-pill-btn ${active ? activeClass : ''}`}
+                    className={`seg-btn ${active ? activeClass : ''}`}
                     onClick={() => handleSetDinnerIntake(opt.id)}
                   >
                     {opt.id === 'little' ? 'Little' : opt.label}
@@ -983,7 +1007,7 @@ export function SleepView({
 
           <div className="pref-row pref-row-stack">
             <span className="pref-row-label">Bath</span>
-            <div className="inline-pill-pair three-up" role="group" aria-label="Bath timing">
+            <div className="seg-track cols-3" role="group" aria-label="Bath timing">
               {BATH_TIME_OPTIONS.map((opt) => {
                 const active = resolveBathTime(currentStateDay) === opt.id
                 return (
@@ -991,7 +1015,7 @@ export function SleepView({
                     key={opt.id}
                     id={`day-state-bath-${opt.id}`}
                     type="button"
-                    className={`inline-pill-btn ${active ? (opt.id === 'afternoon' ? 'active-good' : 'selected') : ''}`}
+                    className={`seg-btn ${active ? (opt.id === 'afternoon' ? 'active-good' : 'active-accent') : ''}`}
                     onClick={() => handleSetBathTime(opt.id)}
                   >
                     {opt.label}
@@ -1004,14 +1028,14 @@ export function SleepView({
 
         <div>
           <span className="field-label">Bedtime mood</span>
-          <div className="scale-row">
+          <div className="seg-track cols-5">
             {DAUGHTER_MOOD_OPTIONS.map((opt) => {
               const selected = currentStateDay?.bedtimeMood === opt.score
               return (
                 <button
                   key={`bed_${opt.score}`}
                   type="button"
-                  className={`scale-btn ${selected ? 'selected' : ''}`}
+                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
                   aria-pressed={selected}
                   onClick={() => handleToggleMood('bedtimeMood', opt.score)}
                 >
@@ -1025,14 +1049,14 @@ export function SleepView({
 
         <div>
           <span className="field-label">Morning wake-up mood</span>
-          <div className="scale-row">
+          <div className="seg-track cols-5">
             {DAUGHTER_MOOD_OPTIONS.map((opt) => {
               const selected = currentStateDay?.morningMood === opt.score
               return (
                 <button
                   key={`am_${opt.score}`}
                   type="button"
-                  className={`scale-btn ${selected ? 'selected' : ''}`}
+                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
                   aria-pressed={selected}
                   onClick={() => handleToggleMood('morningMood', opt.score)}
                 >
@@ -1053,7 +1077,7 @@ export function SleepView({
                 <button
                   key={tag.id}
                   type="button"
-                  className={`choice-chip ${active ? 'selected' : ''}`}
+                  className={`tonal-chip ${active ? 'selected' : ''}`}
                   onClick={() => handleToggleTag(tag.id)}
                 >
                   {tag.label}

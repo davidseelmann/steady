@@ -16,11 +16,11 @@ export function DateSelectorBar({
   return (
     <div className="inline-date-row" role="group" aria-label="Entry date">
       <span className="inline-date-label">Date</span>
-      <div className="inline-pill-pair">
+      <div className="seg-track cols-2 inline-compact" style={{ width: 204 }}>
         <button
           id="log-date-today-btn"
           type="button"
-          className={`inline-pill-btn ${selectedDateKey === todayKey ? 'selected' : ''}`}
+          className={`seg-btn ${selectedDateKey === todayKey ? 'active-accent' : ''}`}
           onClick={() => onSelectDateKey(todayKey)}
         >
           Today
@@ -28,7 +28,7 @@ export function DateSelectorBar({
         <button
           id="log-date-yesterday-btn"
           type="button"
-          className={`inline-pill-btn ${selectedDateKey === yesterdayKey ? 'selected' : ''}`}
+          className={`seg-btn ${selectedDateKey === yesterdayKey ? 'active-accent' : ''}`}
           onClick={() => onSelectDateKey(yesterdayKey)}
         >
           Yesterday

@@ -227,12 +227,12 @@ export function SleepBlockSheet({
         <span className="block-sheet-range mono-num">
           {formatTime24h(draftStartTs)} – {block.isLive ? 'Now' : formatTime24h(draftEndTs)}
         </span>
-        <span className="block-sheet-dur mono-num">{formatSleepDuration(draftDurationMin)}</span>
+        <span className="block-sheet-dur tnum">{formatSleepDuration(draftDurationMin)}</span>
       </div>
 
       <div>
         <label className="field-label" htmlFor="block-start-time">
-          Start · <span className="mono-num">{formatTime24h(draftStartTs)}</span>
+          Start
         </label>
         <div className="sleep-inline-inputs">
           <input
@@ -252,12 +252,12 @@ export function SleepBlockSheet({
             aria-label="Start date"
           />
         </div>
-        <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+        <div className="nudge-rail" style={{ marginTop: 8 }}>
           {NUDGE_STEPS.map((delta) => (
             <button
               key={`s_${delta}`}
               type="button"
-              className="sleep-nudge-btn mono-num"
+              className="nudge-btn mono-num"
               onClick={() => nudgeStart(delta)}
             >
               {delta > 0 ? `+${delta}m` : `${delta}m`}
@@ -268,7 +268,7 @@ export function SleepBlockSheet({
 
       <div>
         <label className="field-label" htmlFor="block-end-time">
-          End{!block.isLive ? ` · ${formatTime24h(draftEndTs)}` : ''}
+          End
         </label>
         {block.isLive || !block.endEventId ? (
           <div className="sets-inline-row">
@@ -308,12 +308,12 @@ export function SleepBlockSheet({
                 aria-label="End date"
               />
             </div>
-            <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+            <div className="nudge-rail" style={{ marginTop: 8 }}>
               {NUDGE_STEPS.map((delta) => (
                 <button
                   key={`e_${delta}`}
                   type="button"
-                  className="sleep-nudge-btn mono-num"
+                  className="nudge-btn mono-num"
                   onClick={() => nudgeEnd(delta)}
                 >
                   {delta > 0 ? `+${delta}m` : `${delta}m`}
@@ -327,17 +327,17 @@ export function SleepBlockSheet({
       {(block.kind === 'sleep' || block.kind === 'nap') && (
         <div className="pref-row">
           <span className="pref-row-label">Settling</span>
-          <div className="inline-pill-pair" role="group" aria-label="Solo or walked">
+          <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Solo or walked">
             <button
               type="button"
-              className={`inline-pill-btn ${!carried ? 'active-good' : ''}`}
+              className={`seg-btn ${!carried ? 'active-good' : ''}`}
               onClick={() => setCarried(false)}
             >
               Solo
             </button>
             <button
               type="button"
-              className={`inline-pill-btn ${carried ? 'active-alert' : ''}`}
+              className={`seg-btn ${carried ? 'active-alert' : ''}`}
               onClick={() => setCarried(true)}
             >
               Walked
@@ -347,7 +347,7 @@ export function SleepBlockSheet({
       )}
 
       {canSplit && (
-        <div style={{ paddingTop: 10, borderTop: '1px solid var(--hairline)' }}>
+        <div style={{ paddingTop: 10, borderTop: '1px solid var(--rule)' }}>
           <button
             type="button"
             className="secondary-btn"
@@ -391,17 +391,17 @@ export function SleepBlockSheet({
               </div>
               <div className="pref-row">
                 <span className="pref-row-label">Settled back</span>
-                <div className="inline-pill-pair">
+                <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
                   <button
                     type="button"
-                    className={`inline-pill-btn ${!wakeBackCarried ? 'active-good' : ''}`}
+                    className={`seg-btn ${!wakeBackCarried ? 'active-good' : ''}`}
                     onClick={() => setWakeBackCarried(false)}
                   >
                     Solo
                   </button>
                   <button
                     type="button"
-                    className={`inline-pill-btn ${wakeBackCarried ? 'active-alert' : ''}`}
+                    className={`seg-btn ${wakeBackCarried ? 'active-alert' : ''}`}
                     onClick={() => setWakeBackCarried(true)}
                   >
                     Walked

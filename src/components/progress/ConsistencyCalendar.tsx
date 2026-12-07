@@ -85,7 +85,7 @@ export function ConsistencyCalendar({
     <section className="band" aria-label="28-day consistency calendar">
       <div className="section-header">
         <h2 className="section-kicker">28-Day Rhythm</h2>
-        <span className="section-meta mono-num">Best {streak.longestStreak}d</span>
+        <span className="section-meta tnum">Best {streak.longestStreak}d</span>
       </div>
 
       <div className="heatmap-grid">
@@ -133,7 +133,7 @@ export function ConsistencyCalendar({
         <span className="legend-swatch">
           <span
             className="swatch-box"
-            style={{ background: 'var(--restore-soft)', border: '1px solid var(--restore-track)' }}
+            style={{ background: 'var(--restore-soft)' }}
           />{' '}
           1
         </span>
@@ -143,7 +143,7 @@ export function ConsistencyCalendar({
         <span className="legend-swatch">
           <span
             className="swatch-box"
-            style={{ background: 'var(--freeze-soft)', border: '1.5px solid var(--freeze-solid)' }}
+            style={{ background: 'var(--freeze-soft)', border: '1px solid var(--freeze-solid)' }}
           />{' '}
           Shield
         </span>
@@ -175,7 +175,7 @@ export function ConsistencyCalendar({
                 <button
                   id="calendar-toggle-rest-btn"
                   type="button"
-                  className={`choice-chip ${isSelectedManualRest ? 'selected' : ''}`}
+                  className={`tonal-chip ${isSelectedManualRest ? 'selected' : ''}`}
                   onClick={() => onToggleRestDate(selectedKey)}
                 >
                   <Shield size={14} />

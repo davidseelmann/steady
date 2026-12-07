@@ -42,7 +42,7 @@ export function InsightsView({
         {isEmpty ? (
           <section className="band" aria-label="Insights empty state">
             <div className="empty-state">
-              <span className="section-kicker mono-num">0 / 5 mood days</span>
+              <span className="section-kicker tnum">0 / 5 mood days</span>
               <h2 className="empty-state-title">Patterns unlock after 5 check-in days</h2>
               <p className="empty-state-text">
                 Log mood and energy on Today — especially before and after movement — to see which habits lift your mood most.
@@ -79,10 +79,10 @@ export function InsightsView({
                       : ''}
                   </div>
                   <p className="shift-callout-sub">
-                    <strong className="mono-num">{pairedShift.beforeAvgMood.toFixed(1)}</strong> before →{' '}
-                    <strong className="mono-num">{pairedShift.afterAvgMood.toFixed(1)}</strong> after ·
+                    <strong className="tnum">{pairedShift.beforeAvgMood.toFixed(1)}</strong> before →{' '}
+                    <strong className="tnum">{pairedShift.afterAvgMood.toFixed(1)}</strong> after ·
                     lifted on{' '}
-                    <strong className="mono-num">
+                    <strong className="tnum">
                       {pairedShift.improvedMoodDays}/{pairedShift.pairedDays}
                     </strong>{' '}
                     {pairedShift.pairedDays === 1 ? 'day' : 'days'}
@@ -92,7 +92,7 @@ export function InsightsView({
 
               <div className="section-header">
                 <h2 className="section-kicker">Baseline</h2>
-                <span className="section-meta mono-num">
+                <span className="section-meta tnum">
                   {correlations.intraday.totalCheckins} check-in
                   {correlations.intraday.totalCheckins === 1 ? '' : 's'}
                 </span>
@@ -133,14 +133,14 @@ export function InsightsView({
             <section className="band" aria-label="Mood patterns">
               <div className="section-header">
                 <h2 className="section-kicker">Mood Patterns</h2>
-                <span className="section-meta mono-num">
+                <span className="section-meta tnum">
                   {correlations.intraday.multiCheckinDays} multi-log{' '}
                   {correlations.intraday.multiCheckinDays === 1 ? 'day' : 'days'}
                 </span>
               </div>
 
               <div
-                className="underline-tabs"
+                className="seg-track cols-2"
                 role="tablist"
                 aria-label="Mood pattern view"
                 style={{ marginBottom: 14 }}
@@ -150,7 +150,7 @@ export function InsightsView({
                   type="button"
                   role="tab"
                   aria-selected={patternTab === 'trend'}
-                  className={`underline-tab ${patternTab === 'trend' ? 'active' : ''}`}
+                  className={`seg-btn ${patternTab === 'trend' ? 'active' : ''}`}
                   onClick={() => setPatternTab('trend')}
                 >
                   14-Day Trend
@@ -160,7 +160,7 @@ export function InsightsView({
                   type="button"
                   role="tab"
                   aria-selected={patternTab === 'intraday'}
-                  className={`underline-tab ${patternTab === 'intraday' ? 'active' : ''}`}
+                  className={`seg-btn ${patternTab === 'intraday' ? 'active' : ''}`}
                   onClick={() => setPatternTab('intraday')}
                 >
                   By Time of Day

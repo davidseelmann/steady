@@ -60,7 +60,7 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
               <button
                 key={p.id}
                 type="button"
-                className={`choice-chip ${p.id === selected.id ? 'selected' : ''}`}
+                className={`tonal-chip ${p.id === selected.id ? 'selected' : ''}`}
                 onClick={() => handleSelect(p)}
               >
                 {p.name}
@@ -70,13 +70,28 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
         </div>
 
         <div>
-          <span className="field-label">Duration</span>
-          <div className="chip-group">
+          <div className="sets-inline-row" style={{ marginBottom: 7 }}>
+            <span className="field-label" style={{ marginBottom: 0 }}>
+              Duration
+            </span>
+            <button
+              type="button"
+              className={`tonal-chip ${showTimer ? 'selected' : ''}`}
+              onClick={() => {
+                stopwatch.reset()
+                setShowTimer((v) => !v)
+              }}
+            >
+              {showTimer ? 'Hide Timer' : 'Live Timer'}
+            </button>
+          </div>
+
+          <div className="seg-track cols-5">
             {STRETCH_MIN_PILLS.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+                className={`seg-btn tnum ${minutes === m ? 'active-accent' : ''}`}
                 onClick={() => {
                   stopwatch.reset()
                   setMinutes(m)
@@ -85,22 +100,12 @@ export function StretchLogger({ todayKey, presets, onLog, onDone }: StretchLogge
                 {m}m
               </button>
             ))}
-            <button
-              type="button"
-              className={`choice-chip ${showTimer ? 'selected' : ''}`}
-              onClick={() => {
-                stopwatch.reset()
-                setShowTimer((v) => !v)
-              }}
-            >
-              {showTimer ? 'Hide Timer' : 'Timer'}
-            </button>
           </div>
         </div>
 
         {showTimer && (
           <div className="timer-stage-open">
-            <span className="section-meta mono-num">
+            <span className="section-meta tnum">
               {stopwatch.targetCompleted ? 'Complete' : `Chime at ${minutes}:00`}
             </span>
             <div className="timer-readout">

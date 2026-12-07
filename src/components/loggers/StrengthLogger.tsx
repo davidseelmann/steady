@@ -84,7 +84,7 @@ export function StrengthLogger({
                 key={p.id}
                 id={`preset-chip-${p.id}`}
                 type="button"
-                className={`choice-chip ${p.id === selectedPreset.id ? 'selected' : ''}`}
+                className={`tonal-chip ${p.id === selectedPreset.id ? 'selected' : ''}`}
                 onClick={() => handleSelectPreset(p)}
               >
                 {p.name}
@@ -96,25 +96,37 @@ export function StrengthLogger({
         {selectedPreset.unit === 'seconds' && (
           <div className="sets-inline-row">
             <span className="field-label" style={{ marginBottom: 0 }}>
-              Hold Timer
+              Hold Entry
             </span>
-            <button
-              id="toggle-hold-stopwatch-btn"
-              type="button"
-              className={`choice-chip ${useLiveTimer ? 'selected' : ''}`}
-              onClick={() => {
-                stopwatch.reset()
-                setUseLiveTimer((v) => !v)
-              }}
-            >
-              {useLiveTimer ? 'Manual Entry' : 'Live Stopwatch'}
-            </button>
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
+              <button
+                type="button"
+                className={`seg-btn ${!useLiveTimer ? 'active' : ''}`}
+                onClick={() => {
+                  stopwatch.reset()
+                  setUseLiveTimer(false)
+                }}
+              >
+                Manual
+              </button>
+              <button
+                id="toggle-hold-stopwatch-btn"
+                type="button"
+                className={`seg-btn ${useLiveTimer ? 'active' : ''}`}
+                onClick={() => {
+                  stopwatch.reset()
+                  setUseLiveTimer(true)
+                }}
+              >
+                Timer
+              </button>
+            </div>
           </div>
         )}
 
         {selectedPreset.unit === 'seconds' && useLiveTimer ? (
           <div className="timer-stage-open">
-            <span className="section-meta mono-num">
+            <span className="section-meta tnum">
               {stopwatch.targetCompleted
                 ? `Goal ${formatDurationShort(amount)} reached`
                 : `Target ${formatDurationShort(amount)}`}
@@ -180,12 +192,12 @@ export function StrengthLogger({
 
         <div>
           <span className="field-label">Sets</span>
-          <div className="sets-grid-row">
+          <div className="seg-track cols-5">
             {[1, 2, 3, 4, 5].map((s) => (
               <button
                 key={s}
                 type="button"
-                className={`choice-chip mono-num ${sets === s ? 'selected' : ''}`}
+                className={`seg-btn tnum ${sets === s ? 'active-accent' : ''}`}
                 onClick={() => setSets(s)}
               >
                 {s}×

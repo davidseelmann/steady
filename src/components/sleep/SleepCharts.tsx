@@ -110,12 +110,12 @@ export function SleepCharts({
         </span>
       </div>
 
-      <div className="underline-tabs" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
+      <div className="seg-track cols-3" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
         <button
           type="button"
           role="tab"
           aria-selected={mode === 'score'}
-          className={`underline-tab ${mode === 'score' ? 'active' : ''}`}
+          className={`seg-btn ${mode === 'score' ? 'active' : ''}`}
           onClick={() => setMode('score')}
         >
           Score
@@ -124,7 +124,7 @@ export function SleepCharts({
           type="button"
           role="tab"
           aria-selected={mode === 'schedule'}
-          className={`underline-tab ${mode === 'schedule' ? 'active' : ''}`}
+          className={`seg-btn ${mode === 'schedule' ? 'active' : ''}`}
           onClick={() => setMode('schedule')}
         >
           Schedule
@@ -133,7 +133,7 @@ export function SleepCharts({
           type="button"
           role="tab"
           aria-selected={mode === 'duration'}
-          className={`underline-tab ${mode === 'duration' ? 'active' : ''}`}
+          className={`seg-btn ${mode === 'duration' ? 'active' : ''}`}
           onClick={() => setMode('duration')}
         >
           Hours
@@ -154,7 +154,7 @@ export function SleepCharts({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="var(--hairline-strong)"
+                  stroke="var(--rule-strong)"
                   strokeDasharray="3 3"
                 />
                 <text
@@ -253,7 +253,7 @@ export function SleepCharts({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="var(--hairline-strong)"
+                  stroke="var(--rule-strong)"
                   strokeDasharray="3 3"
                 />
                 <text
@@ -336,7 +336,7 @@ export function SleepCharts({
                         width={barW}
                         height={segH}
                         rx="3"
-                        fill={seg.carried ? 'var(--sleep-strong)' : 'var(--sleep-solid)'}
+                        fill="var(--sleep-solid)"
                         opacity={isSel ? 1 : 0.88}
                       />
                       {seg.carried && (
@@ -384,7 +384,7 @@ export function SleepCharts({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="var(--hairline-strong)"
+                  stroke="var(--rule-strong)"
                   strokeDasharray="3 3"
                 />
                 <text
@@ -490,7 +490,7 @@ export function SleepCharts({
               cx={p.x}
               cy={p.y}
               r="3"
-              fill="var(--bg-app)"
+              fill="var(--bg-canvas)"
               stroke="var(--reflect-solid)"
               strokeWidth="2"
             />
@@ -528,7 +528,7 @@ export function SleepCharts({
               <span
                 className="swatch-box"
                 style={{
-                  background: 'var(--sleep-strong)',
+                  background: 'var(--sleep-solid)',
                   borderTop: '2.5px solid var(--move-solid)',
                 }}
               />
@@ -569,7 +569,7 @@ export function SleepCharts({
                 ? formatSleepDuration(activeMetric.totalSleepMin)
                 : 'In progress'}
             </span>
-            <span className="timeline-meta mono-num">
+            <span className="timeline-meta tnum">
               {activeMetric.firstAsleepMin !== null
                 ? formatNightMinutes24h(activeMetric.firstAsleepMin)
                 : '—'}

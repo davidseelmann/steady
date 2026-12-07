@@ -14,8 +14,8 @@ export function CorrelationCards({ report, onLoadSampleData }: CorrelationCardsP
     return (
       <section className="band">
         <div className="section-header">
-          <h2 className="section-kicker">Habit–Mood Correlations</h2>
-          <span className="section-meta mono-num">{report.totalTrackedMoodDays}/5 days</span>
+          <h2 className="section-kicker">Habit–Mood Signals</h2>
+          <span className="section-meta tnum">{report.totalTrackedMoodDays}/5 days</span>
         </div>
         <div className="empty-state">
           <p className="empty-state-text">
@@ -39,8 +39,8 @@ export function CorrelationCards({ report, onLoadSampleData }: CorrelationCardsP
   return (
     <section className="band" aria-label="Mood correlations">
       <div className="section-header">
-        <h2 className="section-kicker">What Lifts Your Mood</h2>
-        <span className="section-meta mono-num">{report.totalTrackedMoodDays} days</span>
+        <h2 className="section-kicker">Habit–Mood Signals</h2>
+        <span className="section-meta tnum">{report.totalTrackedMoodDays} days</span>
       </div>
 
       {report.factors.length === 0 ? (
@@ -59,6 +59,12 @@ export function CorrelationCards({ report, onLoadSampleData }: CorrelationCardsP
                   : f.moodDelta <= -0.15
                     ? 'negative'
                     : 'neutral'
+              const withBarClass =
+                f.moodDelta >= 0.15
+                  ? 'with-factor'
+                  : f.moodDelta <= -0.15
+                    ? 'negative-factor'
+                    : 'neutral-factor'
 
               return (
                 <div key={f.id} className="corr-row">
@@ -78,11 +84,11 @@ export function CorrelationCards({ report, onLoadSampleData }: CorrelationCardsP
                       <span>With ({f.daysWithFactor}d)</span>
                       <div className="corr-bar-track">
                         <div
-                          className="corr-bar-fill with-factor"
+                          className={`corr-bar-fill ${withBarClass}`}
                           style={{ width: `${(f.withFactorMood / 5) * 100}%` }}
                         />
                       </div>
-                      <span className="mono-num" style={{ textAlign: 'right' }}>
+                      <span className="tnum" style={{ textAlign: 'right', fontWeight: 600 }}>
                         {f.withFactorMood.toFixed(1)}
                       </span>
                     </div>
@@ -95,13 +101,11 @@ export function CorrelationCards({ report, onLoadSampleData }: CorrelationCardsP
                           style={{ width: `${(f.withoutFactorMood / 5) * 100}%` }}
                         />
                       </div>
-                      <span className="mono-num" style={{ textAlign: 'right' }}>
+                      <span className="tnum" style={{ textAlign: 'right' }}>
                         {f.withoutFactorMood.toFixed(1)}
                       </span>
                     </div>
                   </div>
-
-                  <p className="corr-summary">{f.summaryText}</p>
                 </div>
               )
             })}

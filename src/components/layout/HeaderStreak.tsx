@@ -39,12 +39,12 @@ export function HeaderStreak({
         className={`streak-metric ${streak.currentStreak > 0 ? 'is-active' : ''}`}
       >
         <Flame size={15} strokeWidth={2.2} />
-        <span className="mono-num">{streak.currentStreak}d</span>
+        <span className="tnum">{streak.currentStreak}d</span>
       </span>
 
       <span id="freeze-shield-pill" className="streak-metric is-freeze">
         <Shield size={14} strokeWidth={2.1} />
-        <span className="mono-num">{streak.freezesAvailable}</span>
+        <span className="tnum">{streak.freezesAvailable}</span>
       </span>
     </>
   ) : null

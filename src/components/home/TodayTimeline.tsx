@@ -1,10 +1,12 @@
-import { Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { RotateCw, Trash2 } from 'lucide-react'
 import type { ActivityEntry, MoodEntry } from '../../types/wellness'
 import { formatDurationShort, formatTimeOfDay } from '../../domain/dateUtils'
 
 interface TodayTimelineProps {
   activities: ActivityEntry[]
   moods: MoodEntry[]
+  onQuickRepeat?: (act: ActivityEntry) => void
   onDeleteActivity: (id: string) => void
   onDeleteMood: (id: string) => void
 }
@@ -20,9 +22,12 @@ const MOOD_WORDS: Record<number, string> = {
 export function TodayTimeline({
   activities,
   moods,
+  onQuickRepeat,
   onDeleteActivity,
   onDeleteMood,
 }: TodayTimelineProps) {
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+
   type FeedItem =
     | { kind: 'activity'; ts: number; data: ActivityEntry }
     | { kind: 'mood'; ts: number; data: MoodEntry }
@@ -48,6 +53,7 @@ export function TodayTimeline({
         if (item.kind === 'activity') {
           const act = item.data
           const isMove = act.category === 'strength' || act.category === 'run'
+          const isExpanded = expandedId === act.id
 
           const details: string[] = []
           if (act.reps) {
@@ -67,33 +73,61 @@ export function TodayTimeline({
           }
 
           return (
-            <div key={act.id} className="timeline-row">
-              <div className="timeline-left">
+            <div key={act.id} className="timeline-row-wrap">
+              <button
+                type="button"
+                className="timeline-row-btn"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedId(isExpanded ? null : act.id)}
+              >
                 <span className={`timeline-bar ${isMove ? 'move' : 'restore'}`} aria-hidden="true" />
                 <div className="timeline-body">
                   <div className="timeline-title-line">
                     <span className="timeline-title">{act.label}</span>
-                    <span className="timeline-time mono-num">{formatTimeOfDay(act.timestamp)}</span>
+                    <span className="timeline-time tnum">{formatTimeOfDay(act.timestamp)}</span>
                   </div>
                   {details.length > 0 && (
-                    <span className="timeline-meta mono-num">{details.join(' · ')}</span>
+                    <span className="timeline-meta tnum">{details.join(' · ')}</span>
                   )}
                   {act.note && <span className="timeline-note">“{act.note}”</span>}
                 </div>
-              </div>
-              <button
-                type="button"
-                className="icon-ghost-btn danger"
-                onClick={() => onDeleteActivity(act.id)}
-                aria-label={`Delete ${act.label}`}
-              >
-                <Trash2 size={15} />
               </button>
+
+              {isExpanded && (
+                <div className="timeline-inline-actions">
+                  {onQuickRepeat && (
+                    <button
+                      type="button"
+                      className="row-action-btn"
+                      onClick={() => {
+                        onQuickRepeat(act)
+                        setExpandedId(null)
+                      }}
+                    >
+                      <RotateCw size={14} />
+                      <span>Repeat</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="row-action-btn danger"
+                    onClick={() => {
+                      onDeleteActivity(act.id)
+                      setExpandedId(null)
+                    }}
+                    aria-label={`Delete ${act.label}`}
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              )}
             </div>
           )
         }
 
         const mood = item.data
+        const isExpanded = expandedId === mood.id
         const linkedAct = mood.linkedActivityId
           ? activities.find((a) => a.id === mood.linkedActivityId)
           : undefined
@@ -116,28 +150,42 @@ export function TodayTimeline({
         ]
 
         return (
-          <div key={mood.id} className="timeline-row">
-            <div className="timeline-left">
+          <div key={mood.id} className="timeline-row-wrap">
+            <button
+              type="button"
+              className="timeline-row-btn"
+              aria-expanded={isExpanded}
+              onClick={() => setExpandedId(isExpanded ? null : mood.id)}
+            >
               <span className="timeline-bar reflect" aria-hidden="true" />
               <div className="timeline-body">
                 <div className="timeline-title-line">
                   <span className="timeline-title">
-                    {MOOD_WORDS[mood.mood]} · <span className="mono-num">{mood.mood}/5</span>
+                    {MOOD_WORDS[mood.mood]} · <span className="tnum">{mood.mood}/5</span>
                   </span>
-                  <span className="timeline-time mono-num">{formatTimeOfDay(mood.timestamp)}</span>
+                  <span className="timeline-time tnum">{formatTimeOfDay(mood.timestamp)}</span>
                 </div>
                 <span className="timeline-meta">{metaParts.join(' · ')}</span>
                 {mood.note && <span className="timeline-note">“{mood.note}”</span>}
               </div>
-            </div>
-            <button
-              type="button"
-              className="icon-ghost-btn danger"
-              onClick={() => onDeleteMood(mood.id)}
-              aria-label="Delete mood check-in"
-            >
-              <Trash2 size={15} />
             </button>
+
+            {isExpanded && (
+              <div className="timeline-inline-actions">
+                <button
+                  type="button"
+                  className="row-action-btn danger"
+                  onClick={() => {
+                    onDeleteMood(mood.id)
+                    setExpandedId(null)
+                  }}
+                  aria-label="Delete mood check-in"
+                >
+                  <Trash2 size={14} />
+                  <span>Delete</span>
+                </button>
+              </div>
+            )}
           </div>
         )
       })}

@@ -75,7 +75,7 @@ export function OneThumbSleepDock({
 
   return (
     <>
-      <aside className="sleep-bottom-dock" aria-label="One-thumb sleep logger">
+      <aside className="bottom-dock-bar" aria-label="One-thumb sleep logger">
         <button
           id="thumb-primary-action"
           type="button"
@@ -145,36 +145,38 @@ export function OneThumbSleepDock({
       >
         <div>
           <span className="field-label">Time Offset</span>
-          <div className="dock-offset-row" role="group" aria-label="Log time offset">
-            {QUICK_OFFSETS.map((o) => (
-              <button
-                key={o.mins}
-                type="button"
-                className={`dock-offset-btn mono-num ${offsetMin === o.mins ? 'active' : ''}`}
-                onClick={() => setOffsetMin(o.mins)}
-              >
-                {o.label}
-              </button>
-            ))}
+          <div className="dock-offset-row">
+            <div className="seg-track cols-4" role="group" aria-label="Log time offset">
+              {QUICK_OFFSETS.map((o) => (
+                <button
+                  key={o.mins}
+                  type="button"
+                  className={`seg-btn mono-num ${offsetMin === o.mins ? 'active-accent' : ''}`}
+                  onClick={() => setOffsetMin(o.mins)}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
             <span className="dock-time-preview mono-num" aria-live="polite">
               {stampedPreviewTime}
             </span>
           </div>
         </div>
 
-        <div className="pref-row" style={{ paddingTop: 4, paddingBottom: 12 }}>
+        <div className="pref-row">
           <span className="pref-row-label">Settling</span>
-          <div className="inline-pill-pair" role="group" aria-label="Solo or walked">
+          <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Solo or walked">
             <button
               type="button"
-              className={`inline-pill-btn ${!carriedMode ? 'active-good' : ''}`}
+              className={`seg-btn ${!carriedMode ? 'active-good' : ''}`}
               onClick={() => onSetCarriedMode(false)}
             >
               Solo
             </button>
             <button
               type="button"
-              className={`inline-pill-btn ${carriedMode ? 'active-alert' : ''}`}
+              className={`seg-btn ${carriedMode ? 'active-alert' : ''}`}
               onClick={() => onSetCarriedMode(true)}
             >
               Walked
@@ -191,6 +193,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('nap_start')}
             >
+              <span className="event-tone-dot nap" aria-hidden="true" />
               <span>Nap ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
@@ -199,6 +202,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('nap_end')}
             >
+              <span className="event-tone-dot wake" aria-hidden="true" />
               <span>Nap wake</span>
             </button>
             <button
@@ -207,6 +211,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('carried')}
             >
+              <span className="event-tone-dot walk" aria-hidden="true" />
               <span>Start walking</span>
             </button>
             <button
@@ -215,6 +220,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('carried_end')}
             >
+              <span className="event-tone-dot walk" aria-hidden="true" />
               <span>Stop walking</span>
             </button>
             <button
@@ -223,6 +229,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('went_to_room')}
             >
+              <span className="event-tone-dot sleep" aria-hidden="true" />
               <span>Went to room</span>
             </button>
             <button
@@ -231,6 +238,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('fell_asleep')}
             >
+              <span className="event-tone-dot sleep" aria-hidden="true" />
               <span>Asleep ({carriedMode ? 'Walked' : 'Solo'})</span>
             </button>
             <button
@@ -239,6 +247,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('woke_up')}
             >
+              <span className="event-tone-dot wake" aria-hidden="true" />
               <span>Woke up</span>
             </button>
             <button
@@ -247,6 +256,7 @@ export function OneThumbSleepDock({
               className="thumb-pad-btn"
               onClick={() => handleTapEvent('morning_wake')}
             >
+              <span className="event-tone-dot nap" aria-hidden="true" />
               <span>Up for day</span>
             </button>
           </div>

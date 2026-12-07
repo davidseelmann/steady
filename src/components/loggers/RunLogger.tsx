@@ -49,17 +49,29 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
           <span className="field-label" style={{ marginBottom: 0 }}>
             Duration
           </span>
-          <button
-            id="toggle-run-timer-btn"
-            type="button"
-            className={`choice-chip ${useTimer ? 'selected' : ''}`}
-            onClick={() => {
-              stopwatch.reset()
-              setUseTimer((v) => !v)
-            }}
-          >
-            {useTimer ? 'Manual Entry' : 'Live Timer'}
-          </button>
+          <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
+            <button
+              type="button"
+              className={`seg-btn ${!useTimer ? 'active' : ''}`}
+              onClick={() => {
+                stopwatch.reset()
+                setUseTimer(false)
+              }}
+            >
+              Manual
+            </button>
+            <button
+              id="toggle-run-timer-btn"
+              type="button"
+              className={`seg-btn ${useTimer ? 'active' : ''}`}
+              onClick={() => {
+                stopwatch.reset()
+                setUseTimer(true)
+              }}
+            >
+              Timer
+            </button>
+          </div>
         </div>
 
         {useTimer ? (
@@ -86,12 +98,12 @@ export function RunLogger({ todayKey, onLog, onDone }: RunLoggerProps) {
           </div>
         ) : (
           <div className="sheet-section-ruled">
-            <div className="chip-group" style={{ marginBottom: 12 }}>
+            <div className="seg-track cols-4" style={{ marginBottom: 10 }}>
               {DURATION_PRESET_MINS.map((m) => (
                 <button
                   key={m}
                   type="button"
-                  className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+                  className={`seg-btn tnum ${minutes === m ? 'active-accent' : ''}`}
                   onClick={() => setMinutes(m)}
                 >
                   {m}m

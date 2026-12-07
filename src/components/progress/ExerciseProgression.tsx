@@ -89,7 +89,7 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
     <section className="band" aria-label="Exercise progression">
       <div className="section-header">
         <h2 className="section-kicker">Session Progression</h2>
-        <span className="section-meta mono-num">
+        <span className="section-meta tnum">
           {activeSeries.sessions.length > 1 && diff !== 0
             ? `${diff > 0 ? '+' : ''}${fmtVal(diff)} vs start`
             : `${activeSeries.sessions.length} ${activeSeries.sessions.length === 1 ? 'session' : 'sessions'}`}
@@ -102,7 +102,7 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
             <button
               key={s.subtype}
               type="button"
-              className={`choice-chip ${s.subtype === activeSeries.subtype ? 'selected' : ''}`}
+              className={`tonal-chip ${s.subtype === activeSeries.subtype ? 'selected' : ''}`}
               onClick={() => setSelectedSubtype(s.subtype)}
             >
               {s.label}
@@ -120,14 +120,14 @@ export function ExerciseProgression({ activities }: ExerciseProgressionProps) {
 
           return (
             <div key={pt.dateKey} className="prog-bar-col">
-              <span className="prog-bar-val mono-num">{fmtCompactBarVal(pt.value)}</span>
+              <span className="prog-bar-val tnum">{fmtCompactBarVal(pt.value)}</span>
               <div className="prog-bar-track">
                 <div
                   className={`prog-bar-fill ${isBest ? 'is-best' : ''}`}
                   style={{ height: `${heightPct}%` }}
                 />
               </div>
-              <span className="prog-bar-date mono-num">{shortDate}</span>
+              <span className="prog-bar-date tnum">{shortDate}</span>
             </div>
           )
         })}

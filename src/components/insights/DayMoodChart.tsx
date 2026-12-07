@@ -119,7 +119,7 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="var(--hairline-strong)"
+                stroke="var(--rule-strong)"
                 strokeDasharray="3 3"
               />
               <text
@@ -190,12 +190,12 @@ export function DayMoodChart({ moods, activities, compact = false }: DayMoodChar
                 setSelectedId((prev) => (prev === p.entry.id ? null : p.entry.id))
               }
             >
-              <circle cx={p.x} cy={p.yMood} r="13" fill="transparent" />
+              <circle cx={p.x} cy={p.yMood} r="14" fill="transparent" />
               <circle
                 cx={p.x}
                 cy={p.yMood}
                 r={isSel ? '5' : '3.8'}
-                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-app)'}
+                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-canvas)'}
                 stroke="var(--reflect-solid)"
                 strokeWidth="2.2"
               />

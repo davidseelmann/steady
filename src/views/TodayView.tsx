@@ -9,7 +9,6 @@ import { formatDurationShort } from '../domain/dateUtils'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { WellnessRings } from '../components/home/WellnessRings'
 import { TodayTimeline } from '../components/home/TodayTimeline'
-import { DayMoodChart } from '../components/insights/DayMoodChart'
 import type { MoodCheckinPreset } from '../components/loggers/MoodCheckin'
 
 export type LoggerModalType = 'strength' | 'run' | 'stretch' | 'meditation' | 'mood' | null
@@ -59,12 +58,23 @@ export function TodayView({
 
   const latestTodayActivity = todayActivities[0]
   const latestTodayMood = todayMoods[0]
+  const earliestTodayMood = todayMoods[todayMoods.length - 1]
 
-  const lastStrength = activities.find((a) => a.category === 'strength')
+  const repeatTarget = activities.find((a) => a.category === 'strength') ?? activities[0]
   const isBrandNew = activities.length === 0 && moods.length === 0
   const showReflectNudge =
     Boolean(latestTodayActivity) &&
     (!latestTodayMood || latestTodayActivity.timestamp > latestTodayMood.timestamp)
+
+  const totalCount = todayActivities.length + todayMoods.length
+  const moodArcSummary =
+    todayMoods.length >= 2 && earliestTodayMood && latestTodayMood
+      ? earliestTodayMood.mood === latestTodayMood.mood
+        ? `Mood ${latestTodayMood.mood}/5 · `
+        : `Mood ${earliestTodayMood.mood}→${latestTodayMood.mood} · `
+      : latestTodayMood
+        ? `Mood ${latestTodayMood.mood}/5 · `
+        : ''
 
   return (
     <>
@@ -81,28 +91,25 @@ export function TodayView({
       <main className="view-container animate-view has-today-dock">
         <WellnessRings
           rings={todayRings}
-          streak={streak}
           onTapMove={() => onOpenLogger('strength')}
           onTapRestore={() => onOpenLogger('stretch')}
           onTapReflect={() => onOpenMoodCheckin()}
         />
 
-        {lastStrength && (
-          <section className="band-tight" aria-label="Quick repeat last strength set">
+        {repeatTarget && (
+          <section className="band-tight" aria-label="Quick repeat last activity">
             <button
               id="one-tap-repeat-btn"
               type="button"
-              className="repeat-strip-btn"
-              onClick={() => onQuickRepeat(lastStrength)}
-              aria-label={`Repeat ${formatRepeatLabel(lastStrength)}`}
+              className="repeat-row-btn"
+              onClick={() => onQuickRepeat(repeatTarget)}
+              aria-label={`Repeat ${formatRepeatLabel(repeatTarget)}`}
             >
               <span className="repeat-strip-left">
-                <RotateCw size={15} strokeWidth={2.3} style={{ flexShrink: 0 }} />
+                <RotateCw size={15} strokeWidth={2.2} style={{ flexShrink: 0 }} />
                 <span>Repeat last</span>
               </span>
-              <span className="repeat-strip-val mono-num">
-                {formatRepeatLabel(lastStrength)}
-              </span>
+              <span className="repeat-strip-val tnum">{formatRepeatLabel(repeatTarget)}</span>
             </button>
           </section>
         )}
@@ -133,28 +140,22 @@ export function TodayView({
         <section className="band" aria-label="Today's logged entries">
           <div className="section-header">
             <h2 className="section-kicker">Today’s Log</h2>
-            <span className="section-meta mono-num">
-              {todayActivities.length + todayMoods.length}{' '}
-              {todayActivities.length + todayMoods.length === 1 ? 'entry' : 'entries'}
+            <span className="section-meta tnum">
+              {moodArcSummary}
+              {totalCount} {totalCount === 1 ? 'entry' : 'entries'}
             </span>
           </div>
-
-          {(todayMoods.length >= 2 ||
-            (todayMoods.length >= 1 && todayActivities.length >= 1)) && (
-            <div className="today-mood-arc">
-              <DayMoodChart moods={todayMoods} activities={todayActivities} compact />
-            </div>
-          )}
 
           <TodayTimeline
             activities={todayActivities}
             moods={todayMoods}
+            onQuickRepeat={onQuickRepeat}
             onDeleteActivity={onDeleteActivity}
             onDeleteMood={onDeleteMood}
           />
 
           {isBrandNew && (
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 12 }}>
               <button
                 id="home-load-sample-btn"
                 type="button"
@@ -168,7 +169,7 @@ export function TodayView({
         </section>
       </main>
 
-      <aside className="today-floating-dock" aria-label="Quick log pill">
+      <aside className="bottom-dock-bar" aria-label="Quick log bar">
         <button
           id="open-activity-logger-btn"
           type="button"
@@ -176,7 +177,7 @@ export function TodayView({
           onClick={() => onOpenLogger('strength')}
         >
           <Plus size={17} strokeWidth={2.4} />
-          <span>Log</span>
+          <span>Log Activity</span>
         </button>
 
         <button
@@ -186,7 +187,7 @@ export function TodayView({
           onClick={() => onOpenMoodCheckin()}
         >
           <Smile size={16} strokeWidth={2} />
-          <span>Mood</span>
+          <span>Check in</span>
         </button>
       </aside>
     </>

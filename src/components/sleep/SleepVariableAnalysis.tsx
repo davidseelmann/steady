@@ -86,7 +86,7 @@ export function SleepVariableAnalysis({
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke="var(--hairline-strong)"
+                stroke="var(--rule-strong)"
                 strokeDasharray="3 3"
               />
               <text
@@ -132,7 +132,7 @@ export function SleepVariableAnalysis({
               cy={cy}
               r="4.2"
               fill={fill}
-              stroke="var(--bg-app)"
+              stroke="var(--bg-canvas)"
               strokeWidth="1.4"
             />
           )
@@ -143,8 +143,7 @@ export function SleepVariableAnalysis({
 
   if (section === 'wake_dinner') {
     return (
-      <div className="settings-stack" style={{ gap: 20 }}>
-        {/* Wake Window Sweet Spot */}
+      <div className="settings-stack" style={{ gap: 18 }}>
         <div>
           <div className="section-header">
             <h3 className="section-kicker">Pre-Bed Wake Window</h3>
@@ -180,17 +179,17 @@ export function SleepVariableAnalysis({
                     key={b.id}
                     className={`compare-row ${b.isSweetSpot ? 'is-best' : ''}`}
                   >
-                    <span className="compare-lbl mono-num">
+                    <span className="compare-lbl tnum">
                       {b.label}
                       <small>{b.nightCount}n</small>
                     </span>
-                    <span className="compare-val mono-num">
+                    <span className="compare-val tnum">
                       {b.medianOnsetMin !== null ? `${Math.round(b.medianOnsetMin)}m` : '—'}
                     </span>
-                    <span className="compare-val mono-num">
+                    <span className="compare-val tnum">
                       {b.medianWakings !== null ? b.medianWakings.toFixed(1) : '—'}
                     </span>
-                    <span className="compare-val mono-num">
+                    <span className="compare-val tnum">
                       {b.medianNightSleepMin !== null
                         ? formatSleepDuration(b.medianNightSleepMin)
                         : '—'}
@@ -230,9 +229,8 @@ export function SleepVariableAnalysis({
           )}
         </div>
 
-        {/* Dinner Intake Breakdown */}
         {populatedDinnerBuckets.length >= 2 && (
-          <div style={{ paddingTop: 14, borderTop: '1px solid var(--hairline)' }}>
+          <div style={{ paddingTop: 14, borderTop: '1px solid var(--rule)' }}>
             <div className="section-header">
               <h3 className="section-kicker">Dinner vs. Night Sleep</h3>
             </div>
@@ -251,19 +249,19 @@ export function SleepVariableAnalysis({
                 >
                   <span className="compare-lbl">
                     {b.label}
-                    <small className="mono-num">{b.nightCount}n</small>
+                    <small className="tnum">{b.nightCount}n</small>
                   </span>
-                  <span className="compare-val mono-num">
+                  <span className="compare-val tnum">
                     {b.medianNightSleepMin !== null
                       ? formatSleepDuration(b.medianNightSleepMin)
                       : '—'}
                   </span>
-                  <span className="compare-val mono-num">
+                  <span className="compare-val tnum">
                     {b.medianLongestStretchMin !== null
                       ? formatSleepDuration(b.medianLongestStretchMin)
                       : '—'}
                   </span>
-                  <span className="compare-val mono-num">
+                  <span className="compare-val tnum">
                     {b.medianWakings !== null ? b.medianWakings.toFixed(1) : '—'}
                   </span>
                 </div>
@@ -275,9 +273,8 @@ export function SleepVariableAnalysis({
     )
   }
 
-  // Variable Impacts & Night Highlights
   return (
-    <div style={{ paddingTop: 14, borderTop: '1px solid var(--hairline)' }}>
+    <div style={{ paddingTop: 14, borderTop: '1px solid var(--rule)' }}>
       {analytics.variableImpacts.length === 0 ? (
         <p className="corr-summary">
           Track 4+ nights with naps, day states, and mood to rank sleep drivers.
@@ -293,7 +290,7 @@ export function SleepVariableAnalysis({
         </button>
       ) : (
         <>
-          <div className="section-header">
+          <div className="section-header section-header-center">
             <h3 className="section-kicker">Variable Breakdown</h3>
             <button
               type="button"
@@ -315,7 +312,7 @@ export function SleepVariableAnalysis({
               <button
                 key={f.id}
                 type="button"
-                className={`choice-chip ${filter === f.id ? 'selected' : ''}`}
+                className={`tonal-chip ${filter === f.id ? 'selected' : ''}`}
                 onClick={() => setFilter(f.id)}
               >
                 {f.label}
@@ -344,7 +341,7 @@ export function SleepVariableAnalysis({
                     </span>
                   </div>
                   <p className="corr-summary">{imp.summary}</p>
-                  <span className="factor-row-meta mono-num">
+                  <span className="factor-row-meta tnum">
                     {imp.variableLabel} · {imp.sampleLabel}
                   </span>
                 </div>

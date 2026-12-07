@@ -36,7 +36,7 @@ function computeBreathState(
         : '5s Coherent Breath'
 
   if (!isRunning && elapsedMs === 0) {
-    return { phase: 'Ready', secondsLeft: 0, scale: 0.84, cadenceLabel }
+    return { phase: 'Ready', secondsLeft: 0, scale: 0.86, cadenceLabel }
   }
 
   if (presetId === 'box_breathing') {
@@ -163,7 +163,7 @@ export function MeditateLogger({ todayKey, presets, onLog, onDone }: MeditateLog
               <button
                 key={p.id}
                 type="button"
-                className={`choice-chip ${p.id === selected.id ? 'selected' : ''}`}
+                className={`tonal-chip ${p.id === selected.id ? 'selected' : ''}`}
                 onClick={() => handleSelect(p)}
               >
                 {p.name}
@@ -174,12 +174,12 @@ export function MeditateLogger({ todayKey, presets, onLog, onDone }: MeditateLog
 
         <div>
           <span className="field-label">Duration</span>
-          <div className="chip-group">
+          <div className="seg-track cols-5">
             {MEDITATE_MINS.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`choice-chip mono-num ${minutes === m ? 'selected' : ''}`}
+                className={`seg-btn tnum ${minutes === m ? 'active-accent' : ''}`}
                 onClick={() => {
                   stopwatch.reset()
                   setMinutes(m)

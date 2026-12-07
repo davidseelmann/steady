@@ -222,7 +222,7 @@ export function App() {
         onClose={() => setActiveSheet(null)}
         headerSlot={
           activeSheet === 'activity' ? (
-            <div className="underline-tabs sheet-tabs" role="tablist" aria-label="Activity type">
+            <div className="seg-track cols-4" role="tablist" aria-label="Activity type">
               {ACTIVITY_TABS.map((t) => (
                 <button
                   key={t.id}
@@ -230,7 +230,7 @@ export function App() {
                   type="button"
                   role="tab"
                   aria-selected={activityKind === t.id}
-                  className={`underline-tab ${activityKind === t.id ? 'active' : ''}`}
+                  className={`seg-btn ${activityKind === t.id ? 'active' : ''}`}
                   onClick={() => setActivityKind(t.id)}
                 >
                   {t.label}

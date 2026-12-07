@@ -54,32 +54,10 @@ export function ProgressView({
       />
 
       <main className="view-container animate-view">
-        <section className="band-tight" aria-label="Rhythm level and shields">
-          <div className="level-strip">
-            <div className="level-strip-top">
-              <span className="level-badge-label">
-                Lv. {level.level} · {level.title}
-              </span>
-              <span className="level-xp-text mono-num">
-                {level.currentLevelXp}/{level.nextLevelXp} XP
-              </span>
-            </div>
-            <div
-              className="xp-bar-track"
-              role="progressbar"
-              aria-valuenow={level.progressPct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div className="xp-bar-fill" style={{ width: `${Math.max(3, level.progressPct)}%` }} />
-            </div>
-          </div>
-        </section>
-
         <section className="band" aria-label="Past 7 days summary">
           <div className="section-header">
             <h2 className="section-kicker">Past 7 Days</h2>
-            <span className="section-meta mono-num">
+            <span className="section-meta tnum">
               {streak.freezesAvailable >= 2
                 ? '2/2 shields'
                 : `Shield in ${streak.daysUntilNextFreeze}d`}
@@ -121,7 +99,7 @@ export function ProgressView({
 
         <PersonalBests items={personalBests} />
 
-        <BadgesShelf badges={badges} />
+        <BadgesShelf badges={badges} level={level} />
       </main>
     </>
   )

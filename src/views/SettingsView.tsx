@@ -105,10 +105,6 @@ export function SettingsView({
 
       <main className="view-container animate-view">
         <section className="band" aria-label="Appearance and profile">
-          <div className="section-header">
-            <h2 className="section-kicker">Profile & Theme</h2>
-          </div>
-
           <div className="settings-stack">
             <div>
               <label className="field-label" htmlFor="user-name-input">
@@ -132,13 +128,13 @@ export function SettingsView({
 
             <div>
               <span className="field-label">Theme</span>
-              <div className="inline-pill-pair three-up" role="group" aria-label="Color theme">
+              <div className="seg-track cols-3" role="group" aria-label="Color theme">
                 {(['system', 'light', 'dark'] as ThemePreference[]).map((th) => (
                   <button
                     key={th}
                     id={`theme-btn-${th}`}
                     type="button"
-                    className={`inline-pill-btn ${settings.theme === th ? 'selected' : ''}`}
+                    className={`seg-btn ${settings.theme === th ? 'active-accent' : ''}`}
                     onClick={() => onUpdateSettings({ theme: th })}
                   >
                     {th === 'system' ? 'Auto' : th === 'light' ? 'Light' : 'Dark'}
@@ -165,17 +161,17 @@ export function SettingsView({
               maxLength={40}
             />
             <div className="sets-inline-row">
-              <div className="inline-pill-pair">
+              <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
                 <button
                   type="button"
-                  className={`inline-pill-btn ${newExUnit === 'reps' ? 'selected' : ''}`}
+                  className={`seg-btn ${newExUnit === 'reps' ? 'active-accent' : ''}`}
                   onClick={() => setNewExUnit('reps')}
                 >
                   Reps
                 </button>
                 <button
                   type="button"
-                  className={`inline-pill-btn ${newExUnit === 'seconds' ? 'selected' : ''}`}
+                  className={`seg-btn ${newExUnit === 'seconds' ? 'active-accent' : ''}`}
                   onClick={() => setNewExUnit('seconds')}
                 >
                   Hold
@@ -194,7 +190,7 @@ export function SettingsView({
           </form>
 
           {settings.customPresets.length > 0 && (
-            <div className="timeline-list" style={{ marginTop: 14 }}>
+            <div className="timeline-list" style={{ marginTop: 12 }}>
               {settings.customPresets.map((cp) => (
                 <div key={cp.id} className="timeline-row">
                   <div className="timeline-body">
@@ -205,7 +201,8 @@ export function SettingsView({
                   </div>
                   <button
                     type="button"
-                    className="icon-ghost-btn danger"
+                    className="icon-ghost-btn"
+                    style={{ color: 'var(--danger-solid)' }}
                     onClick={() => onRemoveCustomPreset(cp.id)}
                     aria-label={`Remove ${cp.name}`}
                   >
@@ -219,16 +216,16 @@ export function SettingsView({
 
         <section className="band" aria-label="Data and backup">
           <div className="section-header">
-            <h2 className="section-kicker">Local Data & Backup</h2>
-            <span className="section-meta mono-num">
-              {totalRecords} records
+            <h2 className="section-kicker">Local Data &amp; Backup</h2>
+            <span className="section-meta tnum">
+              {totalRecords} {totalRecords === 1 ? 'record' : 'records'}
             </span>
           </div>
 
           <p className="storage-meta-line">
-            Stored on device ({storageHealth.engine === 'indexeddb+mirror' ? 'IndexedDB + Mirror' : 'Local Mirror'}
-            {storageHealth.persistedGranted ? ', protected' : ''})
-            {storageHealth.lastSavedAt ? ` · Saved ${formatTimeOfDay(storageHealth.lastSavedAt)}` : ''}.
+            Saved privately on this device
+            {storageHealth.persistedGranted ? ' · Protected storage' : ''}
+            {storageHealth.lastSavedAt ? ` · Updated ${formatTimeOfDay(storageHealth.lastSavedAt)}` : ''}.
           </p>
 
           <div className="settings-action-grid">

@@ -117,7 +117,7 @@ export function DayNightRibbon({
   const windowStartTs = windowEndTs - windowHours * 3_600_000
   const spanMs = windowEndTs - windowStartTs
 
-  const trackHeightPx = windowHours === 24 ? 540 : 860
+  const trackHeightPx = windowHours === 24 ? 520 : 840
 
   const toPct = (ts: number) =>
     Math.max(0, Math.min(100, ((ts - windowStartTs) / spanMs) * 100))
@@ -327,15 +327,8 @@ export function DayNightRibbon({
 
   return (
     <>
-      <section className="band-tight" aria-label="24-hour sleep totals">
-        <div className="section-header section-header-center">
-          <h2 className="section-kicker">24h Rhythm</h2>
-          {avg7dTotalMin !== null && (
-            <span className="section-meta mono-num">7d avg {formatSleepDuration(avg7dTotalMin)}</span>
-          )}
-        </div>
-
-        <div className="metric-rail">
+      <section className="sleep-stats-band" aria-label="24-hour sleep totals">
+        <div className="metric-rail no-top-rule no-bottom-rule">
           <div className="metric-cell">
             <span className="metric-val">
               {sliceTotalSleepMin > 0 ? formatSleepDuration(sliceTotalSleepMin) : '—'}
@@ -368,6 +361,9 @@ export function DayNightRibbon({
           <div className="sleep-window-meta">
             <span className="section-kicker">
               {windowHours}h to {endDateLabel}
+              {shiftHours === 0 && avg7dTotalMin !== null
+                ? ` · 7d ${formatSleepDuration(avg7dTotalMin)}`
+                : ''}
             </span>
             {shiftHours < 0 && (
               <button
@@ -400,8 +396,8 @@ export function DayNightRibbon({
             </button>
             <button
               type="button"
-              className="step-square-btn mono-num"
-              style={{ fontSize: '0.78rem', fontWeight: 700 }}
+              className="step-square-btn tnum"
+              style={{ fontSize: '0.8125rem', fontWeight: 700 }}
               onClick={() => onChangeWindowHours(windowHours === 24 ? 48 : 24)}
               aria-label={`Switch to ${windowHours === 24 ? 48 : 24} hour span`}
             >
@@ -410,213 +406,216 @@ export function DayNightRibbon({
           </div>
         </div>
 
-        <div className="sleep-vtimeline">
-          <div className="sleep-vtimeline-axis" style={{ height: trackHeightPx }} aria-hidden="true">
-            {ticks.map((t) => (
-              <span
-                key={t.ts}
-                className={`sleep-vtimeline-tick mono-num ${t.isMidnight ? 'is-midnight' : ''}`}
-                style={{ top: `${t.topPx}px` }}
+        {!hasAnyVisible ? (
+          <div className="sleep-vtimeline-empty-box">
+            <span>No sleep events in this {windowHours}h window.</span>
+            {allSortedEvents.length === 0 && onLoadSampleSleep && (
+              <button
+                id="load-sample-sleep-btn"
+                type="button"
+                className="secondary-btn"
+                onClick={onLoadSampleSleep}
               >
-                {t.label}
-              </span>
-            ))}
+                Load 14 Sample Days
+              </button>
+            )}
           </div>
-
-          <div className="sleep-vtimeline-track" style={{ height: trackHeightPx }}>
-            {nightBands.map((b) => (
-              <div
-                key={b.key}
-                className="sleep-vtimeline-night-bg"
-                style={{ top: `${b.top}%`, height: `${b.height}%` }}
-              />
-            ))}
-
-            {ticks.map((t) => (
-              <div
-                key={`grid_${t.ts}`}
-                className={`sleep-vtimeline-gridline ${t.isMidnight ? 'is-midnight' : ''}`}
-                style={{ top: `${t.topPx}px` }}
-              />
-            ))}
-
-            {!hasAnyVisible && (
-              <div className="sleep-vtimeline-empty">
-                <span>No sleep events in this {windowHours}h window</span>
-                {allSortedEvents.length === 0 && onLoadSampleSleep && (
-                  <button
-                    id="load-sample-sleep-btn"
-                    type="button"
-                    className="secondary-btn"
-                    style={{ marginTop: 12 }}
-                    onClick={onLoadSampleSleep}
+        ) : (
+          <>
+            <div className="sleep-vtimeline">
+              <div className="sleep-vtimeline-axis" style={{ height: trackHeightPx }} aria-hidden="true">
+                {ticks.map((t) => (
+                  <span
+                    key={t.ts}
+                    className={`sleep-vtimeline-tick mono-num ${t.isMidnight ? 'is-midnight' : ''}`}
+                    style={{ top: `${t.topPx}px` }}
                   >
-                    Load 14 Sample Days
-                  </button>
+                    {t.label}
+                  </span>
+                ))}
+              </div>
+
+              <div className="sleep-vtimeline-track" style={{ height: trackHeightPx }}>
+                {nightBands.map((b) => (
+                  <div
+                    key={b.key}
+                    className="sleep-vtimeline-night-bg"
+                    style={{ top: `${b.top}%`, height: `${b.height}%` }}
+                  />
+                ))}
+
+                {ticks.map((t) => (
+                  <div
+                    key={`grid_${t.ts}`}
+                    className={`sleep-vtimeline-gridline ${t.isMidnight ? 'is-midnight' : ''}`}
+                    style={{ top: `${t.topPx}px` }}
+                  />
+                ))}
+
+                {visibleWakeBands.map((ww, idx) => {
+                  let visTop = toPx(ww.startTs)
+                  let visBot = toPx(ww.endTs)
+                  for (const b of resolvedBlocks) {
+                    const bBot = b.top + b.height
+                    if (b.top <= visTop && bBot > visTop) {
+                      visTop = Math.max(visTop, bBot + 2)
+                    } else if (b.top > visTop && b.top < visBot) {
+                      visBot = Math.min(visBot, b.top - 2)
+                    }
+                  }
+                  const heightPx = visBot - visTop
+                  if (heightPx < 22) return null
+                  return (
+                    <div
+                      key={`ww_${idx}`}
+                      className="sleep-vtimeline-ww"
+                      style={{ top: `${visTop}px`, height: `${heightPx}px` }}
+                    >
+                      <div className="sleep-vtimeline-ww-row">
+                        <span className="sleep-vtimeline-ww-left">
+                          <span className="sleep-vtimeline-ww-title">
+                            {ww.isPreBed ? 'Pre-bed' : 'Awake'}
+                          </span>
+                          <span className="sleep-vtimeline-ww-time mono-num">
+                            {formatBlockRange24h(ww.startTs, ww.endTs, ww.isLive)}
+                          </span>
+                        </span>
+                        {!ww.isLive && (
+                          <span className="sleep-vtimeline-ww-dur tnum">
+                            {formatSleepDuration(ww.durationMin)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+
+                {resolvedBlocks.map((item) => {
+                  const rangeText = formatBlockRange24h(item.startTs, item.endTs, item.isLive)
+
+                  if (item.kind === 'night_waking') {
+                    return (
+                      <button
+                        key={item.key}
+                        id={item.domId}
+                        type="button"
+                        className="sleep-vtimeline-waking"
+                        style={{ top: `${item.top}px`, height: `${item.height}px` }}
+                        onClick={() => onSelectBlock(item.selection)}
+                        aria-label={`Awake ${formatSleepDuration(item.durationMin)}, ${rangeText}`}
+                      >
+                        <span className="sleep-vtimeline-block-main">
+                          <span>Awake {formatSleepDuration(item.durationMin)}</span>
+                          {item.walkedMin ? (
+                            <span className="tnum">· {item.walkedMin}m walk</span>
+                          ) : null}
+                        </span>
+                        <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
+                      </button>
+                    )
+                  }
+
+                  if (item.kind === 'walking') {
+                    return (
+                      <button
+                        key={item.key}
+                        id={item.domId}
+                        type="button"
+                        className={`sleep-vtimeline-block walking ${item.height >= 64 ? 'is-tall' : ''}`}
+                        style={{ top: `${item.top}px`, height: `${item.height}px` }}
+                        onClick={() => onSelectBlock(item.selection)}
+                        aria-label={`Walking ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
+                      >
+                        <span className="sleep-vtimeline-block-main">
+                          <Footprints size={12} style={{ flexShrink: 0 }} />
+                          <span>Walked</span>
+                          <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
+                        </span>
+                        <span className="sleep-vtimeline-block-dur tnum">
+                          {formatSleepDuration(item.durationMin)}
+                        </span>
+                      </button>
+                    )
+                  }
+
+                  const toneClass =
+                    item.kind === 'nap'
+                      ? 'nap'
+                      : item.carried
+                        ? 'sleep-walked'
+                        : 'solo'
+
+                  return (
+                    <button
+                      key={item.key}
+                      id={item.domId}
+                      type="button"
+                      className={`sleep-vtimeline-block ${toneClass} ${item.height >= 64 ? 'is-tall' : ''}`}
+                      style={{ top: `${item.top}px`, height: `${item.height}px` }}
+                      onClick={() => onSelectBlock(item.selection)}
+                      aria-label={`${item.kind === 'nap' ? 'Nap' : 'Sleep'} ${item.carried ? 'walked' : 'solo'} ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
+                    >
+                      <span className="sleep-vtimeline-block-main">
+                        <span>{item.kind === 'nap' ? 'Nap' : 'Sleep'}</span>
+                        {item.carried && <span className="sleep-vtimeline-method-tag">Walked</span>}
+                        <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
+                      </span>
+                      <span className="sleep-vtimeline-block-dur tnum">
+                        {formatSleepDuration(item.durationMin)}
+                      </span>
+                    </button>
+                  )
+                })}
+
+                {pointEvents.map(({ ev, topPx }) => {
+                  const label = ev.type === 'woke_up' ? 'Woke' : 'Room'
+                  return (
+                    <button
+                      key={`pt_${ev.id}`}
+                      type="button"
+                      className="sleep-vtimeline-pin"
+                      style={{ top: `${topPx}px`, height: '44px' }}
+                      onClick={() => onSelectPointEvent(ev)}
+                      aria-label={`${label} at ${formatTime24h(ev.timestamp)}`}
+                    >
+                      <span className="sleep-vtimeline-pin-line" aria-hidden="true" />
+                      <span className="sleep-vtimeline-pin-pill mono-num">
+                        {label} {formatTime24h(ev.timestamp)}
+                      </span>
+                    </button>
+                  )
+                })}
+
+                {shiftHours === 0 && (
+                  <div className="sleep-vtimeline-now" aria-hidden="true">
+                    <span className="sleep-vtimeline-now-pill mono-num">
+                      Now · {formatTime24h(normNowMs)}
+                    </span>
+                  </div>
                 )}
               </div>
-            )}
+            </div>
 
-            {visibleWakeBands.map((ww, idx) => {
-              let visTop = toPx(ww.startTs)
-              let visBot = toPx(ww.endTs)
-              for (const b of resolvedBlocks) {
-                const bBot = b.top + b.height
-                if (b.top <= visTop && bBot > visTop) {
-                  visTop = Math.max(visTop, bBot + 2)
-                } else if (b.top > visTop && b.top < visBot) {
-                  visBot = Math.min(visBot, b.top - 2)
-                }
-              }
-              const heightPx = visBot - visTop
-              if (heightPx < 22) return null
-              return (
-                <div
-                  key={`ww_${idx}`}
-                  className="sleep-vtimeline-ww"
-                  style={{ top: `${visTop}px`, height: `${heightPx}px` }}
-                >
-                  <span className="sleep-vtimeline-ww-left">
-                    <span className="sleep-vtimeline-ww-title">
-                      {ww.isPreBed ? 'Pre-bed' : 'Awake'}
-                    </span>
-                    <span className="sleep-vtimeline-ww-time mono-num">
-                      {formatBlockRange24h(ww.startTs, ww.endTs, ww.isLive)}
-                    </span>
-                  </span>
-                  {!ww.isLive && (
-                    <span className="sleep-vtimeline-ww-dur mono-num">
-                      {formatSleepDuration(ww.durationMin)}
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-
-            {resolvedBlocks.map((item) => {
-              const rangeText = formatBlockRange24h(item.startTs, item.endTs, item.isLive)
-
-              if (item.kind === 'night_waking') {
-                return (
-                  <button
-                    key={item.key}
-                    id={item.domId}
-                    type="button"
-                    className="sleep-vtimeline-waking"
-                    style={{ top: `${item.top}px`, height: `${item.height}px` }}
-                    onClick={() => onSelectBlock(item.selection)}
-                    aria-label={`Awake ${formatSleepDuration(item.durationMin)}, ${rangeText}`}
-                  >
-                    <span className="sleep-vtimeline-block-main">
-                      <span>Awake {formatSleepDuration(item.durationMin)}</span>
-                      {item.walkedMin ? (
-                        <span className="mono-num">· {item.walkedMin}m walk</span>
-                      ) : null}
-                    </span>
-                    <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
-                  </button>
-                )
-              }
-
-              if (item.kind === 'walking') {
-                return (
-                  <button
-                    key={item.key}
-                    id={item.domId}
-                    type="button"
-                    className={`sleep-vtimeline-block walking ${item.height >= 64 ? 'is-tall' : ''}`}
-                    style={{ top: `${item.top}px`, height: `${item.height}px` }}
-                    onClick={() => onSelectBlock(item.selection)}
-                    aria-label={`Walking ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
-                  >
-                    <span className="sleep-vtimeline-block-main">
-                      <Footprints size={12} style={{ flexShrink: 0 }} />
-                      <span>Walked</span>
-                      <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
-                    </span>
-                    <span className="sleep-vtimeline-block-dur mono-num">
-                      {formatSleepDuration(item.durationMin)}
-                    </span>
-                  </button>
-                )
-              }
-
-              const toneClass =
-                item.kind === 'nap'
-                  ? 'nap'
-                  : item.carried
-                    ? 'sleep-walked'
-                    : 'solo'
-
-              return (
-                <button
-                  key={item.key}
-                  id={item.domId}
-                  type="button"
-                  className={`sleep-vtimeline-block ${toneClass} ${item.height >= 64 ? 'is-tall' : ''}`}
-                  style={{ top: `${item.top}px`, height: `${item.height}px` }}
-                  onClick={() => onSelectBlock(item.selection)}
-                  aria-label={`${item.kind === 'nap' ? 'Nap' : 'Sleep'} ${item.carried ? 'walked' : 'solo'} ${rangeText}, ${formatSleepDuration(item.durationMin)}`}
-                >
-                  <span className="sleep-vtimeline-block-main">
-                    <span>{item.kind === 'nap' ? 'Nap' : 'Sleep'}</span>
-                    {item.carried && <span className="sleep-vtimeline-method-tag">Walked</span>}
-                    <span className="sleep-vtimeline-block-time mono-num">{rangeText}</span>
-                  </span>
-                  <span className="sleep-vtimeline-block-dur mono-num">
-                    {formatSleepDuration(item.durationMin)}
-                  </span>
-                </button>
-              )
-            })}
-
-            {pointEvents.map(({ ev, topPx }) => {
-              const label = ev.type === 'woke_up' ? 'Woke' : 'Room'
-              return (
-                <button
-                  key={`pt_${ev.id}`}
-                  type="button"
-                  className="sleep-vtimeline-pin"
-                  style={{ top: `${topPx}px`, height: '44px' }}
-                  onClick={() => onSelectPointEvent(ev)}
-                  aria-label={`${label} at ${formatTime24h(ev.timestamp)}`}
-                >
-                  <span className="sleep-vtimeline-pin-line" aria-hidden="true" />
-                  <span className="sleep-vtimeline-pin-pill mono-num">
-                    {label} {formatTime24h(ev.timestamp)}
-                  </span>
-                </button>
-              )
-            })}
-
-            {shiftHours === 0 && (
-              <div className="sleep-vtimeline-now" aria-hidden="true">
-                <span className="sleep-vtimeline-now-pill mono-num">
-                  Now · {formatTime24h(normNowMs)}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="heatmap-legend" style={{ marginTop: 10 }}>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-            Sleep
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
-            Nap
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-            Walking
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
-            Awake
-          </span>
-        </div>
+            <div className="heatmap-legend" style={{ marginTop: 10 }}>
+              <span className="legend-swatch">
+                <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
+                Sleep
+              </span>
+              <span className="legend-swatch">
+                <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
+                Nap
+              </span>
+              <span className="legend-swatch">
+                <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
+                Walking
+              </span>
+              <span className="legend-swatch">
+                <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
+                Awake
+              </span>
+            </div>
+          </>
+        )}
       </section>
     </>
   )

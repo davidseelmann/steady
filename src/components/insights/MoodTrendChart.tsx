@@ -122,7 +122,7 @@ export function MoodTrendChart({
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="var(--hairline-strong)"
+                stroke="var(--rule-strong)"
                 strokeDasharray="3 3"
               />
               <text
@@ -196,12 +196,12 @@ export function MoodTrendChart({
                   opacity="0.32"
                 />
               )}
-              <circle cx={p.x} cy={p.y} r="12" fill="transparent" />
+              <circle cx={p.x} cy={p.y} r="14" fill="transparent" />
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={isSel ? '5' : '3.6'}
-                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-app)'}
+                fill={isSel ? 'var(--reflect-solid)' : 'var(--bg-canvas)'}
                 stroke="var(--reflect-solid)"
                 strokeWidth="2.2"
               />
@@ -261,6 +261,13 @@ export function MoodTrendChart({
           />
           Move
         </span>
+        <span className="legend-swatch">
+          <span
+            className="swatch-box"
+            style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
+          />
+          Restore
+        </span>
       </div>
 
       {activePoint && (
@@ -268,11 +275,11 @@ export function MoodTrendChart({
           <div className="timeline-body" style={{ width: '100%' }}>
             <span className="timeline-title">
               {formatFriendlyDate(activePoint.dateKey, todayKey)} · Mood{' '}
-              <span className="mono-num">{activePoint.val.toFixed(1)}</span> · Energy{' '}
-              <span className="mono-num">{activePoint.energyVal.toFixed(1)}</span>
+              <span className="tnum">{activePoint.val.toFixed(1)}</span> · Energy{' '}
+              <span className="tnum">{activePoint.energyVal.toFixed(1)}</span>
             </span>
             {activeDayMoods.length > 1 && (
-              <span className="timeline-meta mono-num">
+              <span className="timeline-meta tnum">
                 {activeDayMoods
                   .map((m) => `${formatTimeOfDay(m.timestamp)}: ${m.mood}/5`)
                   .join(' → ')}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { SleepEvent, SleepEventType } from '../../types/wellness'
 import { SLEEP_EVENT_META } from '../../db/seedPresets'
-import { addDays, formatTime24h, toLocalDateKey } from '../../domain/dateUtils'
+import { addDays, toLocalDateKey } from '../../domain/dateUtils'
 import {
   dateAndTimeToTimestamp,
   timestampToTimeInput,
@@ -100,7 +100,6 @@ export function SleepEventSheet({
 
   const today = toLocalDateKey()
   const yesterday = addDays(today, -1)
-  const previewTs = dateAndTimeToTimestamp(dateKey, timeStr)
 
   return (
     <BottomSheet
@@ -155,11 +154,11 @@ export function SleepEventSheet({
       </div>
 
       <div>
-        <div className="sets-inline-row" style={{ marginBottom: 8 }}>
+        <div className="sets-inline-row" style={{ marginBottom: 7 }}>
           <label className="field-label" htmlFor="sleep-event-time" style={{ marginBottom: 0 }}>
-            Time · <span className="mono-num">{formatTime24h(previewTs)}</span>
+            Time &amp; Date
           </label>
-          <button type="button" className="inline-pill-btn" onClick={handleSetNow}>
+          <button type="button" className="tonal-chip" onClick={handleSetNow}>
             Now
           </button>
         </div>
@@ -184,29 +183,29 @@ export function SleepEventSheet({
             required
           />
         </div>
-        <div className="sleep-nudge-bar" style={{ marginTop: 8 }}>
+        <div className="nudge-rail" style={{ marginTop: 6 }}>
           {[-15, -5, -1, 1, 5, 15].map((delta) => (
             <button
               key={delta}
               type="button"
-              className="sleep-nudge-btn mono-num"
+              className="nudge-btn mono-num"
               onClick={() => nudgeMinutes(delta)}
             >
               {delta > 0 ? `+${delta}m` : `${delta}m`}
             </button>
           ))}
         </div>
-        <div className="inline-pill-pair" style={{ marginTop: 8 }}>
+        <div className="seg-track cols-2" style={{ marginTop: 6 }}>
           <button
             type="button"
-            className={`inline-pill-btn ${dateKey === yesterday ? 'selected' : ''}`}
+            className={`seg-btn ${dateKey === yesterday ? 'active-accent' : ''}`}
             onClick={() => setDateKey(yesterday)}
           >
             Yesterday
           </button>
           <button
             type="button"
-            className={`inline-pill-btn ${dateKey === today ? 'selected' : ''}`}
+            className={`seg-btn ${dateKey === today ? 'active-accent' : ''}`}
             onClick={() => setDateKey(today)}
           >
             Today
@@ -217,17 +216,17 @@ export function SleepEventSheet({
       {(type === 'fell_asleep' || type === 'nap_start') && (
         <div className="pref-row">
           <span className="pref-row-label">Settling</span>
-          <div className="inline-pill-pair" role="group" aria-label="Settling method">
+          <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Settling method">
             <button
               type="button"
-              className={`inline-pill-btn ${!carried ? 'active-good' : ''}`}
+              className={`seg-btn ${!carried ? 'active-good' : ''}`}
               onClick={() => setCarried(false)}
             >
               Solo
             </button>
             <button
               type="button"
-              className={`inline-pill-btn ${carried ? 'active-alert' : ''}`}
+              className={`seg-btn ${carried ? 'active-alert' : ''}`}
               onClick={() => setCarried(true)}
             >
               Walked

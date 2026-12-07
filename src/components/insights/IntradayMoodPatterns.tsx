@@ -75,7 +75,7 @@ export function IntradayMoodPatterns({
               <div key={bucket.id} className="intraday-bar-row">
                 <div className="intraday-bar-label">
                   <span className="intraday-bar-name">{bucket.label}</span>
-                  <span className="intraday-bar-meta mono-num">
+                  <span className="intraday-bar-meta tnum">
                     {bucket.count}× · E {bucket.avgEnergy.toFixed(1)}
                   </span>
                 </div>
@@ -85,7 +85,7 @@ export function IntradayMoodPatterns({
                     style={{ width: `${(bucket.avgMood / 5) * 100}%` }}
                   />
                 </div>
-                <span className="mono-num intraday-bar-val">{bucket.avgMood.toFixed(1)}</span>
+                <span className="tnum intraday-bar-val">{bucket.avgMood.toFixed(1)}</span>
               </div>
             )
           })}
@@ -103,7 +103,7 @@ export function IntradayMoodPatterns({
               {b.avgMood !== null ? b.avgMood.toFixed(1) : '—'}
             </span>
             <span className="metric-lbl">{b.label}</span>
-            <span className="metric-sub mono-num">
+            <span className="metric-sub tnum">
               {b.count > 0 ? `${b.count}× · E ${b.avgEnergy?.toFixed(1)}` : b.windowLabel}
             </span>
           </div>
@@ -124,7 +124,7 @@ export function IntradayMoodPatterns({
             </button>
             <div className="intraday-day-title">
               <strong>{formatFriendlyDate(activeDayKey, todayKey)}</strong>
-              <span className="mono-num">
+              <span className="tnum">
                 {activeDayMoods.length} check-in{activeDayMoods.length === 1 ? '' : 's'}
                 {activeDayActs.length > 0
                   ? ` · ${activeDayActs.length} session${activeDayActs.length === 1 ? '' : 's'}`

@@ -78,7 +78,7 @@ export function SleepOptimizerPanel({
     return (
       <section className="band" aria-label="Sleep optimizer status">
         <div className="empty-state">
-          <span className="section-kicker mono-num">{fm.sampleNights} / 4 nights</span>
+          <span className="section-kicker tnum">{fm.sampleNights} / 4 nights</span>
           <h2 className="empty-state-title">Night scores unlock after 4 completed nights</h2>
           <p className="empty-state-text">
             Keep logging bedtime, naps, and wake-ups to see her quality score, ideal pre-bed wake window, and tonight’s playbook.
@@ -109,7 +109,7 @@ export function SleepOptimizerPanel({
         <section className="band" aria-label="Night quality score summary">
           <div className="section-header">
             <h2 className="section-kicker">Night Quality · 7d Avg</h2>
-            <span className="section-meta mono-num">
+            <span className="section-meta tnum">
               {fm.sampleNights} nights · {fm.varianceExplainedPct ?? 0}% fit
             </span>
           </div>
@@ -117,9 +117,9 @@ export function SleepOptimizerPanel({
           <div className="score-hero">
             <div className="score-hero-num-wrap">
               <span className="score-hero-num">{displayScore}</span>
-              <span className="score-hero-denom mono-num">/100</span>
+              <span className="score-hero-denom tnum">/100</span>
             </div>
-            <div className="score-hero-meta mono-num">
+            <div className="score-hero-meta tnum">
               <span>Best {fm.bestNightScore ?? '—'}</span>
               <span>
                 {fm.confidence === 'strong'
@@ -143,7 +143,7 @@ export function SleepOptimizerPanel({
           <section className="band" aria-label="Tonight's sleep playbook">
             <div className="section-header">
               <h2 className="section-kicker">Tonight’s Playbook</h2>
-              <span className="section-meta mono-num">{recommendations.length} targets</span>
+              <span className="section-meta tnum">{recommendations.length} targets</span>
             </div>
 
             <div className="playbook-list">
@@ -152,7 +152,7 @@ export function SleepOptimizerPanel({
                   key={rec.id}
                   className={`playbook-row ${rec.status === 'done' ? 'is-done' : ''}`}
                 >
-                  <span className="playbook-idx mono-num">
+                  <span className="playbook-idx tnum">
                     {rec.status === 'done' ? (
                       <CheckCircle2 size={15} />
                     ) : (
@@ -161,7 +161,7 @@ export function SleepOptimizerPanel({
                   </span>
                   <div className="playbook-content">
                     <span className="playbook-row-title">{rec.title}</span>
-                    <span className="playbook-target mono-num">
+                    <span className="playbook-target tnum">
                       {rec.targetValue}
                       {rec.expectedScoreLift !== null && rec.expectedScoreLift >= 2
                         ? ` · +${rec.expectedScoreLift}`
@@ -191,7 +191,7 @@ export function SleepOptimizerPanel({
 
   if (mode === 'factors') {
     return (
-      <div className="settings-stack" style={{ gap: 20 }}>
+      <div className="settings-stack" style={{ gap: 18 }}>
         {fm.factors.length > 0 && (
           <div>
             <div className="section-header section-header-center">
@@ -199,12 +199,12 @@ export function SleepOptimizerPanel({
               <button
                 id="toggle-context-factors-btn"
                 type="button"
-                className={`choice-chip ${factorScope === 'all' ? 'selected' : ''}`}
+                className={`tonal-chip ${factorScope === 'all' ? 'selected' : ''}`}
                 onClick={() =>
                   setFactorScope((prev) => (prev === 'controllable' ? 'all' : 'controllable'))
                 }
               >
-                {factorScope === 'all' ? 'Showing all factors' : 'Include illness & context'}
+                {factorScope === 'all' ? 'All factors' : 'Include context'}
               </button>
             </div>
 
@@ -241,8 +241,7 @@ export function SleepOptimizerPanel({
                       )}
                     </div>
 
-                    <div className="factor-row-action">{f.actionHint}</div>
-                    <div className="factor-row-meta">{f.detail}</div>
+                    <div className="factor-row-meta tnum">{f.detail}</div>
                   </div>
                 )
               })}
@@ -251,7 +250,7 @@ export function SleepOptimizerPanel({
         )}
 
         {fm.blueprint.length > 0 && (
-          <div style={{ paddingTop: 14, borderTop: '1px solid var(--hairline)' }}>
+          <div style={{ paddingTop: 14, borderTop: '1px solid var(--rule)' }}>
             <div className="section-header">
               <h3 className="section-kicker">Best vs. Tough Nights</h3>
             </div>
@@ -265,8 +264,8 @@ export function SleepOptimizerPanel({
               {fm.blueprint.map((row) => (
                 <div key={row.id} className="blueprint-row">
                   <span className="blueprint-lbl">{row.label}</span>
-                  <span className="blueprint-best mono-num">{row.bestTarget}</span>
-                  <span className="blueprint-rough mono-num">{row.roughTypical}</span>
+                  <span className="blueprint-best tnum">{row.bestTarget}</span>
+                  <span className="blueprint-rough tnum">{row.roughTypical}</span>
                 </div>
               ))}
             </div>
@@ -282,20 +281,18 @@ export function SleepOptimizerPanel({
 
   return (
     <div>
-      <div className="sim-summary-bar">
+      <div className="sim-summary-sticky">
         <div>
-          <span className="sim-score-big mono-num">{simResult.predictedScore}</span>
-          <span className="section-meta" style={{ marginLeft: 8 }}>
+          <span className="sim-score-big">{simResult.predictedScore}</span>
+          <span className="section-meta tnum" style={{ marginLeft: 8 }}>
             {tierLabel(simResult.tier)} ·{' '}
-            <span className="mono-num">
-              {simResult.deltaFromBaseline >= 0
-                ? `+${simResult.deltaFromBaseline}`
-                : simResult.deltaFromBaseline}{' '}
-              vs avg
-            </span>
+            {simResult.deltaFromBaseline >= 0
+              ? `+${simResult.deltaFromBaseline}`
+              : simResult.deltaFromBaseline}{' '}
+            vs avg
           </span>
         </div>
-        <div className="section-meta mono-num">
+        <div className="section-meta tnum">
           {formatSleepDuration(simResult.estSleepMin)}
           {showWalkingProjection
             ? ` · ${formatSleepDuration(simResult.estWalkingMin)} walk`
@@ -309,10 +306,10 @@ export function SleepOptimizerPanel({
           return (
             <div key={factor.id} className="sim-switch-row">
               <span className="sim-control-lbl">{factor.label}</span>
-              <div className="inline-pill-pair two-up">
+              <div className="seg-track cols-2">
                 <button
                   type="button"
-                  className={`inline-pill-btn ${isOptimal ? 'active-good' : ''}`}
+                  className={`seg-btn ${isOptimal ? 'active-good' : ''}`}
                   onClick={() =>
                     setLeverOverrides((prev) => ({ ...prev, [factor.id]: true }))
                   }
@@ -321,7 +318,7 @@ export function SleepOptimizerPanel({
                 </button>
                 <button
                   type="button"
-                  className={`inline-pill-btn ${!isOptimal ? 'active-alert' : ''}`}
+                  className={`seg-btn ${!isOptimal ? 'active-alert' : ''}`}
                   onClick={() =>
                     setLeverOverrides((prev) => ({ ...prev, [factor.id]: false }))
                   }
