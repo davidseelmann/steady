@@ -1,51 +1,86 @@
 import { useState } from 'react'
-import type {
-  ActivityEntry,
-  CorrelationReport,
-  MoodEntry,
-  StreakSummary,
-} from '../types/wellness'
+import type { ActivityEntry, MoodEntry, StreakSummary } from '../types/wellness'
+import type { RigorousAnalyticsReport } from '../domain/analytics'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
-import { MoodTrendChart } from '../components/insights/MoodTrendChart'
-import { IntradayMoodPatterns } from '../components/insights/IntradayMoodPatterns'
-import { CorrelationCards } from '../components/insights/CorrelationCards'
+import { ExecutiveSummarySection } from '../components/insights/ExecutiveSummarySection'
+import { ChildSleepSection } from '../components/insights/ChildSleepSection'
+import { AdultMoodSection } from '../components/insights/AdultMoodSection'
+import { CrossImpactSection } from '../components/insights/CrossImpactSection'
+import { Tier2ModelsSection } from '../components/insights/Tier2ModelsSection'
 
 interface InsightsViewProps {
   todayKey: string
   activities: ActivityEntry[]
   moods: MoodEntry[]
   streak: StreakSummary
-  correlations: CorrelationReport
+  analytics: RigorousAnalyticsReport
   onLoadSampleData: () => void
   onOpenSettings: () => void
 }
 
-type InsightsPatternTab = 'trend' | 'intraday'
+type InsightsSectionFilter = 'all' | 'sleep' | 'you' | 'cross'
 
 export function InsightsView({
   todayKey,
   activities,
   moods,
-  correlations,
+  analytics,
   onLoadSampleData,
   onOpenSettings,
 }: InsightsViewProps) {
-  const [patternTab, setPatternTab] = useState<InsightsPatternTab>('trend')
-  const isEmpty = moods.length === 0
-  const pairedShift = correlations.intraday.pairedShift
+  const [sectionFilter, setSectionFilter] = useState<InsightsSectionFilter>('all')
+
+  const isCompletelyEmpty =
+    analytics.totalSleepCycles === 0 &&
+    analytics.adultMoodDays === 0 &&
+    activities.length === 0
+
+  const showSleep = sectionFilter === 'all' || sectionFilter === 'sleep'
+  const showYou = sectionFilter === 'all' || sectionFilter === 'you'
+  const showCross = sectionFilter === 'all' || sectionFilter === 'cross'
+
+  const maxTier1Progress = Math.max(analytics.completeSleepCycles, analytics.adultMoodDays)
+  const daysToTier1 = Math.max(0, 5 - maxTier1Progress)
 
   return (
     <>
       <HeaderStreak title="Insights" onOpenSettings={onOpenSettings} />
 
+      {!isCompletelyEmpty && (
+        <div className="sleep-subtab-wrap">
+          <div className="seg-track cols-4" role="tablist" aria-label="Insights stream filter">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'sleep', label: 'Sleep' },
+                { id: 'you', label: 'You' },
+                { id: 'cross', label: 'Cross' },
+              ] as { id: InsightsSectionFilter; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                id={`insights-filter-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={sectionFilter === tab.id}
+                className={`seg-btn ${sectionFilter === tab.id ? 'active' : ''}`}
+                onClick={() => setSectionFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <main className="view-container animate-view">
-        {isEmpty ? (
+        {isCompletelyEmpty ? (
           <section className="band" aria-label="Insights empty state">
             <div className="empty-state">
-              <span className="section-kicker tnum">0 / 5 mood days</span>
-              <h2 className="empty-state-title">Patterns unlock after 5 check-in days</h2>
+              <span className="section-kicker tnum">Tier 0 · 0 / 5 days</span>
+              <h2 className="empty-state-title">Statistical patterns unlock at 5 days</h2>
               <p className="empty-state-text">
-                Log mood and energy on Today — especially before and after movement — to see which habits lift your mood most.
+                Log child sleep events and adult mood/energy check-ins to unlock sleep-pressure windows, within-day tag effects, and cross-stream carryover analysis.
               </p>
               <button
                 id="insights-load-demo-btn"
@@ -59,133 +94,36 @@ export function InsightsView({
           </section>
         ) : (
           <>
-            <section className="band" aria-label="Mood impact summary and baseline">
-              {pairedShift && (
-                <div className="shift-callout" style={{ marginBottom: 14 }}>
-                  <span className="section-kicker">Same-Day Pre → Post</span>
-                  <div
-                    className={`shift-callout-metric delta-readout ${
-                      pairedShift.moodLift >= 0.15
-                        ? 'positive'
-                        : pairedShift.moodLift <= -0.15
-                          ? 'negative'
-                          : 'neutral'
-                    }`}
-                  >
-                    {pairedShift.moodLift > 0 ? '+' : ''}
-                    {pairedShift.moodLift.toFixed(1)} mood
-                    {Math.abs(pairedShift.energyLift) >= 0.15
-                      ? ` · ${pairedShift.energyLift > 0 ? '+' : ''}${pairedShift.energyLift.toFixed(1)} energy`
-                      : ''}
+            {analytics.tier === 0 && (
+              <section className="band-tight" aria-label="Tier 0 data collection progress">
+                <div className="tier0-banner">
+                  <div className="tier0-banner-head">
+                    <span className="section-kicker">Tier 0 · Baseline Collection</span>
+                    <span className="mono-num tier0-count">{maxTier1Progress}/5 days</span>
                   </div>
-                  <p className="shift-callout-sub">
-                    <strong className="tnum">{pairedShift.beforeAvgMood.toFixed(1)}</strong> before →{' '}
-                    <strong className="tnum">{pairedShift.afterAvgMood.toFixed(1)}</strong> after ·
-                    lifted on{' '}
-                    <strong className="tnum">
-                      {pairedShift.improvedMoodDays}/{pairedShift.pairedDays}
-                    </strong>{' '}
-                    {pairedShift.pairedDays === 1 ? 'day' : 'days'}
+                  <p className="tier0-banner-text">
+                    {daysToTier1} more completed day{daysToTier1 === 1 ? '' : 's'} needed before Tier 1 permutation tests and confidence intervals activate. Only descriptive baselines are shown below.
                   </p>
                 </div>
-              )}
+              </section>
+            )}
 
-              <div className="section-header">
-                <h2 className="section-kicker">Baseline</h2>
-                <span className="section-meta tnum">
-                  {correlations.intraday.totalCheckins} check-in
-                  {correlations.intraday.totalCheckins === 1 ? '' : 's'}
-                </span>
-              </div>
+            {sectionFilter === 'all' && <ExecutiveSummarySection report={analytics} />}
 
-              <div className="metric-rail cols-3">
-                <div className="metric-cell">
-                  <span className="metric-val">
-                    {correlations.totalTrackedMoodDays > 0
-                      ? correlations.overallAvgMood.toFixed(1)
-                      : '—'}
-                  </span>
-                  <span className="metric-lbl">Avg mood</span>
-                </div>
-                <div className="metric-cell">
-                  <span className="metric-val">
-                    {correlations.totalTrackedMoodDays > 0
-                      ? correlations.overallAvgEnergy.toFixed(1)
-                      : '—'}
-                  </span>
-                  <span className="metric-lbl">Avg energy</span>
-                </div>
-                <div className="metric-cell">
-                  <span className="metric-val">{correlations.totalTrackedMoodDays}</span>
-                  <span className="metric-lbl">Tracked days</span>
-                </div>
-              </div>
-            </section>
+            {showSleep && <ChildSleepSection report={analytics} todayKey={todayKey} />}
 
-            <IntradayMoodPatterns
-              todayKey={todayKey}
-              activities={activities}
-              moods={moods}
-              intraday={correlations.intraday}
-              mode="timing"
-            />
+            {showYou && (
+              <AdultMoodSection
+                report={analytics}
+                todayKey={todayKey}
+                activities={activities}
+                moods={moods}
+              />
+            )}
 
-            <section className="band" aria-label="Mood patterns">
-              <div className="section-header">
-                <h2 className="section-kicker">Mood Patterns</h2>
-                <span className="section-meta tnum">
-                  {correlations.intraday.multiCheckinDays} multi-log{' '}
-                  {correlations.intraday.multiCheckinDays === 1 ? 'day' : 'days'}
-                </span>
-              </div>
+            {showCross && <CrossImpactSection report={analytics} />}
 
-              <div
-                className="seg-track cols-2"
-                role="tablist"
-                aria-label="Mood pattern view"
-                style={{ marginBottom: 14 }}
-              >
-                <button
-                  id="insights-pattern-trend"
-                  type="button"
-                  role="tab"
-                  aria-selected={patternTab === 'trend'}
-                  className={`seg-btn ${patternTab === 'trend' ? 'active' : ''}`}
-                  onClick={() => setPatternTab('trend')}
-                >
-                  14-Day Trend
-                </button>
-                <button
-                  id="insights-pattern-intraday"
-                  type="button"
-                  role="tab"
-                  aria-selected={patternTab === 'intraday'}
-                  className={`seg-btn ${patternTab === 'intraday' ? 'active' : ''}`}
-                  onClick={() => setPatternTab('intraday')}
-                >
-                  By Time of Day
-                </button>
-              </div>
-
-              {patternTab === 'trend' ? (
-                <MoodTrendChart
-                  activities={activities}
-                  moods={moods}
-                  todayKey={todayKey}
-                  embedded
-                />
-              ) : (
-                <IntradayMoodPatterns
-                  todayKey={todayKey}
-                  activities={activities}
-                  moods={moods}
-                  intraday={correlations.intraday}
-                  mode="time_of_day"
-                />
-              )}
-            </section>
-
-            <CorrelationCards report={correlations} onLoadSampleData={onLoadSampleData} />
+            <Tier2ModelsSection tier2={analytics.tier2} />
           </>
         )}
       </main>

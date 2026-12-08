@@ -1,0 +1,801 @@
+import { describe, expect, it } from 'vitest'
+import { buildBackupPayload, parseAndValidateBackup } from '../../db/backup'
+import {
+  DEFAULT_USER_SETTINGS,
+  loadAllWellnessData,
+  replaceAllWellnessData,
+} from '../../db/database'
+import type { ActivityEntry, MoodEntry, MoodScore, SleepNightLog } from '../../types/wellness'
+import {
+  addDaysToKey,
+  benjaminiHochbergFDR,
+  createSeededRng,
+  fitStandardizedRidge,
+  reconstructSleepCycles,
+  rollingOriginRidgeCV,
+  runAnalyticsEngine,
+} from '../analytics'
+
+function utcTs(dateKey: string, hhmm: string): number {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const [hh, mm] = hhmm.split(':').map(Number)
+  return Date.UTC(y, m - 1, d, hh, mm, 0, 0)
+}
+
+function buildRealBackupFixture(): {
+  activities: ActivityEntry[]
+  moods: MoodEntry[]
+  sleepNights: SleepNightLog[]
+} {
+  const sleepNights: SleepNightLog[] = [
+    {
+      id: '2026-11-30',
+      nightDateKey: '2026-11-30',
+      moodTags: [],
+      isSick: false,
+      dinnerIntake: 'normal',
+      bedtimeMood: 2,
+      daySetting: 'daycare',
+      bathTime: 'none',
+      updatedAt: utcTs('2026-12-02', '16:09'),
+      events: [
+        { id: 'n0_1', type: 'went_to_room', timestamp: utcTs('2026-11-30', '20:40') + 4000 },
+        { id: 'n0_2', type: 'carried', timestamp: utcTs('2026-11-30', '20:47') + 55000, carried: true },
+        { id: 'n0_3', type: 'fell_asleep', timestamp: utcTs('2026-11-30', '22:07') + 52000, carried: true },
+        { id: 'n0_4', type: 'woke_up', timestamp: utcTs('2026-12-01', '03:58') + 44000 },
+        { id: 'n0_5', type: 'carried', timestamp: utcTs('2026-12-01', '04:19') + 44000, carried: true },
+        { id: 'n0_6', type: 'fell_asleep', timestamp: utcTs('2026-12-01', '04:35') + 55000, carried: true },
+        { id: 'n0_7', type: 'morning_wake', timestamp: utcTs('2026-12-01', '08:28') },
+      ],
+    },
+    {
+      id: '2026-12-01',
+      nightDateKey: '2026-12-01',
+      moodTags: [],
+      morningMood: 4,
+      isSick: false,
+      daySetting: 'home',
+      dinnerIntake: 'normal',
+      bathTime: 'none',
+      bedtimeMood: 5,
+      activeDay: true,
+      updatedAt: utcTs('2026-12-02', '16:10'),
+      events: [
+        { id: 'n1_1', type: 'nap_start', timestamp: utcTs('2026-12-01', '13:20'), carried: false },
+        { id: 'n1_2', type: 'nap_end', timestamp: utcTs('2026-12-01', '14:25') },
+        { id: 'n1_3', type: 'went_to_room', timestamp: utcTs('2026-12-01', '19:35') },
+        { id: 'n1_4', type: 'carried', timestamp: utcTs('2026-12-01', '20:32'), carried: true },
+        { id: 'n1_5', type: 'fell_asleep', timestamp: utcTs('2026-12-01', '21:00'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-02',
+      nightDateKey: '2026-12-02',
+      moodTags: [],
+      isSick: false,
+      daySetting: 'daycare',
+      morningMood: 3,
+      dinnerIntake: 'normal',
+      bathTime: 'none',
+      bedtimeMood: 2,
+      updatedAt: utcTs('2026-12-02', '21:41'),
+      events: [
+        { id: 'n2_0a', type: 'woke_up', timestamp: utcTs('2026-12-02', '01:55') },
+        { id: 'n2_0b', type: 'carried', timestamp: utcTs('2026-12-02', '02:25'), carried: true },
+        { id: 'n2_0c', type: 'fell_asleep', timestamp: utcTs('2026-12-02', '03:55'), carried: true },
+        { id: 'n2_0d', type: 'morning_wake', timestamp: utcTs('2026-12-02', '08:20') },
+        { id: 'n2_1', type: 'nap_start', timestamp: utcTs('2026-12-02', '12:45'), carried: false },
+        { id: 'n2_2', type: 'nap_end', timestamp: utcTs('2026-12-02', '14:55') },
+        { id: 'n2_3', type: 'went_to_room', timestamp: utcTs('2026-12-02', '20:24') },
+        { id: 'n2_4', type: 'carried', timestamp: utcTs('2026-12-02', '21:20'), carried: true },
+        { id: 'n2_5', type: 'fell_asleep', timestamp: utcTs('2026-12-02', '21:30'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-03',
+      nightDateKey: '2026-12-03',
+      moodTags: ['calm_evening', 'overtired'],
+      isSick: false,
+      daySetting: 'daycare',
+      morningMood: 3,
+      bathTime: 'morning',
+      activeDay: false,
+      dinnerIntake: 'normal',
+      bedtimeMood: 3,
+      updatedAt: utcTs('2026-12-04', '00:44'),
+      events: [
+        { id: 'n3_0a', type: 'woke_up', timestamp: utcTs('2026-12-03', '02:21') },
+        { id: 'n3_0b', type: 'carried', timestamp: utcTs('2026-12-03', '02:50'), carried: true },
+        { id: 'n3_0c', type: 'fell_asleep', timestamp: utcTs('2026-12-03', '04:00'), carried: true },
+        { id: 'n3_0d', type: 'morning_wake', timestamp: utcTs('2026-12-03', '08:00') },
+        { id: 'n3_1', type: 'nap_start', timestamp: utcTs('2026-12-03', '12:40'), carried: false },
+        { id: 'n3_2', type: 'nap_end', timestamp: utcTs('2026-12-03', '14:35') },
+        { id: 'n3_3', type: 'went_to_room', timestamp: utcTs('2026-12-03', '20:10') },
+        { id: 'n3_4', type: 'carried', timestamp: utcTs('2026-12-03', '20:52'), carried: true },
+        { id: 'n3_5', type: 'fell_asleep', timestamp: utcTs('2026-12-03', '21:17'), carried: true },
+        // Midnight split: woke_up in 2026-12-03, carried/fell_asleep in 2026-12-04
+        { id: 'n3_6', type: 'woke_up', timestamp: utcTs('2026-12-03', '23:50') },
+      ],
+    },
+    {
+      id: '2026-12-04',
+      nightDateKey: '2026-12-04',
+      moodTags: ['skipped_nap', 'calm_evening'],
+      isSick: false,
+      daySetting: 'home',
+      morningMood: 4,
+      activeDay: true,
+      dinnerIntake: 'normal',
+      bathTime: 'none',
+      bedtimeMood: 2,
+      updatedAt: utcTs('2026-12-04', '20:39'),
+      events: [
+        { id: 'n4_0a', type: 'carried', timestamp: utcTs('2026-12-04', '00:23'), carried: true },
+        { id: 'n4_0b', type: 'fell_asleep', timestamp: utcTs('2026-12-04', '00:32'), carried: true },
+        { id: 'n4_0c', type: 'woke_up', timestamp: utcTs('2026-12-04', '04:19') },
+        { id: 'n4_0d', type: 'fell_asleep', timestamp: utcTs('2026-12-04', '04:25'), carried: false },
+        { id: 'n4_0e', type: 'morning_wake', timestamp: utcTs('2026-12-04', '07:34') },
+        { id: 'n4_1', type: 'nap_start', timestamp: utcTs('2026-12-04', '13:25'), carried: false },
+        { id: 'n4_2', type: 'nap_end', timestamp: utcTs('2026-12-04', '13:50') },
+        { id: 'n4_3', type: 'went_to_room', timestamp: utcTs('2026-12-04', '19:45') },
+        { id: 'n4_4', type: 'carried', timestamp: utcTs('2026-12-04', '20:15'), carried: true },
+        { id: 'n4_5', type: 'fell_asleep', timestamp: utcTs('2026-12-04', '20:20'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-05',
+      nightDateKey: '2026-12-05',
+      moodTags: ['good_nap'],
+      isSick: false,
+      daySetting: 'home',
+      morningMood: 2,
+      bathTime: 'none',
+      activeDay: true,
+      dinnerIntake: 'normal',
+      bedtimeMood: 4,
+      updatedAt: utcTs('2026-12-05', '22:28'),
+      events: [
+        { id: 'n5_0a', type: 'morning_wake', timestamp: utcTs('2026-12-05', '07:45') },
+        { id: 'n5_1', type: 'nap_start', timestamp: utcTs('2026-12-05', '13:15'), carried: false },
+        { id: 'n5_2', type: 'nap_end', timestamp: utcTs('2026-12-05', '15:10') },
+        { id: 'n5_3', type: 'went_to_room', timestamp: utcTs('2026-12-05', '20:55') },
+        { id: 'n5_4', type: 'carried', timestamp: utcTs('2026-12-05', '21:55'), carried: true },
+        { id: 'n5_5', type: 'fell_asleep', timestamp: utcTs('2026-12-05', '22:10'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-06',
+      nightDateKey: '2026-12-06',
+      moodTags: [],
+      daySetting: 'home',
+      isSick: false,
+      morningMood: 2,
+      updatedAt: utcTs('2026-12-06', '21:20'),
+      events: [
+        { id: 'n6_0a', type: 'morning_wake', timestamp: utcTs('2026-12-06', '06:45') },
+        { id: 'n6_1', type: 'nap_start', timestamp: utcTs('2026-12-06', '13:37'), carried: false },
+        { id: 'n6_2', type: 'nap_end', timestamp: utcTs('2026-12-06', '15:18') },
+        { id: 'n6_3', type: 'went_to_room', timestamp: utcTs('2026-12-06', '20:00') },
+        { id: 'n6_4', type: 'carried', timestamp: utcTs('2026-12-06', '21:05'), carried: true },
+        { id: 'n6_5', type: 'fell_asleep', timestamp: utcTs('2026-12-06', '21:20'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-07',
+      nightDateKey: '2026-12-07',
+      moodTags: ['calm_evening'],
+      isSick: false,
+      daySetting: 'home',
+      morningMood: 3,
+      activeDay: true,
+      dinnerIntake: 'normal',
+      bathTime: 'none',
+      bedtimeMood: 3,
+      updatedAt: utcTs('2026-12-08', '00:28'),
+      events: [
+        { id: 'n7_0a', type: 'woke_up', timestamp: utcTs('2026-12-07', '00:42') },
+        { id: 'n7_0b', type: 'carried', timestamp: utcTs('2026-12-07', '00:45'), carried: true },
+        { id: 'n7_0c', type: 'fell_asleep', timestamp: utcTs('2026-12-07', '00:50'), carried: true },
+        { id: 'n7_0d', type: 'morning_wake', timestamp: utcTs('2026-12-07', '07:22') },
+        { id: 'n7_1', type: 'nap_start', timestamp: utcTs('2026-12-07', '13:07'), carried: false },
+        { id: 'n7_2', type: 'nap_end', timestamp: utcTs('2026-12-07', '14:08') },
+        { id: 'n7_3', type: 'went_to_room', timestamp: utcTs('2026-12-07', '19:55') },
+        { id: 'n7_4', type: 'carried', timestamp: utcTs('2026-12-07', '20:15'), carried: true },
+        { id: 'n7_5', type: 'fell_asleep', timestamp: utcTs('2026-12-07', '20:35'), carried: true },
+        // Midnight split: 23:55 woke_up + 23:57 carried in 2026-12-07, fell_asleep 00:20 in 2026-12-08
+        { id: 'n7_6', type: 'woke_up', timestamp: utcTs('2026-12-07', '23:55') },
+        { id: 'n7_7', type: 'carried', timestamp: utcTs('2026-12-07', '23:57'), carried: true },
+      ],
+    },
+    {
+      id: '2026-12-08',
+      nightDateKey: '2026-12-08',
+      moodTags: [],
+      updatedAt: utcTs('2026-12-08', '19:14'),
+      events: [
+        { id: 'n8_0a', type: 'fell_asleep', timestamp: utcTs('2026-12-08', '00:20'), carried: true },
+        { id: 'n8_0b', type: 'woke_up', timestamp: utcTs('2026-12-08', '00:44') },
+        { id: 'n8_0c', type: 'carried', timestamp: utcTs('2026-12-08', '00:46'), carried: true },
+        { id: 'n8_0d', type: 'fell_asleep', timestamp: utcTs('2026-12-08', '00:50'), carried: true },
+        { id: 'n8_0e', type: 'woke_up', timestamp: utcTs('2026-12-08', '04:15') },
+        { id: 'n8_0f', type: 'carried', timestamp: utcTs('2026-12-08', '04:20'), carried: true },
+        { id: 'n8_0g', type: 'fell_asleep', timestamp: utcTs('2026-12-08', '04:40'), carried: true },
+        { id: 'n8_0h', type: 'morning_wake', timestamp: utcTs('2026-12-08', '07:10') },
+        { id: 'n8_1', type: 'nap_start', timestamp: utcTs('2026-12-08', '12:15'), carried: false },
+        { id: 'n8_2', type: 'nap_end', timestamp: utcTs('2026-12-08', '12:30') },
+        { id: 'n8_3', type: 'went_to_room', timestamp: utcTs('2026-12-08', '18:49') },
+        { id: 'n8_4', type: 'carried', timestamp: utcTs('2026-12-08', '19:05'), carried: true },
+        { id: 'n8_5', type: 'fell_asleep', timestamp: utcTs('2026-12-08', '19:14'), carried: true },
+      ],
+    },
+  ]
+
+  const activities: ActivityEntry[] = [
+    { id: 'a1', dateKey: '2026-11-30', timestamp: utcTs('2026-11-30', '17:45'), category: 'meditation', subtype: 'quiet_sit', label: 'Quiet Sit', durationSec: 180 },
+    { id: 'a2', dateKey: '2026-11-30', timestamp: utcTs('2026-11-30', '17:45'), category: 'stretch', subtype: 'morning_mobility', label: 'Morning Loosen Up', durationSec: 300 },
+    { id: 'a3', dateKey: '2026-11-30', timestamp: utcTs('2026-11-30', '17:46'), category: 'strength', subtype: 'pushups', label: 'Pushups', reps: 10, sets: 1 },
+    { id: 'a4', dateKey: '2026-12-01', timestamp: utcTs('2026-12-01', '15:58'), category: 'strength', subtype: 'pushups', label: 'Pushups', reps: 10, sets: 1 },
+    { id: 'a5', dateKey: '2026-12-01', timestamp: utcTs('2026-12-01', '16:08'), category: 'stretch', subtype: 'morning_mobility', label: 'Morning Loosen Up', durationSec: 300 },
+    // 2026-12-02: ZERO activities (wipeout after 120m split night!)
+    { id: 'a6', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '17:46'), category: 'meditation', subtype: 'quiet_sit', label: 'Quiet Sit', durationSec: 305 },
+    { id: 'a7', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '17:58'), category: 'strength', subtype: 'pushups', label: 'Pushups', reps: 10, sets: 1 },
+    { id: 'a8', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '15:23'), category: 'run', subtype: 'unstructured_run', label: 'Unstructured Run', durationSec: 600, feel: 'steady' },
+    { id: 'a9', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '14:11'), category: 'strength', subtype: 'pushups', label: 'Pushups', reps: 10, sets: 1 },
+    { id: 'a10', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '14:18'), category: 'stretch', subtype: 'morning_mobility', label: 'Morning Loosen Up', durationSec: 300 },
+    { id: 'a11', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '15:50'), category: 'strength', subtype: 'pushups', label: 'Pushups', reps: 10, sets: 1 },
+    { id: 'a12', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '21:51'), category: 'stretch', subtype: 'hips_hamstrings', label: 'Hips & Hamstrings', durationSec: 300 },
+  ]
+
+  const moods: MoodEntry[] = [
+    { id: 'm1', dateKey: '2026-11-30', timestamp: utcTs('2026-11-30', '17:45'), mood: 3, energy: 3, tags: ['slept_well', 'calm_morning'] },
+    { id: 'm2', dateKey: '2026-12-01', timestamp: utcTs('2026-12-01', '15:59'), mood: 3, energy: 3, tags: ['slept_well', 'outdoors', 'sore', 'calm_morning'] },
+    { id: 'm3', dateKey: '2026-12-01', timestamp: utcTs('2026-12-01', '21:02'), mood: 4, energy: 2, tags: ['busy_work', 'sore'] },
+    // 2026-12-02: ZERO mood check-ins
+    { id: 'm4', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '08:10'), mood: 2, energy: 2, tags: ['sore'], exerciseContext: 'general' },
+    { id: 'm5', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '12:54'), mood: 4, energy: 4, tags: ['social'], exerciseContext: 'no_exercise' },
+    { id: 'm6', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '16:26'), mood: 3, energy: 2, tags: [], exerciseContext: 'general' },
+    { id: 'm7', dateKey: '2026-12-03', timestamp: utcTs('2026-12-03', '17:46'), mood: 3, energy: 2, tags: ['busy_work'], exerciseContext: 'no_exercise' },
+    { id: 'm8', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '00:45'), mood: 3, energy: 2, tags: ['poor_sleep'], exerciseContext: 'general' },
+    { id: 'm9', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '08:44'), mood: 3, energy: 2, tags: ['slept_well'], exerciseContext: 'general' },
+    { id: 'm10', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '09:51'), mood: 3, energy: 3, tags: ['calm_morning'] },
+    { id: 'm11', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '12:37'), mood: 3, energy: 3, tags: [], exerciseContext: 'general' },
+    { id: 'm12', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '19:13'), mood: 3, energy: 2, tags: ['busy_work', 'social'], exerciseContext: 'general' },
+    { id: 'm13', dateKey: '2026-12-04', timestamp: utcTs('2026-12-04', '20:52'), mood: 4, energy: 2, tags: ['social'], exerciseContext: 'general' },
+    { id: 'm14', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '08:11'), mood: 2, energy: 2, tags: ['slept_well'], exerciseContext: 'general' },
+    { id: 'm15', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '10:20'), mood: 3, energy: 3, tags: ['slept_well', 'social'], exerciseContext: 'general' },
+    { id: 'm16', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '12:01'), mood: 3, energy: 3, tags: [] },
+    { id: 'm17', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '14:12'), mood: 4, energy: 4, tags: [], exerciseContext: 'before_exercise' },
+    { id: 'm18', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '15:33'), mood: 4, energy: 3, tags: ['slept_well', 'social'], exerciseContext: 'general' },
+    { id: 'm19', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '16:28'), mood: 5, energy: 4, tags: ['slept_well', 'social', 'outdoors'] },
+    { id: 'm20', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '18:02'), mood: 4, energy: 3, tags: [] },
+    { id: 'm21', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '19:46'), mood: 4, energy: 3, tags: ['outdoors'], exerciseContext: 'general' },
+    { id: 'm22', dateKey: '2026-12-05', timestamp: utcTs('2026-12-05', '22:29'), mood: 3, energy: 2, tags: [] },
+    { id: 'm23', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '07:20'), mood: 3, energy: 2, tags: ['slept_well', 'calm_morning'] },
+    { id: 'm24', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '09:26'), mood: 3, energy: 3, tags: [] },
+    { id: 'm25', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '11:22'), mood: 3, energy: 3, tags: [] },
+    { id: 'm26', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '13:03'), mood: 3, energy: 3, tags: [] },
+    { id: 'm27', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '15:23'), mood: 3, energy: 3, tags: [] },
+    { id: 'm28', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '16:30'), mood: 3, energy: 3, tags: [] },
+    { id: 'm29', dateKey: '2026-12-06', timestamp: utcTs('2026-12-06', '21:50'), mood: 3, energy: 2, tags: [] },
+    { id: 'm30', dateKey: '2026-12-07', timestamp: utcTs('2026-12-07', '17:01'), mood: 3, energy: 3, tags: ['slept_well', 'outdoors', 'social'] },
+    { id: 'm31', dateKey: '2026-12-08', timestamp: utcTs('2026-12-08', '08:20'), mood: 3, energy: 2, tags: ['poor_sleep', 'calm_morning'] },
+    { id: 'm32', dateKey: '2026-12-08', timestamp: utcTs('2026-12-08', '19:14'), mood: 4, energy: 4, tags: ['social'] },
+  ]
+
+  return { activities, moods, sleepNights }
+}
+
+function clampMood(v: number): MoodScore {
+  return Math.max(1, Math.min(5, Math.round(v))) as MoodScore
+}
+
+function generateSyntheticDays(params: {
+  nDays: number
+  startDateKey: string
+  pureNoise?: boolean
+  seed?: number
+}): {
+  sleepNights: SleepNightLog[]
+  moods: MoodEntry[]
+  activities: ActivityEntry[]
+} {
+  const rng = createSeededRng(params.seed ?? 999111)
+  const randNorm = () => {
+    const u1 = Math.max(1e-9, rng())
+    const u2 = rng()
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
+  }
+
+  const sleepNights: SleepNightLog[] = []
+  const moods: MoodEntry[] = []
+  const activities: ActivityEntry[] = []
+
+  let prevLat = 35
+  let prevWaso = 20
+  let prevEnergy = 3.2
+
+  for (let i = 0; i < params.nDays; i++) {
+    const dk = addDaysToKey(params.startDateKey, i)
+    const nextDk = addDaysToKey(dk, 1)
+    const isDaycare = i % 5 < 3
+    const isSick = i % 11 === 4
+
+    const amWakeMin = Math.round(7 * 60 + 15 + randNorm() * 15)
+    const amWakeTs = utcTs(dk, '00:00') + amWakeMin * 60_000
+
+    const napStartMin = Math.round(12 * 60 + 45 + randNorm() * 15)
+    const napDur = params.pureNoise
+      ? Math.round(45 + rng() * 90)
+      : Math.round(50 + (i % 4) * 25 + randNorm() * 10) // sweeps ~50..135m
+    const napStartTs = utcTs(dk, '00:00') + napStartMin * 60_000
+    const napEndTs = napStartTs + napDur * 60_000
+
+    const ww2ToRoom = Math.round(285 + rng() * 95) // 285..380m
+    const roomTs = napEndTs + ww2ToRoom * 60_000
+
+    let lat: number
+    let waso: number
+    if (params.pureNoise) {
+      lat = Math.max(5, Math.round(45 + randNorm() * 20))
+      waso = Math.max(0, Math.round(35 + randNorm() * 25))
+    } else {
+      lat = Math.max(
+        5,
+        Math.round(95 - 0.55 * (ww2ToRoom - 300) + (isSick ? 18 : 0) + 0.15 * (prevLat - 35) + randNorm() * 5),
+      )
+      // U-shaped nap duration effect around 90m + sick confounder + AR1
+      const napDev = (napDur - 90) / 25
+      waso = Math.max(
+        0,
+        Math.round(12 + 22 * napDev * napDev + (isSick ? 35 : 0) + (isDaycare ? 6 : 0) + 0.1 * prevWaso + randNorm() * 4),
+      )
+    }
+
+    const asleepTs = roomTs + lat * 60_000
+    const nextWakeTs = asleepTs + Math.round(580 + randNorm() * 20) * 60_000
+
+    const events: SleepNightLog['events'] = [
+      { id: `ev_${dk}_mw`, type: 'morning_wake', timestamp: amWakeTs },
+      { id: `ev_${dk}_ns`, type: 'nap_start', timestamp: napStartTs, carried: false },
+      { id: `ev_${dk}_ne`, type: 'nap_end', timestamp: napEndTs },
+      { id: `ev_${dk}_rm`, type: 'went_to_room', timestamp: roomTs },
+      { id: `ev_${dk}_as`, type: 'fell_asleep', timestamp: asleepTs, carried: lat > 45 },
+    ]
+    if (waso > 0) {
+      const wTs = asleepTs + 240 * 60_000
+      events.push({ id: `ev_${dk}_wk`, type: 'woke_up', timestamp: wTs })
+      events.push({ id: `ev_${dk}_ba`, type: 'fell_asleep', timestamp: wTs + waso * 60_000, carried: waso > 20 })
+    }
+    events.push({ id: `ev_${dk}_nmw`, type: 'morning_wake', timestamp: nextWakeTs })
+
+    sleepNights.push({
+      id: dk,
+      nightDateKey: dk,
+      daySetting: isDaycare ? 'daycare' : 'home',
+      isSick,
+      activeDay: i % 2 === 0,
+      dinnerIntake: 'normal',
+      bathTime: 'none',
+      moodTags: [],
+      updatedAt: nextWakeTs,
+      events,
+    })
+
+    prevLat = lat
+    prevWaso = waso
+
+    // Adult stream on nextDk (Day D+1)
+    const hasMove = params.pureNoise ? rng() > 0.4 : waso < 45 ? rng() > 0.2 : rng() > 0.7
+    if (hasMove) {
+      activities.push({
+        id: `act_${nextDk}`,
+        dateKey: nextDk,
+        timestamp: utcTs(nextDk, '15:00'),
+        category: i % 3 === 0 ? 'run' : 'strength',
+        subtype: i % 3 === 0 ? 'unstructured_run' : 'pushups',
+        label: i % 3 === 0 ? 'Run' : 'Pushups',
+        durationSec: 600,
+      })
+    }
+
+    const baseAmEnergy = params.pureNoise
+      ? 3 + randNorm() * 0.9
+      : 4.4 - 0.025 * waso + 0.1 * (prevEnergy - 3.2) + randNorm() * 0.35
+    const baseMood = params.pureNoise ? 3.2 + randNorm() * 0.8 : 3.2 + (hasMove ? 0.3 : 0) + randNorm() * 0.3
+
+    // Uneven sampling: odd days get 6 check-ins, even days get 1 check-in
+    const nCheckins = i % 2 === 1 ? 6 : 2
+    let dayEnergySum = 0
+    for (let k = 0; k < nCheckins; k++) {
+      const hr = 8 + Math.round((k * 12) / nCheckins)
+      const tags: string[] = []
+      let dMood = 0
+      let dEnergy = 0
+      if (!params.pureNoise) {
+        if (k === 1) {
+          tags.push('busy_work')
+          dMood += 0.1
+          dEnergy -= 1.0 // Dissociation: hits energy, not mood!
+        }
+        if (k === nCheckins - 1) {
+          tags.push('social')
+          dMood += 1.0
+          dEnergy += 0.8
+        }
+      } else if (rng() > 0.65) {
+        tags.push('social')
+      }
+
+      const mVal = clampMood(baseMood + dMood + randNorm() * 0.2)
+      const eVal = clampMood(baseAmEnergy + dEnergy + randNorm() * 0.2)
+      dayEnergySum += eVal
+      moods.push({
+        id: `mood_${nextDk}_${k}`,
+        dateKey: nextDk,
+        timestamp: utcTs(nextDk, `${String(hr).padStart(2, '0')}:15`),
+        mood: mVal,
+        energy: eVal,
+        tags,
+      })
+    }
+    prevEnergy = dayEnergySum / nCheckins
+  }
+
+  return { sleepNights, moods, activities }
+}
+
+describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground Truth & Backward Compatibility)', () => {
+  it('reconstructs canonical sleep cycles across midnight splits (Dec 3->4, Dec 7->8), legacy Nov 30, and incomplete Dec 8', () => {
+    const fixture = buildRealBackupFixture()
+    const report = runAnalyticsEngine(fixture, {
+      timezone: 'utc',
+      nowMs: utcTs('2026-12-08', '19:16'),
+    })
+
+    expect(report.tier).toBe(1)
+    expect(report.completeSleepCycles).toBe(8)
+    expect(report.totalSleepCycles).toBe(9)
+    expect(report.adultMoodDays).toBe(8)
+    expect(report.adultCheckins).toBe(32)
+    expect(report.tier2.unlocked).toBe(false)
+    expect(report.tier2.remainingCycles).toBe(22)
+
+    const byKey = new Map(report.cycles.map((c) => [c.dateKey, c]))
+
+    // Nov 30 legacy bucket
+    const nov30 = byKey.get('2026-11-30')!
+    expect(nov30.isCompleteNight).toBe(true)
+    expect(nov30.onsetLatencyMin).toBe(87)
+    expect(nov30.bedtimeWaitBeforeCarryMin).toBe(7)
+    expect(nov30.bedtimeCarryMin).toBe(80)
+    expect(nov30.nightSleepMin).toBe(584)
+    expect(nov30.wasoMin).toBe(37)
+    expect(nov30.wakingCount).toBe(1)
+    expect(nov30.overnightCarryMin).toBe(16)
+    expect(nov30.nextMorningMood).toBe(4) // Forward-aligned from Dec 1!
+
+    // Dec 1 & Dec 2 split nights (>= 45m single waking)
+    const dec01 = byKey.get('2026-12-01')!
+    expect(dec01.ww1Min).toBe(292)
+    expect(dec01.totalNapMin).toBe(65)
+    expect(dec01.ww2ToRoomMin).toBe(310)
+    expect(dec01.ww2ToSleepMin).toBe(395)
+    expect(dec01.wasoMin).toBe(120)
+    expect(dec01.isSplitNight).toBe(true)
+    expect(dec01.total24hSleepMin).toBe(625)
+    expect(dec01.total24hOpportunityMin).toBe(745)
+
+    const dec02 = byKey.get('2026-12-02')!
+    expect(dec02.wasoMin).toBe(99)
+    expect(dec02.isSplitNight).toBe(true)
+    expect(dec02.total24hOpportunityMin).toBe(760)
+
+    // Dec 3 -> Dec 4 midnight split (23:50 woke_up in Dec 3, 00:23 carried / 00:32 asleep in Dec 4)
+    const dec03 = byKey.get('2026-12-03')!
+    expect(dec03.isCompleteNight).toBe(true)
+    expect(dec03.nightSleepMin).toBe(569)
+    expect(dec03.wasoMin).toBe(48)
+    expect(dec03.wakingCount).toBe(2)
+    expect(dec03.wakings[0].wasoMin).toBe(42)
+    expect(dec03.wakings[0].waitBeforeCarryMin).toBe(33)
+    expect(dec03.wakings[0].carryMin).toBe(9)
+    expect(dec03.wakings[1].wasoMin).toBe(6)
+    expect(dec03.wakings[1].solo).toBe(true)
+    expect(dec03.isSplitNight).toBe(false)
+    expect(dec03.nextMorningMood).toBe(4) // Forward-aligned from Dec 4 morning!
+
+    // Dec 7 -> Dec 8 midnight split (23:55 woke_up + 23:57 carried in Dec 7, 00:20 asleep in Dec 8)
+    const dec07 = byKey.get('2026-12-07')!
+    expect(dec07.isCompleteNight).toBe(true)
+    expect(dec07.wakingCount).toBe(3)
+    expect(dec07.wasoMin).toBe(56)
+    expect(dec07.overnightCarryMin).toBe(47)
+    expect(dec07.wakings[0].wasoMin).toBe(25)
+    expect(dec07.wakings[0].carryMin).toBe(23)
+
+    // Dec 8 incomplete boundary night (isolated from overnight WASO/night sleep denominators!)
+    const dec08 = byKey.get('2026-12-08')!
+    expect(dec08.isCompleteNight).toBe(false)
+    expect(dec08.incompleteReason).toBe('in_progress')
+    expect(dec08.hasBedtimeOnset).toBe(true)
+    expect(dec08.ww2ToRoomMin).toBe(379)
+    expect(dec08.ww2ToSleepMin).toBe(404)
+    expect(dec08.onsetLatencyMin).toBe(25)
+    expect(dec08.nightSleepMin).toBeNull()
+    expect(dec08.wasoMin).toBeNull()
+
+    // Exact statistical ground-truth verification
+    expect(report.childSleep.sleepPressure.ww2ToSleepSummary.median).toBe(395)
+    const ww2Lat = report.childSleep.bivariateTests.find((t) => t.id === 'ww2_room_to_latency')!
+    expect(ww2Lat.n).toBe(8)
+    expect(ww2Lat.rho).toBeCloseTo(-0.881, 2)
+    expect(ww2Lat.pValue).toBeLessThan(0.02)
+    expect(ww2Lat.confidence).toBe('moderate')
+
+    expect(report.childSleep.carryingBreakdown.bedtimeWaitSharePct).toBe(63)
+    expect(report.childSleep.carryingBreakdown.overnightCarrySharePct).toBe(64)
+    expect(report.childSleep.sleepBudget.total24hSleepSummary.median).toBe(661)
+
+    // Adult normalization & within-day FE
+    const dec04Adult = report.adultMood.days.find((d) => d.dateKey === '2026-12-04')!
+    expect(dec04Adult.hasLateNightCheckin).toBe(true) // 00:45 is late_night, NOT evening!
+    const socialFe = report.adultMood.tagFixedEffects.find((t) => t.tagId === 'social')!
+    expect(socialFe.contrastDays).toBe(4)
+    expect(socialFe.moodFeBeta!).toBeGreaterThan(0.7)
+    const busyFe = report.adultMood.tagFixedEffects.find((t) => t.tagId === 'busy_work')!
+    expect(busyFe.energyFeBeta!).toBeLessThan(-0.5)
+    expect(busyFe.dissociationDelta!).toBeGreaterThan(0.7)
+
+    // Cross-stream pairs explicitly include Dec 2 wipeout day
+    expect(report.crossStreamPairsCount).toBe(8)
+    const dec01Pair = report.crossImpact.pairs.find((p) => p.nightDateKey === '2026-12-01')!
+    expect(dec01Pair.nextDateKey).toBe('2026-12-02')
+    expect(dec01Pair.adultDay.hasAnyActivity).toBe(false)
+    const wasoAm = report.crossImpact.bivariateTests.find((t) => t.id === 'waso_to_parent_am_energy')!
+    expect(wasoAm.n).toBe(5)
+    expect(wasoAm.rho).toBeLessThan(-0.8)
+  })
+
+  it('recovers synthetic ground-truth Tier 1 relationships and within-day tag dissociation without uneven-sampling bias', () => {
+    const syn = generateSyntheticDays({ nDays: 15, startDateKey: '2026-10-01', seed: 101 })
+    const report = runAnalyticsEngine(syn, { timezone: 'utc' })
+
+    expect(report.tier).toBe(1)
+    expect(report.completeSleepCycles).toBe(15)
+    expect(report.tier2.unlocked).toBe(false)
+
+    const ww2Lat = report.childSleep.bivariateTests.find((t) => t.id === 'ww2_room_to_latency')!
+    expect(ww2Lat.rho).toBeLessThan(-0.6)
+    expect(ww2Lat.pValue).toBeLessThan(0.01)
+
+    const wasoAm = report.crossImpact.bivariateTests.find((t) => t.id === 'waso_to_parent_am_energy')!
+    expect(wasoAm.rho).toBeLessThan(-0.5)
+
+    const socialFe = report.adultMood.tagFixedEffects.find((t) => t.tagId === 'social')!
+    const busyFe = report.adultMood.tagFixedEffects.find((t) => t.tagId === 'busy_work')!
+    expect(socialFe.moodFeBeta!).toBeGreaterThan(0.6)
+    expect(busyFe.energyFeBeta!).toBeLessThan(-0.6)
+    expect(busyFe.dissociationDelta!).toBeGreaterThan(0.7)
+  })
+
+  it('auto-unlocks Tier 2 at N>=30, fits rolling-origin CV Ridge, detects U-shaped sweet spots, and applies BH-FDR', () => {
+    const syn = generateSyntheticDays({ nDays: 45, startDateKey: '2026-09-01', seed: 202 })
+    const report = runAnalyticsEngine(syn, { timezone: 'utc' })
+
+    expect(report.tier).toBe(2)
+    expect(report.tier2.unlocked).toBe(true)
+    expect(report.tier2.adultUnlocked).toBe(true)
+    expect(report.tier2.fdrSignificantCount).toBeGreaterThanOrEqual(2)
+
+    const latModel = report.tier2.models.find((m) => m.id === 'child_latency')!
+    expect(latModel.unlocked).toBe(true)
+    expect(latModel.cvRSquaredPct!).toBeGreaterThan(30)
+    const ww2Beta = latModel.predictors.find((p) => p.featureId === 'ww2_to_room')!
+    expect(ww2Beta.rawBeta).toBeLessThan(-0.2)
+
+    const wasoModel = report.tier2.models.find((m) => m.id === 'child_waso')!
+    expect(wasoModel.unlocked).toBe(true)
+    const sickBeta = wasoModel.predictors.find((p) => p.featureId === 'sick')!
+    expect(sickBeta.rawBeta).toBeGreaterThan(5)
+    expect(sickBeta.standardizedBeta).toBeGreaterThan(0)
+
+    const adultEModel = report.tier2.models.find((m) => m.id === 'adult_energy')!
+    expect(adultEModel.unlocked).toBe(true)
+    const prevWasoBeta = adultEModel.predictors.find((p) => p.featureId === 'prev_child_waso')!
+    expect(prevWasoBeta.rawBeta).toBeLessThan(-0.01)
+
+    const napSweet = report.tier2.sweetSpots.find((s) => s.id === 'sweet_spot_nap_waso')!
+    expect(napSweet).toBeDefined()
+    expect(napSweet.hasSignificantCurvature).toBe(true)
+    expect(napSweet.quadraticPValue!).toBeLessThan(0.05)
+
+    // BH-FDR monotonicity & range check
+    const rawP = [0.001, 0.04, 0.03, 0.5]
+    const adjQ = benjaminiHochbergFDR(rawP)
+    expect(adjQ[0]).toBeCloseTo(0.004, 6)
+    expect(adjQ[2]).toBeLessThanOrEqual(adjQ[1])
+    expect(adjQ.every((q) => q >= 0 && q <= 1)).toBe(true)
+  })
+
+  it('rejects pure white noise via permutation tests, confidence grading, rolling-origin CV, and BH-FDR', () => {
+    const noiseTier1 = generateSyntheticDays({
+      nDays: 12,
+      startDateKey: '2026-08-01',
+      pureNoise: true,
+      seed: 303,
+    })
+    const r1 = runAnalyticsEngine(noiseTier1, { timezone: 'utc' })
+    expect(r1.tier).toBe(1)
+    const nonEarlyT1 = r1.allInsights.filter(
+      (c) => c.confidence === 'moderate' || c.confidence === 'high',
+    )
+    expect(nonEarlyT1).toHaveLength(0)
+
+    const noiseTier2 = generateSyntheticDays({
+      nDays: 45,
+      startDateKey: '2026-06-01',
+      pureNoise: true,
+      seed: 404,
+    })
+    const r2 = runAnalyticsEngine(noiseTier2, { timezone: 'utc' })
+    expect(r2.tier).toBe(2)
+    expect(r2.tier2.fdrSignificantCount).toBe(0)
+    const latModel = r2.tier2.models.find((m) => m.id === 'child_latency')!
+    expect(latModel.cvRSquaredPct!).toBeLessThan(15)
+  })
+
+  it('handles perfect collinearity, constant columns, and missing values in Ridge + rolling-origin CV without NaN', () => {
+    const X: (number | null)[][] = Array.from({ length: 30 }, (_, i) => {
+      const x1 = i % 7
+      const x2 = 2 * x1 + 5 // Exact collinear duplicate of x1!
+      const xConst = 1 // Zero-variance constant column
+      const xNull = i % 3 === 0 ? null : (i % 5) * 2
+      return [x1, x2, xConst, xNull]
+    })
+    const y = X.map((row, i) => 10 + 3 * (row[0] ?? 0) + (i % 2))
+
+    const fit = fitStandardizedRidge(X, y, 1.0)
+    expect(fit.rawBetas.every((v) => Number.isFinite(v))).toBe(true)
+    expect(fit.rawBetas[2]).toBe(0)
+
+    const cv = rollingOriginRidgeCV(X, y)
+    expect(cv).not.toBeNull()
+    expect(Number.isFinite(cv!.cvRmse)).toBe(true)
+    expect(Number.isFinite(cv!.cvRSquaredPct)).toBe(true)
+    expect(cv!.fit.rawBetas.every((v) => Number.isFinite(v))).toBe(true)
+  })
+
+  it('handles edge cases cleanly: empty DB, Tier 0 (1-4 days), missing mood days, zero activities, duplicate tags, and missing morning_wake', () => {
+    // 1. Empty DB
+    const empty = runAnalyticsEngine({ sleepNights: [], moods: [], activities: [] })
+    expect(empty.tier).toBe(0)
+    expect(empty.allInsights).toHaveLength(0)
+    expect(empty.executive.nextExperiment).toBeNull()
+
+    // 2. Tier 0 (3 complete nights + 4 mood days -> zero statistical claims)
+    const tier0Data = generateSyntheticDays({ nDays: 3, startDateKey: '2026-11-01', seed: 505 })
+    const t0 = runAnalyticsEngine(tier0Data, { timezone: 'utc' })
+    expect(t0.tier).toBe(0)
+    expect(t0.completeSleepCycles).toBe(3)
+    expect(t0.childSleep.bivariateTests).toHaveLength(0)
+    expect(t0.adultMood.tagFixedEffects).toHaveLength(0)
+    expect(t0.crossImpact.bivariateTests).toHaveLength(0)
+    expect(t0.executive.takeaways).toHaveLength(0)
+    expect(t0.executive.nextExperiment).toBeNull()
+
+    // 3. Duplicate same-day tags, all-zero activities, and missing morning_wake before Day 2 nap
+    const nightsMissingWake: SleepNightLog[] = [
+      {
+        id: '2026-11-10',
+        nightDateKey: '2026-11-10',
+        moodTags: [],
+        updatedAt: utcTs('2026-11-10', '21:00'),
+        events: [
+          { id: 'mw1', type: 'went_to_room', timestamp: utcTs('2026-11-10', '20:00') },
+          { id: 'mw2', type: 'fell_asleep', timestamp: utcTs('2026-11-10', '20:20'), carried: false },
+        ],
+      },
+      {
+        id: '2026-11-11',
+        nightDateKey: '2026-11-11',
+        moodTags: [],
+        updatedAt: utcTs('2026-11-11', '14:00'),
+        events: [
+          { id: 'mw3', type: 'nap_start', timestamp: utcTs('2026-11-11', '13:00'), carried: false },
+          { id: 'mw4', type: 'nap_end', timestamp: utcTs('2026-11-11', '14:15') },
+        ],
+      },
+    ]
+    const cycles = reconstructSleepCycles(nightsMissingWake, 'utc')
+    const nov10 = cycles.find((c) => c.dateKey === '2026-11-10')!
+    expect(nov10.isCompleteNight).toBe(false)
+    expect(nov10.incompleteReason).toBe('missing_morning_wake')
+    expect(nov10.nightSleepMin).toBeNull()
+
+    const dupTagReport = runAnalyticsEngine(
+      {
+        sleepNights: nightsMissingWake,
+        activities: [],
+        moods: [
+          {
+            id: 'dm1',
+            dateKey: '2026-11-11',
+            timestamp: utcTs('2026-11-11', '09:00'),
+            mood: 4,
+            energy: 3,
+            tags: ['social', 'social', 'outdoors'],
+          },
+          {
+            id: 'dm2',
+            dateKey: '2026-11-11',
+            timestamp: utcTs('2026-11-11', '19:00'),
+            mood: 4,
+            energy: 3,
+            tags: ['social'],
+          },
+        ],
+      },
+      { timezone: 'utc' },
+    )
+    expect(dupTagReport.adultMood.days[0].uniqueTags).toEqual(['outdoors', 'social'])
+  })
+
+  it('preserves schemaVersion 1 backup JSON and localStorage mirror round-trip with zero data loss', async () => {
+    const fixture = buildRealBackupFixture()
+    const payload = buildBackupPayload(
+      fixture.activities,
+      fixture.moods,
+      DEFAULT_USER_SETTINGS,
+      fixture.sleepNights,
+    )
+    const rawJson = JSON.stringify(payload)
+    const validated = parseAndValidateBackup(rawJson)
+
+    expect(validated.schemaVersion).toBe(1)
+    expect(validated.app).toBe('steady-wellness')
+    expect(validated.activities).toHaveLength(fixture.activities.length)
+    expect(validated.moods).toHaveLength(fixture.moods.length)
+    expect(validated.sleepNights).toHaveLength(fixture.sleepNights.length)
+
+    const store = new Map<string, string>()
+    ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      clear: () => store.clear(),
+      key: () => null,
+      length: 0,
+    }
+
+    await replaceAllWellnessData({
+      activities: validated.activities,
+      moods: validated.moods,
+      sleepNights: validated.sleepNights,
+      settings: validated.settings,
+    })
+
+    expect(store.has('steady_wellness_mirror_v1')).toBe(true)
+    const reloaded = await loadAllWellnessData()
+    expect(reloaded.activities).toHaveLength(fixture.activities.length)
+    expect(reloaded.moods).toHaveLength(fixture.moods.length)
+    expect(reloaded.sleepNights).toHaveLength(fixture.sleepNights.length)
+
+    // Re-export and compare exact event preservation
+    const reExported = buildBackupPayload(
+      reloaded.activities,
+      reloaded.moods,
+      reloaded.settings,
+      reloaded.sleepNights,
+    )
+    const totalEventsOrig = fixture.sleepNights.reduce((s, n) => s + n.events.length, 0)
+    const totalEventsRoundTrip = reExported.sleepNights!.reduce(
+      (s, n) => s + n.events.length,
+      0,
+    )
+    expect(totalEventsRoundTrip).toBe(totalEventsOrig)
+  })
+})

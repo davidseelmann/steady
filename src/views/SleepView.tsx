@@ -34,15 +34,17 @@ import {
   dateAndTimeToTimestamp,
   extractContinuousFlow,
   flattenSleepEvents,
-  formatNightMinutes24h,
-  formatSleepDuration,
   getCurrentSleepState,
   getEventIntervalAnnotation,
   resolveBathTime,
   timestampToTimeInput,
   truncateToMinute,
 } from '../domain/sleepAnalytics'
-import { buildPrescriptivePlaybook } from '../domain/sleepOptimizer'
+import {
+  formatMinutesAsDuration,
+  formatTimestamp24h,
+  type RigorousAnalyticsReport,
+} from '../domain/analytics'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { BottomSheet } from '../components/loggers/BottomSheet'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
@@ -56,13 +58,14 @@ import {
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
-import { SleepOptimizerPanel } from '../components/sleep/SleepOptimizerPanel'
-import { SleepVariableAnalysis } from '../components/sleep/SleepVariableAnalysis'
+import { ChildSleepSection } from '../components/insights/ChildSleepSection'
+import { Tier2ModelsSection } from '../components/insights/Tier2ModelsSection'
 
 interface SleepViewProps {
   todayKey: string
   sleepNights: SleepNightLog[]
   analytics: SleepAnalyticsReport
+  rigorousAnalytics: RigorousAnalyticsReport
   onAddEvent: (input: Omit<SleepEvent, 'id'>) => Promise<unknown>
   onUpdateEvent: (
     eventId: string,
@@ -94,7 +97,6 @@ interface SleepViewProps {
 
 type SleepTab = 'timeline' | 'log' | 'analysis'
 type FeedFilter = 'all' | 'naps' | 'night'
-type AnalysisLens = 'overview' | 'drivers' | 'simulator'
 
 function getEventToneClass(type: SleepEventType): string {
   if (type === 'nap_start') return 'restore'
@@ -152,6 +154,7 @@ export function SleepView({
   todayKey,
   sleepNights,
   analytics,
+  rigorousAnalytics,
   onAddEvent,
   onUpdateEvent,
   onRemoveEvent,
@@ -161,7 +164,6 @@ export function SleepView({
   onOpenSettings,
 }: SleepViewProps) {
   const [activeTab, setActiveTab] = useState<SleepTab>('timeline')
-  const [analysisLens, setAnalysisLens] = useState<AnalysisLens>('overview')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -232,16 +234,17 @@ export function SleepView({
     [sleepNights, stateDateKey],
   )
 
-  const todayNightLog = useMemo(
-    () => sleepNights.find((n) => n.nightDateKey === todayKey) || null,
-    [sleepNights, todayKey],
-  )
-
-  const playbook = useMemo(
-    () =>
-      buildPrescriptivePlaybook(analytics, liveState, allSortedEvents, todayNightLog, nowMs),
-    [analytics, liveState, allSortedEvents, todayNightLog, nowMs],
-  )
+  const liveTargetChip = useMemo(() => {
+    if (rigorousAnalytics.tier === 0) return null
+    const sp = rigorousAnalytics.childSleep.sleepPressure
+    if (sp.tonightTarget && !sp.tonightTarget.alreadyAsleep) {
+      return `Room ${formatTimestamp24h(sp.tonightTarget.targetRoomStartTs)}–${formatTimestamp24h(sp.tonightTarget.targetRoomEndTs)}`
+    }
+    if (sp.optimalRoomEntryMin !== null && sp.optimalRoomEntryMax !== null) {
+      return `WW2 ${formatMinutesAsDuration(sp.optimalRoomEntryMin)}–${formatMinutesAsDuration(sp.optimalRoomEntryMax)}`
+    }
+    return null
+  }, [rigorousAnalytics])
 
   const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
   useEffect(() => {
@@ -401,7 +404,7 @@ export function SleepView({
         <span className={`thumb-status-dot phase-${liveState.phase}`} aria-hidden="true" />
         <span className="dock-status-text">{liveState.statusLabel}</span>
       </div>
-      {playbook.liveTargetChip && (
+      {liveTargetChip && (
         <div className="live-nursery-right">
           <button
             id="sleep-target-cue-btn"
@@ -409,12 +412,11 @@ export function SleepView({
             className="nursery-target-btn"
             onClick={() => {
               setActiveTab('analysis')
-              setAnalysisLens('overview')
               window.scrollTo({ top: 0, behavior: 'smooth' })
             }}
-            aria-label={`Tonight's target: ${playbook.liveTargetChip}`}
+            aria-label={`Tonight's target: ${liveTargetChip}`}
           >
-            <span className="mono-num">{playbook.liveTargetChip}</span>
+            <span className="mono-num">{liveTargetChip}</span>
             <ChevronRight size={14} style={{ flexShrink: 0 }} />
           </button>
         </div>
@@ -703,158 +705,52 @@ export function SleepView({
 
         {activeTab === 'analysis' && (
           <>
-            {!analytics.factorModel.ready ? (
-              <SleepOptimizerPanel
-                analytics={analytics}
-                recommendations={playbook.recommendations}
-                mode="overview"
-                onLoadSampleSleep={onLoadSampleSleep}
-              />
+            {rigorousAnalytics.childSleep.totalCycles === 0 ? (
+              <section className="band" aria-label="Sleep analysis empty state">
+                <div className="empty-state">
+                  <span className="section-kicker tnum">Tier 0 · 0 / 5 nights</span>
+                  <h2 className="empty-state-title">Sleep patterns unlock at 5 complete nights</h2>
+                  <p className="empty-state-text">
+                    Keep logging naps, room entry, sleep onset, night wakings, and morning wakes to compute the empirical sleep-pressure window, carrying breakdown, and 24h budget.
+                  </p>
+                  <button
+                    id="optimizer-load-sample-btn"
+                    type="button"
+                    className="secondary-btn"
+                    onClick={onLoadSampleSleep}
+                  >
+                    Load 14 Sample Days
+                  </button>
+                </div>
+              </section>
             ) : (
               <>
-                <div className="band-tight">
-                  <div className="seg-track cols-3" role="tablist" aria-label="Sleep analysis lens">
-                    <button
-                      id="sleep-analysis-overview"
-                      type="button"
-                      role="tab"
-                      aria-selected={analysisLens === 'overview'}
-                      className={`seg-btn ${analysisLens === 'overview' ? 'active' : ''}`}
-                      onClick={() => setAnalysisLens('overview')}
-                    >
-                      Overview
-                    </button>
-                    <button
-                      id="sleep-dive-drivers"
-                      type="button"
-                      role="tab"
-                      aria-selected={analysisLens === 'drivers'}
-                      className={`seg-btn ${analysisLens === 'drivers' ? 'active' : ''}`}
-                      onClick={() => setAnalysisLens('drivers')}
-                    >
-                      Drivers
-                    </button>
-                    <button
-                      id="sleep-dive-sim"
-                      type="button"
-                      role="tab"
-                      aria-selected={analysisLens === 'simulator'}
-                      className={`seg-btn ${analysisLens === 'simulator' ? 'active' : ''}`}
-                      onClick={() => setAnalysisLens('simulator')}
-                    >
-                      What-If
-                    </button>
-                  </div>
-                </div>
-
-                {analysisLens === 'overview' && (
-                  <>
-                    <SleepOptimizerPanel
-                      analytics={analytics}
-                      recommendations={playbook.recommendations}
-                      mode="overview"
-                      onLoadSampleSleep={onLoadSampleSleep}
-                    />
-
-                    <SleepCharts
-                      analytics={analytics}
-                      todayKey={todayKey}
-                      onSelectNight={handleOpenNightFromChart}
-                    />
-
-                    <section className="band" aria-label="Median sleep benchmarks">
-                      <div className="section-header">
-                        <h3 className="section-kicker">Median Benchmarks</h3>
-                        <span className="section-meta tnum">
-                          {analytics.nightsWithSleep} nights
+                {rigorousAnalytics.completeSleepCycles < 5 && (
+                  <section className="band-tight" aria-label="Sleep Tier 0 progress">
+                    <div className="tier0-banner">
+                      <div className="tier0-banner-head">
+                        <span className="section-kicker">Tier 0 · Baseline Collection</span>
+                        <span className="mono-num tier0-count">
+                          {rigorousAnalytics.completeSleepCycles}/5 complete nights
                         </span>
                       </div>
-
-                      <div className="metric-rail cols-3 grid-2row">
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianTotalSleepMin !== null
-                              ? formatSleepDuration(analytics.medianTotalSleepMin)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">Night sleep</span>
-                        </div>
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianPreBedWakeWindowMin !== null
-                              ? formatSleepDuration(analytics.medianPreBedWakeWindowMin)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">Pre-bed WW</span>
-                        </div>
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianTotalNapMin !== null
-                              ? formatSleepDuration(analytics.medianTotalNapMin)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">Day naps</span>
-                        </div>
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianBedtimeMin !== null
-                              ? formatNightMinutes24h(analytics.medianBedtimeMin)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">In room</span>
-                        </div>
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianOnsetLatencyMin !== null
-                              ? formatSleepDuration(analytics.medianOnsetLatencyMin)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">To sleep</span>
-                        </div>
-                        <div className="metric-cell">
-                          <span className="metric-val">
-                            {analytics.medianNightWakings !== null
-                              ? analytics.medianNightWakings.toFixed(1)
-                              : '—'}
-                          </span>
-                          <span className="metric-lbl">Wakings</span>
-                        </div>
-                      </div>
-                    </section>
-                  </>
-                )}
-
-                {analysisLens === 'drivers' && (
-                  <section className="band" aria-label="Sleep drivers and windows">
-                    <div className="settings-stack" style={{ gap: 20 }}>
-                      <SleepOptimizerPanel
-                        analytics={analytics}
-                        recommendations={playbook.recommendations}
-                        mode="factors"
-                      />
-
-                      <div style={{ paddingTop: 14, borderTop: '1px solid var(--rule)' }}>
-                        <SleepVariableAnalysis
-                          analytics={analytics}
-                          section="wake_dinner"
-                          onLoadSampleSleep={onLoadSampleSleep}
-                        />
-                      </div>
-
-                      <SleepVariableAnalysis analytics={analytics} section="impacts" />
+                      <p className="tier0-banner-text">
+                        Only descriptive baselines are shown until 5 completed sleep cycles are recorded.
+                      </p>
                     </div>
                   </section>
                 )}
 
-                {analysisLens === 'simulator' && (
-                  <section className="band" aria-label="What-If tonight simulator">
-                    <SleepOptimizerPanel
-                      analytics={analytics}
-                      recommendations={playbook.recommendations}
-                      mode="simulator"
-                    />
-                  </section>
-                )}
+                <ChildSleepSection report={rigorousAnalytics} todayKey={todayKey} />
+
+                <SleepCharts
+                  analytics={analytics}
+                  cycles={rigorousAnalytics.cycles}
+                  todayKey={todayKey}
+                  onSelectNight={handleOpenNightFromChart}
+                />
+
+                <Tier2ModelsSection tier2={rigorousAnalytics.tier2} />
               </>
             )}
           </>

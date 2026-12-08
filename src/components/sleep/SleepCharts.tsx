@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { SleepAnalyticsReport, SleepNightMetrics } from '../../types/wellness'
+import type { CanonicalSleepCycle } from '../../domain/analytics'
 import {
   formatFriendlyDate,
   getRecentDateKeys,
@@ -14,6 +15,7 @@ import { DAUGHTER_MOOD_OPTIONS } from '../../db/seedPresets'
 
 interface SleepChartsProps {
   analytics: SleepAnalyticsReport
+  cycles?: CanonicalSleepCycle[]
   todayKey?: string
   onSelectNight?: (nightDateKey: string) => void
 }
@@ -34,10 +36,12 @@ function scoreColor(score: number): string {
 
 export function SleepCharts({
   analytics,
+  cycles,
   todayKey = toLocalDateKey(),
   onSelectNight,
 }: SleepChartsProps) {
-  const [mode, setMode] = useState<ChartMode>('score')
+  const hasRigorousCycles = Boolean(cycles)
+  const [mode, setMode] = useState<ChartMode>(hasRigorousCycles ? 'schedule' : 'score')
   const [selectedNightKey, setSelectedNightKey] = useState<string | null>(null)
 
   const keys = getRecentDateKeys(todayKey, 14)
@@ -45,8 +49,13 @@ export function SleepCharts({
   for (const m of analytics.nightMetrics) {
     metricsMap.set(m.nightDateKey, m)
   }
+  const cycleMap = new Map<string, CanonicalSleepCycle>()
+  if (cycles) {
+    for (const c of cycles) cycleMap.set(c.dateKey, c)
+  }
 
   const activeMetric = selectedNightKey ? metricsMap.get(selectedNightKey) : null
+  const activeCycle = selectedNightKey ? cycleMap.get(selectedNightKey) : null
 
   let minScheduleY = 390
   let maxScheduleY = 1200
@@ -93,10 +102,12 @@ export function SleepCharts({
   const moodPoints: { x: number; y: number; dateKey: string; mood: number }[] = []
   keys.forEach((dk, idx) => {
     const m = metricsMap.get(dk)
-    if (m?.morningMood !== undefined) {
+    const c = cycleMap.get(dk)
+    const amMood = hasRigorousCycles ? c?.nextMorningMood : m?.morningMood
+    if (amMood !== undefined) {
       const x = padLeft + idx * colStep + colStep / 2
-      const y = padTop + ((5 - m.morningMood) / 4) * plotH
-      moodPoints.push({ x, y, dateKey: dk, mood: m.morningMood })
+      const y = padTop + ((5 - amMood) / 4) * plotH
+      moodPoints.push({ x, y, dateKey: dk, mood: amMood })
     }
   })
   const moodPolyline = moodPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
@@ -110,16 +121,23 @@ export function SleepCharts({
         </span>
       </div>
 
-      <div className="seg-track cols-3" role="tablist" aria-label="Chart view" style={{ marginBottom: 14 }}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'score'}
-          className={`seg-btn ${mode === 'score' ? 'active' : ''}`}
-          onClick={() => setMode('score')}
-        >
-          Score
-        </button>
+      <div
+        className={`seg-track ${hasRigorousCycles ? 'cols-2' : 'cols-3'}`}
+        role="tablist"
+        aria-label="Chart view"
+        style={{ marginBottom: 14 }}
+      >
+        {!hasRigorousCycles && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'score'}
+            className={`seg-btn ${mode === 'score' ? 'active' : ''}`}
+            onClick={() => setMode('score')}
+          >
+            Score
+          </button>
+        )}
         <button
           type="button"
           role="tab"
@@ -564,10 +582,16 @@ export function SleepCharts({
           <div className="timeline-body">
             <span className="timeline-title">
               {formatFriendlyDate(activeMetric.nightDateKey, todayKey)} ·{' '}
-              {activeMetric.nightScore !== null ? `${activeMetric.nightScore}/100 · ` : ''}
-              {activeMetric.totalSleepMin > 0
-                ? formatSleepDuration(activeMetric.totalSleepMin)
-                : 'In progress'}
+              {!hasRigorousCycles && activeMetric.nightScore !== null
+                ? `${activeMetric.nightScore}/100 · `
+                : ''}
+              {hasRigorousCycles && activeCycle
+                ? activeCycle.isCompleteNight && activeCycle.nightSleepMin !== null
+                  ? formatSleepDuration(activeCycle.nightSleepMin)
+                  : 'In progress'
+                : activeMetric.totalSleepMin > 0
+                  ? formatSleepDuration(activeMetric.totalSleepMin)
+                  : 'In progress'}
             </span>
             <span className="timeline-meta tnum">
               {activeMetric.firstAsleepMin !== null
@@ -577,13 +601,21 @@ export function SleepCharts({
                 ? `–${formatNightMinutes24h(activeMetric.finalWakeMin)}`
                 : ''}
               {' · '}
-              {activeMetric.nightWakings} {activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}
+              {hasRigorousCycles && activeCycle
+                ? `${activeCycle.wakingCount ?? 0} ${(activeCycle.wakingCount ?? 0) === 1 ? 'waking' : 'wakings'}${activeCycle.wasoMin ? ` (${activeCycle.wasoMin}m WASO)` : ''}`
+                : `${activeMetric.nightWakings} ${activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}`}
               {activeMetric.totalWalkingMin > 0
                 ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walk`
                 : activeMetric.anyCarried
                   ? ' · Walked'
                   : ' · Solo'}
-              {activeMetric.morningMood ? ` · ${moodLabel(activeMetric.morningMood)}` : ''}
+              {hasRigorousCycles
+                ? activeCycle?.nextMorningMood
+                  ? ` · Next AM ${moodLabel(activeCycle.nextMorningMood)}`
+                  : ''
+                : activeMetric.morningMood
+                  ? ` · ${moodLabel(activeMetric.morningMood)}`
+                  : ''}
             </span>
           </div>
           {onSelectNight && (

@@ -52,7 +52,7 @@ export function App() {
       today: 'Steady — Today’s Wellness',
       sleep: 'Steady — Daughter’s Sleep',
       progress: 'Steady — Streaks & Progress',
-      insights: 'Steady — Mood Correlations',
+      insights: 'Steady — Insights',
       settings: 'Steady — Settings & Backup',
     }
     document.title = tabTitles[activeTab]
@@ -153,6 +153,7 @@ export function App() {
           todayKey={store.todayKey}
           sleepNights={store.sleepNights}
           analytics={store.sleepAnalytics}
+          rigorousAnalytics={store.rigorousAnalytics}
           onAddEvent={store.addSleepEvent}
           onUpdateEvent={store.updateSleepEvent}
           onRemoveEvent={store.removeSleepEvent}
@@ -187,7 +188,7 @@ export function App() {
           activities={store.activities}
           moods={store.moods}
           streak={store.streak}
-          correlations={store.correlations}
+          analytics={store.rigorousAnalytics}
           onLoadSampleData={store.loadDemoData}
           onOpenSettings={handleOpenSettings}
         />

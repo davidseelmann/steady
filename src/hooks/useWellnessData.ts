@@ -41,6 +41,7 @@ import {
 import { computePersonalBests, computeWeeklyOverview } from '../domain/progress'
 import { computeCorrelationReport } from '../domain/correlations'
 import { computeSleepAnalytics, sortSleepEvents, truncateToMinute } from '../domain/sleepAnalytics'
+import { runAnalyticsEngine } from '../domain/analytics'
 import { triggerSubtleHaptic } from './useStopwatch'
 
 function createUuid(prefix: string): string {
@@ -395,6 +396,11 @@ export function useWellnessData() {
 
   const sleepAnalytics = useMemo(() => computeSleepAnalytics(sleepNights), [sleepNights])
 
+  const rigorousAnalytics = useMemo(
+    () => runAnalyticsEngine({ sleepNights, moods, activities }),
+    [sleepNights, moods, activities],
+  )
+
   const upsertSleepNight = useCallback(async (updatedNight: SleepNightLog) => {
     const normalized: SleepNightLog = {
       ...updatedNight,
@@ -677,6 +683,7 @@ export function useWellnessData() {
     weeklyOverview,
     correlations,
     sleepAnalytics,
+    rigorousAnalytics,
     toast,
     dismissToast,
     showToast,

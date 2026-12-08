@@ -1,0 +1,526 @@
+import type {
+  ActivityCategory,
+  BathTime,
+  DaySetting,
+  DinnerIntake,
+  MoodEntry,
+  MoodScore,
+  SleepEvent,
+} from '../../types/wellness'
+
+export type AnalyticsTimezone = 'local' | 'utc'
+
+export interface AnalyticsOptions {
+  timezone?: AnalyticsTimezone
+  nowMs?: number
+  seed?: number
+}
+
+export interface ReconstructedNap {
+  startEventId: string
+  endEventId: string
+  startTs: number
+  endTs: number
+  durationMin: number
+  carried: boolean
+}
+
+export interface ReconstructedWalk {
+  startEventId: string
+  endEventId?: string
+  startTs: number
+  endTs: number
+  durationMin: number
+}
+
+export interface ReconstructedSleepSegment {
+  startEventId: string
+  endEventId: string
+  startTs: number
+  endTs: number
+  durationMin: number
+  carried: boolean
+}
+
+export interface ReconstructedWaking {
+  wokeEventId: string
+  wokeTs: number
+  wokeMinFromNoon: number
+  carriedEventId: string | null
+  carriedTs: number | null
+  asleepEventId: string | null
+  asleepTs: number | null
+  wasoMin: number
+  waitBeforeCarryMin: number | null
+  carryMin: number
+  solo: boolean
+  isSplitWaking: boolean // >= 45m
+  endedByMorning: boolean
+}
+
+export type IncompleteNightReason = 'in_progress' | 'missing_morning_wake' | 'no_bedtime'
+
+export interface CanonicalSleepCycle {
+  dateKey: string // Evening date D for Night D, and daytime date D for Day D
+  morningWakeTs: number | null // Morning wake starting Day D
+  morningWakeClockMin: number | null // Minutes from 00:00 on Day D
+  naps: ReconstructedNap[]
+  napCount: number
+  totalNapMin: number
+  lastNapEndTs: number | null
+  lastNapEndClockMin: number | null
+  ww1Min: number | null // morningWake(D) -> first nap_start(D)
+  wentToRoomTs: number | null
+  wentToRoomMinFromNoon: number | null
+  bedtimeCarriedTs: number | null
+  bedtimeWalks: ReconstructedWalk[]
+  firstAsleepTs: number | null
+  firstAsleepMinFromNoon: number | null
+  firstAsleepCarried: boolean | null
+  ww2ToRoomMin: number | null // last nap_end(D) -> went_to_room(D)
+  ww2ToSleepMin: number | null // last nap_end(D) -> first fell_asleep(D)
+  onsetLatencyMin: number | null // went_to_room(D) -> first fell_asleep(D)
+  bedtimeWaitBeforeCarryMin: number | null // went_to_room(D) -> first bedtime carried(D)
+  bedtimeCarryMin: number // active carrying before bedtime sleep onset
+  sleepSegments: ReconstructedSleepSegment[]
+  wakings: ReconstructedWaking[]
+  nightSleepMin: number | null // Completed overnight sleep only (null if incomplete)
+  wasoMin: number | null // Total wake after sleep onset (null if incomplete)
+  wakingCount: number | null
+  maxWakingMin: number | null
+  isSplitNight: boolean | null // True if any single waking >= 45m
+  overnightCarryMin: number | null
+  overnightWaitBeforeCarryMin: number | null
+  total24hSleepMin: number | null // totalNapMin + nightSleepMin (when complete & nap logged)
+  total24hOpportunityMin: number | null // totalNapMin + nightSleepMin + wasoMin
+  nextMorningWakeTs: number | null // Morning wake closing Night D (morning of D+1)
+  nextMorningWakeClockMin: number | null // Minutes from 00:00 on D+1
+  isCompleteNight: boolean
+  hasBedtimeOnset: boolean
+  incompleteReason: IncompleteNightReason | null
+  daySetting?: DaySetting
+  activeDay?: boolean
+  dinnerIntake?: DinnerIntake
+  bathTime?: BathTime
+  isSick?: boolean
+  dayStartMorningMood?: MoodScore // Logged on morning of D (from bucket D)
+  bedtimeMood?: MoodScore // Logged on evening of D
+  nextMorningMood?: MoodScore // Logged on morning of D+1 (outcome of Night D!)
+  moodTags: string[]
+  note?: string
+  isWeekend: boolean
+  events: (SleepEvent & { sourceBucket: string })[]
+}
+
+export type AdultTimeOfDay = 'late_night' | 'morning' | 'afternoon' | 'evening'
+
+export interface NormalizedAdultDay {
+  dateKey: string
+  checkinCount: number
+  moodMean: number | null
+  moodMin: number | null
+  moodMax: number | null
+  energyMean: number | null
+  energyMin: number | null
+  energyMax: number | null
+  morningMoodMean: number | null // 05:00-11:59
+  morningEnergyMean: number | null // 05:00-11:59
+  afternoonMoodMean: number | null // 12:00-16:59
+  afternoonEnergyMean: number | null // 12:00-16:59
+  eveningMoodMean: number | null // 17:00-23:59
+  eveningEnergyMean: number | null // 17:00-23:59
+  morningToEveningMoodDelta: number | null
+  morningToEveningEnergyDelta: number | null
+  uniqueTags: string[]
+  hasLateNightCheckin: boolean
+  hasStrength: boolean
+  hasRun: boolean
+  hasStretch: boolean
+  hasMeditation: boolean
+  hasMove: boolean
+  hasRestore: boolean
+  hasAnyActivity: boolean
+  activityCount: number
+  categories: ActivityCategory[]
+  totalDurationSec: number
+  earliestMoveTs: number | null
+  isWeekend: boolean
+}
+
+export interface WithinDayMoodResidual {
+  entry: MoodEntry
+  dateKey: string
+  timeOfDay: AdultTimeOfDay
+  dayCheckinCount: number
+  moodResidual: number // entry.mood - day.moodMean
+  energyResidual: number // entry.energy - day.energyMean
+}
+
+export interface CrossStreamPair {
+  nightDateKey: string // Night D
+  nextDateKey: string // Day D+1
+  childCycle: CanonicalSleepCycle
+  adultDay: NormalizedAdultDay
+}
+
+export type ConfidenceLevel = 'early' | 'moderate' | 'high'
+export type AnalyticsTier = 0 | 1 | 2
+export type StatStream = 'child_sleep' | 'adult_mood' | 'cross_stream' | 'tier2'
+
+export interface MathDetail {
+  testName: string
+  statisticLabel: string
+  pValue: number | null
+  pMethod: 'exact' | 'mc' | 'none'
+  fdrQValue?: number | null
+  ciLabel: string
+  effectFormula: string
+  caveat: string
+}
+
+export interface InsightCard {
+  id: string
+  stream: StatStream
+  headline: string
+  summary: string
+  effectLabel: string
+  effectDirection: 'positive' | 'negative' | 'neutral'
+  sampleSize: number
+  sampleLabel: string
+  directionLag: string
+  confidence: ConfidenceLevel
+  math: MathDetail
+  leverageScore: number
+}
+
+export interface ExperimentRecommendation {
+  id: string
+  title: string
+  hypothesis: string
+  protocol: string
+  targetMetric: string
+  expectedEffect: string
+  durationLabel: string
+  abortRule: string
+  liveWindowLabel: string | null
+  confidence: ConfidenceLevel
+}
+
+export interface NumericSummary {
+  n: number
+  median: number | null
+  mean: number | null
+  q25: number | null
+  q75: number | null
+  min: number | null
+  max: number | null
+  std: number | null
+}
+
+export interface BivariateStatResult {
+  id: string
+  stream: StatStream
+  label: string
+  xLabel: string
+  yLabel: string
+  directionLag: string
+  n: number
+  rho: number
+  ciLow: number
+  ciHigh: number
+  pValue: number
+  pMethod: 'exact' | 'mc'
+  fdrQValue?: number
+  theilSenSlope: number
+  theilSenIntercept: number
+  unitScale: number // e.g., 30 for "+per 30m"
+  scaledEffect: number
+  effectUnit: string
+  confidence: ConfidenceLevel
+}
+
+export interface SleepPressurePoint {
+  dateKey: string
+  ww2ToRoomMin: number
+  ww2ToSleepMin: number
+  onsetLatencyMin: number
+  waitBeforeCarryMin: number | null
+  bedtimeCarryMin: number
+  wasoMin: number | null
+  isCompleteNight: boolean
+  isSplitNight: boolean | null
+}
+
+export interface SleepPressureSummary {
+  ww2ToSleepSummary: NumericSummary
+  ww2ToRoomSummary: NumericSummary
+  onsetLatencySummary: NumericSummary
+  optimalRoomEntryMin: number | null // e.g. median(WW2_to_sleep) - 25
+  optimalRoomEntryMax: number | null // e.g. median(WW2_to_sleep) - 10
+  recommendedLeadMin: number // e.g. 15-20 min wind-down lead
+  earlyVsLateRoomSplit: {
+    thresholdMin: number
+    earlyCount: number
+    lateCount: number
+    earlyMedianLatencyMin: number
+    lateMedianLatencyMin: number
+    earlyMeanLatencyMin: number
+    lateMeanLatencyMin: number
+    latencyDiffMin: number
+    earlyMeanWaitMin: number | null
+    lateMeanWaitMin: number | null
+    pValue: number
+    pMethod: 'exact' | 'mc'
+    ciLow: number
+    ciHigh: number
+  } | null
+  tonightTarget: {
+    dateKey: string
+    lastNapEndTs: number
+    targetRoomStartTs: number
+    targetRoomEndTs: number
+    predictedSleepFloorTs: number
+    alreadyAsleep: boolean
+  } | null
+  points: SleepPressurePoint[]
+}
+
+export interface CarryingBreakdown {
+  bedtimeSampleCount: number
+  bedtimeMedianLatencyMin: number | null
+  bedtimeMedianWaitMin: number | null
+  bedtimeMedianCarryMin: number | null
+  bedtimeWaitSharePct: number | null
+  overnightSampleCount: number
+  overnightMedianWasoMin: number | null
+  overnightMeanWasoMin: number | null
+  overnightMedianCarryMin: number | null
+  overnightMeanCarryMin: number | null
+  overnightCarrySharePct: number | null
+  splitNightCount: number
+  splitNightRatePct: number | null
+}
+
+export interface SleepBudgetSummary {
+  ww1Summary: NumericSummary
+  napSummary: NumericSummary
+  nightSleepSummary: NumericSummary
+  total24hSleepSummary: NumericSummary
+  total24hOpportunitySummary: NumericSummary
+  wasoSummary: NumericSummary
+  splitNightOpportunityThresholdMin: number | null
+}
+
+export interface TagFixedEffectResult {
+  tagId: string
+  tagLabel: string
+  contrastDays: number
+  taggedCheckins: number
+  totalDaysPresent: number
+  moodFeBeta: number | null
+  moodFeCiLow: number | null
+  moodFeCiHigh: number | null
+  moodFePValue: number | null
+  moodFePMethod: 'exact' | 'mc' | 'none'
+  energyFeBeta: number | null
+  energyFeCiLow: number | null
+  energyFeCiHigh: number | null
+  energyFePValue: number | null
+  energyFePMethod: 'exact' | 'mc' | 'none'
+  dissociationDelta: number | null // moodFeBeta - energyFeBeta
+  dayLevelMoodDelta: number | null
+  dayLevelEnergyDelta: number | null
+  dayLevelWithCount: number
+  dayLevelWithoutCount: number
+  fdrQValue?: number
+  confidence: ConfidenceLevel
+}
+
+export interface AdultHabitEffectResult {
+  id: string
+  label: string
+  directionLag: string
+  withDays: number
+  withoutDays: number
+  withMoodMean: number
+  withoutMoodMean: number
+  moodDelta: number
+  moodCiLow: number
+  moodCiHigh: number
+  moodPValue: number
+  moodPMethod: 'exact' | 'mc'
+  withEnergyMean: number
+  withoutEnergyMean: number
+  energyDelta: number
+  energyCiLow: number
+  energyCiHigh: number
+  energyPValue: number
+  energyPMethod: 'exact' | 'mc'
+  fdrQValue?: number
+  confidence: ConfidenceLevel
+}
+
+export interface AdultTimeOfDaySummary {
+  bucket: AdultTimeOfDay
+  label: string
+  windowLabel: string
+  checkinCount: number
+  dayCount: number
+  moodMean: number | null
+  energyMean: number | null
+}
+
+export interface AdultBaselineSummary {
+  trackedDays: number
+  totalCheckins: number
+  multiCheckinDays: number
+  minCheckinsPerDay: number
+  maxCheckinsPerDay: number
+  dayWeightedMoodMean: number | null
+  dayWeightedEnergyMean: number | null
+  rawCheckinMoodMean: number | null
+  rawCheckinEnergyMean: number | null
+  morningToEveningMoodDelta: number | null
+  morningToEveningEnergyDelta: number | null
+  timeOfDay: AdultTimeOfDaySummary[]
+  explicitExerciseShift: {
+    pairedDays: number
+    beforeMood: number
+    afterMood: number
+    moodLift: number
+    beforeEnergy: number
+    afterEnergy: number
+    energyLift: number
+    confoundedByTimeOfDay: boolean
+  } | null
+}
+
+export interface CrossStreamGroupComparison {
+  thresholdWasoMin: number
+  highWasoCount: number
+  lowWasoCount: number
+  metrics: {
+    id: string
+    label: string
+    highMean: number | null
+    lowMean: number | null
+    diff: number | null
+    pValue: number | null
+    pMethod: 'exact' | 'mc' | 'none'
+    ciLow: number | null
+    ciHigh: number | null
+  }[]
+}
+
+export interface Tier2PredictorBeta {
+  featureId: string
+  label: string
+  standardizedBeta: number // SD change in Y per 1 SD change in X
+  rawBeta: number // unit change in Y per 1 unit change in X
+  ciLow: number // 95% bootstrap CI on rawBeta
+  ciHigh: number
+  bootstrapSignConsistencyPct: number // % of bootstrap fits sharing same sign
+}
+
+export interface Tier2ModelSummary {
+  id: 'child_latency' | 'child_waso' | 'adult_energy' | 'adult_mood'
+  title: string
+  outcomeLabel: string
+  outcomeUnit: string
+  unlocked: boolean
+  sampleN: number
+  requiredN: number
+  selectedLambda: number | null
+  cvRSquaredPct: number | null
+  cvRmse: number | null
+  baselineRmse: number | null
+  predictors: Tier2PredictorBeta[]
+  summary: string
+}
+
+export interface SweetSpotBin {
+  label: string
+  minX: number
+  maxX: number
+  n: number
+  medianY: number
+  meanY: number
+}
+
+export interface NonlinearSweetSpotResult {
+  id: string
+  title: string
+  xLabel: string
+  yLabel: string
+  yUnit: string
+  n: number
+  bins: SweetSpotBin[]
+  optimalBinLabel: string | null
+  quadraticPValue: number | null
+  hasSignificantCurvature: boolean
+  summary: string
+}
+
+export interface Tier2Report {
+  unlocked: boolean // true when completeCycles >= 30
+  adultUnlocked: boolean // true when adultTrackedDays >= 30
+  completeCycles: number
+  adultTrackedDays: number
+  requiredCycles: number
+  remainingCycles: number
+  models: Tier2ModelSummary[]
+  sweetSpots: NonlinearSweetSpotResult[]
+  fdrTestedCount: number
+  fdrSignificantCount: number
+}
+
+export interface ExecutiveSummary {
+  tier: AnalyticsTier
+  headline: string
+  takeaways: InsightCard[]
+  nextExperiment: ExperimentRecommendation | null
+}
+
+export interface ChildSleepAnalysis {
+  completeNights: number
+  totalCycles: number
+  inProgressNightDateKey: string | null
+  sleepPressure: SleepPressureSummary
+  carryingBreakdown: CarryingBreakdown
+  sleepBudget: SleepBudgetSummary
+  bivariateTests: BivariateStatResult[]
+  insights: InsightCard[]
+}
+
+export interface AdultMoodAnalysis {
+  baselines: AdultBaselineSummary
+  days: NormalizedAdultDay[]
+  residuals: WithinDayMoodResidual[]
+  tagFixedEffects: TagFixedEffectResult[]
+  habitEffects: AdultHabitEffectResult[]
+  insights: InsightCard[]
+}
+
+export interface CrossStreamAnalysis {
+  pairedNights: number
+  pairs: CrossStreamPair[]
+  bivariateTests: BivariateStatResult[]
+  highVsLowWaso: CrossStreamGroupComparison | null
+  insights: InsightCard[]
+}
+
+export interface RigorousAnalyticsReport {
+  tier: AnalyticsTier
+  completeSleepCycles: number
+  totalSleepCycles: number
+  adultMoodDays: number
+  adultCheckins: number
+  crossStreamPairsCount: number
+  cycles: CanonicalSleepCycle[]
+  executive: ExecutiveSummary
+  childSleep: ChildSleepAnalysis
+  adultMood: AdultMoodAnalysis
+  crossImpact: CrossStreamAnalysis
+  tier2: Tier2Report
+  allInsights: InsightCard[]
+}
