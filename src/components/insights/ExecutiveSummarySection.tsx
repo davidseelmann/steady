@@ -11,15 +11,15 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
     report
   const tierLabel =
     tier === 2
-      ? 'Tier 2 · Multivariable + FDR'
+      ? 'Full analysis'
       : tier === 1
-        ? 'Tier 1 · Small-N Inference'
-        : 'Tier 0 · Baseline'
+        ? 'Patterns active'
+        : 'Collecting data'
 
   return (
-    <section className="band" aria-label="Executive summary">
+    <section className="band" aria-label="Key takeaways">
       <div className="section-header section-header-center">
-        <h2 className="section-kicker">Executive Summary</h2>
+        <h2 className="section-kicker">Key Takeaways</h2>
         <span className={`tier-pill tier-${tier}`}>{tierLabel}</span>
       </div>
 
@@ -40,9 +40,9 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
         </div>
         <div className="metric-cell">
           <span className="metric-val">
-            {tier2.unlocked ? 'Unlocked' : `${completeSleepCycles}/${tier2.requiredCycles}`}
+            {tier2.unlocked ? 'Active' : `${completeSleepCycles}/${tier2.requiredCycles}`}
           </span>
-          <span className="metric-lbl">Tier 2 Ridge</span>
+          <span className="metric-lbl">Deep view</span>
         </div>
       </div>
 
@@ -59,7 +59,7 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
           <div className="experiment-head">
             <span className="experiment-kicker">
               <FlaskConical size={14} />
-              <span>Next N=1 Experiment</span>
+              <span>What to Try Next</span>
             </span>
             <span className="insight-sample-pill mono-num">
               {executive.nextExperiment.durationLabel}
@@ -78,11 +78,11 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
 
           <dl className="experiment-spec-grid">
             <div className="experiment-spec-row">
-              <dt>Protocol</dt>
+              <dt>Plan</dt>
               <dd>{executive.nextExperiment.protocol}</dd>
             </div>
             <div className="experiment-spec-row">
-              <dt>Measure</dt>
+              <dt>Watch</dt>
               <dd>{executive.nextExperiment.targetMetric}</dd>
             </div>
             <div className="experiment-spec-row">
@@ -90,7 +90,7 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
               <dd>{executive.nextExperiment.expectedEffect}</dd>
             </div>
             <div className="experiment-spec-row">
-              <dt>Stop rule</dt>
+              <dt>Stop if</dt>
               <dd>{executive.nextExperiment.abortRule}</dd>
             </div>
           </dl>

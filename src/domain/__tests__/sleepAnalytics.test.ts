@@ -24,6 +24,11 @@ import { generateSampleSleepNights } from '../../db/seedPresets'
 import { buildBackupPayload, parseAndValidateBackup } from '../../db/backup'
 import { DEFAULT_USER_SETTINGS, loadAllWellnessData, replaceAllWellnessData } from '../../db/database'
 import type { SleepNightLog } from '../../types/wellness'
+import {
+  type PositionedTrackItem,
+  resolveNonOverlappingBlocks,
+  timestampToInvertedPct,
+} from '../../components/sleep/DayNightRibbon'
 
 describe('Daughter Sleep Analytics Engine', () => {
   it('maps daytime naps on the same calendar day and post-midnight night events on the next day', () => {
@@ -622,6 +627,85 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(simOpt.predictedScore).toBeGreaterThan(fm.baselineScore)
     expect(simOpt.predictedScore).toBeGreaterThan(simOff.predictedScore + 15)
     expect(simOpt.estWalkingMin).toBeLessThan(simOff.estWalkingMin)
+  })
+
+  it('inverts vertical sleep timeline coordinates so more recent events appear upwards without overlapping', () => {
+    const windowStart = dateAndTimeToTimestamp('2026-12-01', '08:00')
+    const windowEnd = dateAndTimeToTimestamp('2026-12-02', '08:00')
+    const mid = (windowStart + windowEnd) / 2
+
+    expect(timestampToInvertedPct(windowEnd, windowStart, windowEnd)).toBe(0)
+    expect(timestampToInvertedPct(mid, windowStart, windowEnd)).toBe(50)
+    expect(timestampToInvertedPct(windowStart, windowStart, windowEnd)).toBe(100)
+
+    const trackHeightPx = 520
+    const toPx = (ts: number) =>
+      (timestampToInvertedPct(ts, windowStart, windowEnd) / 100) * trackHeightPx
+
+    // Older nap block vs newer live sleep block with brief waking close together
+    const olderStart = dateAndTimeToTimestamp('2026-12-01', '13:00')
+    const olderEnd = dateAndTimeToTimestamp('2026-12-01', '14:15')
+    const recentWokeStart = dateAndTimeToTimestamp('2026-12-02', '06:30')
+    const recentWokeEnd = dateAndTimeToTimestamp('2026-12-02', '06:40')
+    const newestSleepStart = dateAndTimeToTimestamp('2026-12-02', '06:40')
+    const newestSleepEnd = dateAndTimeToTimestamp('2026-12-02', '07:55')
+
+    const makeItem = (
+      id: string,
+      kind: PositionedTrackItem['kind'],
+      startTs: number,
+      endTs: number,
+    ): PositionedTrackItem => {
+      const top = toPx(endTs)
+      const bot = toPx(startTs)
+      const selection: PositionedTrackItem['selection'] =
+        kind === 'sleep' || kind === 'nap'
+          ? {
+              kind,
+              startEventId: `${id}_s`,
+              endEventId: `${id}_e`,
+              startTs,
+              endTs,
+              carried: false,
+            }
+          : {
+              kind,
+              startEventId: `${id}_s`,
+              endEventId: `${id}_e`,
+              startTs,
+              endTs,
+            }
+      return {
+        key: id,
+        domId: id,
+        kind,
+        startTs,
+        endTs,
+        top,
+        height: bot - top,
+        minHeight: 44,
+        durationMin: Math.round((endTs - startTs) / 60_000),
+        selection,
+      }
+    }
+
+    const resolved = resolveNonOverlappingBlocks(
+      [
+        makeItem('older_nap', 'nap', olderStart, olderEnd),
+        makeItem('recent_wake', 'night_waking', recentWokeStart, recentWokeEnd),
+        makeItem('newest_sleep', 'sleep', newestSleepStart, newestSleepEnd),
+      ],
+      trackHeightPx,
+    )
+
+    expect(resolved.map((b) => b.key)).toEqual(['newest_sleep', 'recent_wake', 'older_nap'])
+    expect(resolved[0].top).toBeLessThan(resolved[1].top)
+    expect(resolved[1].top).toBeLessThan(resolved[2].top)
+    for (let i = 1; i < resolved.length; i++) {
+      expect(resolved[i].top).toBeGreaterThanOrEqual(
+        resolved[i - 1].top + resolved[i - 1].height + 4 - 1e-6,
+      )
+    }
   })
 })
 

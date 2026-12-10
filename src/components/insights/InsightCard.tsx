@@ -8,9 +8,9 @@ interface InsightCardProps {
 }
 
 function confidenceLabel(c: ConfidenceLevel): string {
-  if (c === 'high') return 'High'
-  if (c === 'moderate') return 'Moderate'
-  return 'Early Signal'
+  if (c === 'high') return 'Strong pattern'
+  if (c === 'moderate') return 'Clear pattern'
+  return 'Early clue'
 }
 
 function formatPDisplay(p: number | null, method: 'exact' | 'mc' | 'none'): string {
@@ -56,7 +56,7 @@ export function InsightCardView({ card, compact = false }: InsightCardProps) {
           aria-expanded={mathOpen}
           onClick={() => setMathOpen((v) => !v)}
         >
-          <span>Show the math</span>
+          <span>Details &amp; stats</span>
           {mathOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>

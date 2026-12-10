@@ -163,7 +163,7 @@ export function SleepView({
   onDockVisibleChange,
   onOpenSettings,
 }: SleepViewProps) {
-  const [activeTab, setActiveTab] = useState<SleepTab>('timeline')
+  const [activeTab, setActiveTab] = useState<SleepTab>('log')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
@@ -241,7 +241,7 @@ export function SleepView({
       return `Room ${formatTimestamp24h(sp.tonightTarget.targetRoomStartTs)}–${formatTimestamp24h(sp.tonightTarget.targetRoomEndTs)}`
     }
     if (sp.optimalRoomEntryMin !== null && sp.optimalRoomEntryMax !== null) {
-      return `WW2 ${formatMinutesAsDuration(sp.optimalRoomEntryMin)}–${formatMinutesAsDuration(sp.optimalRoomEntryMax)}`
+      return `Aim ${formatMinutesAsDuration(sp.optimalRoomEntryMin)}–${formatMinutesAsDuration(sp.optimalRoomEntryMax)}`
     }
     return null
   }, [rigorousAnalytics])
@@ -431,16 +431,6 @@ export function SleepView({
       <div className="sleep-subtab-wrap">
         <div className="seg-track cols-3" role="tablist" aria-label="Sleep section view">
           <button
-            id="sleep-mode-timeline"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'timeline'}
-            className={`seg-btn ${activeTab === 'timeline' ? 'active' : ''}`}
-            onClick={() => setActiveTab('timeline')}
-          >
-            Timeline
-          </button>
-          <button
             id="sleep-mode-log"
             type="button"
             role="tab"
@@ -449,6 +439,16 @@ export function SleepView({
             onClick={() => setActiveTab('log')}
           >
             Log
+          </button>
+          <button
+            id="sleep-mode-timeline"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'timeline'}
+            className={`seg-btn ${activeTab === 'timeline' ? 'active' : ''}`}
+            onClick={() => setActiveTab('timeline')}
+          >
+            Timeline
           </button>
           <button
             id="sleep-subtab-analysis"
@@ -708,10 +708,10 @@ export function SleepView({
             {rigorousAnalytics.childSleep.totalCycles === 0 ? (
               <section className="band" aria-label="Sleep analysis empty state">
                 <div className="empty-state">
-                  <span className="section-kicker tnum">Tier 0 · 0 / 5 nights</span>
-                  <h2 className="empty-state-title">Sleep patterns unlock at 5 complete nights</h2>
+                  <span className="section-kicker tnum">0 / 5 nights</span>
+                  <h2 className="empty-state-title">Sleep patterns unlock after 5 nights</h2>
                   <p className="empty-state-text">
-                    Keep logging naps, room entry, sleep onset, night wakings, and morning wakes to compute the empirical sleep-pressure window, carrying breakdown, and 24h budget.
+                    Keep logging naps, bedtime, night wakings, and morning wakes to see her best bedtime window, waiting vs. carrying time, and daily sleep totals.
                   </p>
                   <button
                     id="optimizer-load-sample-btn"
@@ -726,16 +726,16 @@ export function SleepView({
             ) : (
               <>
                 {rigorousAnalytics.completeSleepCycles < 5 && (
-                  <section className="band-tight" aria-label="Sleep Tier 0 progress">
+                  <section className="band-tight" aria-label="Sleep baseline progress">
                     <div className="tier0-banner">
                       <div className="tier0-banner-head">
-                        <span className="section-kicker">Tier 0 · Baseline Collection</span>
+                        <span className="section-kicker">Collecting baseline</span>
                         <span className="mono-num tier0-count">
-                          {rigorousAnalytics.completeSleepCycles}/5 complete nights
+                          {rigorousAnalytics.completeSleepCycles}/5 nights
                         </span>
                       </div>
                       <p className="tier0-banner-text">
-                        Only descriptive baselines are shown until 5 completed sleep cycles are recorded.
+                        Basic averages are shown below. Full bedtime and sleep patterns unlock after 5 complete nights.
                       </p>
                     </div>
                   </section>

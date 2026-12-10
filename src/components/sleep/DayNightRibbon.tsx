@@ -43,7 +43,16 @@ function formatBlockRange24h(startTs: number, endTs: number, isLive?: boolean): 
   return `${start}–${end}`
 }
 
-interface PositionedTrackItem {
+export function timestampToInvertedPct(
+  ts: number,
+  windowStartTs: number,
+  windowEndTs: number,
+): number {
+  const spanMs = Math.max(1, windowEndTs - windowStartTs)
+  return Math.max(0, Math.min(100, ((windowEndTs - ts) / spanMs) * 100))
+}
+
+export interface PositionedTrackItem {
   key: string
   domId: string
   kind: 'sleep' | 'nap' | 'walking' | 'night_waking'
@@ -59,11 +68,13 @@ interface PositionedTrackItem {
   selection: TimelineBlockSelection
 }
 
-function resolveNonOverlappingBlocks(
+export function resolveNonOverlappingBlocks(
   items: PositionedTrackItem[],
   trackHeightPx: number,
 ): PositionedTrackItem[] {
-  const sorted = [...items].sort((a, b) => a.startTs - b.startTs || a.endTs - b.endTs)
+  const sorted = [...items].sort(
+    (a, b) => a.top - b.top || b.endTs - a.endTs || b.startTs - a.startTs,
+  )
   const GAP = 4
 
   for (let i = 0; i < sorted.length; i++) {
@@ -115,12 +126,10 @@ export function DayNightRibbon({
   const normNowMs = truncateToMinute(nowMs)
   const windowEndTs = normNowMs + shiftHours * 3_600_000
   const windowStartTs = windowEndTs - windowHours * 3_600_000
-  const spanMs = windowEndTs - windowStartTs
 
   const trackHeightPx = windowHours === 24 ? 520 : 840
 
-  const toPct = (ts: number) =>
-    Math.max(0, Math.min(100, ((ts - windowStartTs) / spanMs) * 100))
+  const toPct = (ts: number) => timestampToInvertedPct(ts, windowStartTs, windowEndTs)
 
   const toPx = (ts: number) => (toPct(ts) / 100) * trackHeightPx
 
@@ -136,8 +145,8 @@ export function DayNightRibbon({
     const ovStart = Math.max(evening.getTime(), windowStartTs)
     const ovEnd = Math.min(nextMorning.getTime(), windowEndTs)
     if (ovEnd > ovStart) {
-      const t = toPct(ovStart)
-      const b = toPct(ovEnd)
+      const t = toPct(ovEnd)
+      const b = toPct(ovStart)
       nightBands.push({ top: t, height: b - t, key: `nb_${d}` })
     }
   }
@@ -215,8 +224,8 @@ export function DayNightRibbon({
 
   const rawTrackItems: PositionedTrackItem[] = [
     ...visibleSegments.map((seg, idx): PositionedTrackItem => {
-      const top = toPx(seg.startTs)
-      const bot = toPx(seg.endTs)
+      const top = toPx(seg.endTs)
+      const bot = toPx(seg.startTs)
       const kind = seg.isNap ? 'nap' : 'sleep'
       return {
         key: `seg_${idx}_${seg.startEventId}`,
@@ -242,8 +251,8 @@ export function DayNightRibbon({
       }
     }),
     ...standaloneWalks.map((walk, idx): PositionedTrackItem => {
-      const top = toPx(walk.startTs)
-      const bot = toPx(walk.endTs)
+      const top = toPx(walk.endTs)
+      const bot = toPx(walk.startTs)
       return {
         key: `walk_${idx}_${walk.startEventId}`,
         domId: `vtl-walk-${walk.startEventId}`,
@@ -266,8 +275,8 @@ export function DayNightRibbon({
       }
     }),
     ...visibleNightWakings.map((nw, idx): PositionedTrackItem => {
-      const top = toPx(nw.startTs)
-      const bot = toPx(nw.endTs)
+      const top = toPx(nw.endTs)
+      const bot = toPx(nw.startTs)
       return {
         key: `nw_${idx}_${nw.startEventId}`,
         domId: `vtl-nw-${nw.startEventId}`,
@@ -309,6 +318,7 @@ export function DayNightRibbon({
       )
       return !collides
     })
+    .sort((a, b) => a.topPx - b.topPx)
 
   const pointEvents: typeof rawPointEvents = []
   for (const pt of rawPointEvents) {
@@ -422,7 +432,15 @@ export function DayNightRibbon({
           </div>
         ) : (
           <>
-            <div className="sleep-vtimeline">
+            {shiftHours === 0 && (
+              <div className="sleep-vtimeline-now-bar" aria-hidden="true">
+                <span className="sleep-vtimeline-now-pill mono-num">
+                  Now · {formatTime24h(normNowMs)}
+                </span>
+              </div>
+            )}
+
+            <div className={`sleep-vtimeline ${shiftHours === 0 ? 'has-now' : ''}`}>
               <div className="sleep-vtimeline-axis" style={{ height: trackHeightPx }} aria-hidden="true">
                 {ticks.map((t) => (
                   <span
@@ -436,6 +454,10 @@ export function DayNightRibbon({
               </div>
 
               <div className="sleep-vtimeline-track" style={{ height: trackHeightPx }}>
+                {shiftHours === 0 && (
+                  <div className="sleep-vtimeline-now-line" aria-hidden="true" />
+                )}
+
                 {nightBands.map((b) => (
                   <div
                     key={b.key}
@@ -453,8 +475,8 @@ export function DayNightRibbon({
                 ))}
 
                 {visibleWakeBands.map((ww, idx) => {
-                  let visTop = toPx(ww.startTs)
-                  let visBot = toPx(ww.endTs)
+                  let visTop = toPx(ww.endTs)
+                  let visBot = toPx(ww.startTs)
                   for (const b of resolvedBlocks) {
                     const bBot = b.top + b.height
                     if (b.top <= visTop && bBot > visTop) {
@@ -585,14 +607,6 @@ export function DayNightRibbon({
                     </button>
                   )
                 })}
-
-                {shiftHours === 0 && (
-                  <div className="sleep-vtimeline-now" aria-hidden="true">
-                    <span className="sleep-vtimeline-now-pill mono-num">
-                      Now · {formatTime24h(normNowMs)}
-                    </span>
-                  </div>
-                )}
               </div>
             </div>
 

@@ -353,7 +353,7 @@ export function analyzeChildSleepTier1(
         label: 'Room-entry timing vs. bedtime latency',
         xLabel: 'Nap end to went-to-room (min)',
         yLabel: 'Bedtime latency (min)',
-        directionLag: 'Same evening (Day D -> Bedtime D)',
+        directionLag: 'Same evening',
         extract: (c) =>
           c.ww2ToRoomMin !== null && c.onsetLatencyMin !== null
             ? { x: c.ww2ToRoomMin, y: c.onsetLatencyMin }
@@ -368,7 +368,7 @@ export function analyzeChildSleepTier1(
         label: 'Room-entry timing vs. wait before carrying',
         xLabel: 'Nap end to went-to-room (min)',
         yLabel: 'Wait in room before carry (min)',
-        directionLag: 'Same evening (Day D -> Bedtime D)',
+        directionLag: 'Same evening',
         extract: (c) =>
           c.ww2ToRoomMin !== null && c.bedtimeWaitBeforeCarryMin !== null
             ? { x: c.ww2ToRoomMin, y: c.bedtimeWaitBeforeCarryMin }
@@ -383,7 +383,7 @@ export function analyzeChildSleepTier1(
         label: 'Nap wake clock time vs. bedtime latency',
         xLabel: 'Last nap end clock (min from 00:00)',
         yLabel: 'Bedtime latency (min)',
-        directionLag: 'Same evening (Nap D -> Bedtime D)',
+        directionLag: 'Same evening',
         extract: (c) =>
           c.lastNapEndClockMin !== null && c.onsetLatencyMin !== null
             ? { x: c.lastNapEndClockMin, y: c.onsetLatencyMin }
@@ -398,7 +398,7 @@ export function analyzeChildSleepTier1(
         label: 'Daytime nap duration vs. night sleep (24h budget)',
         xLabel: 'Nap duration (min)',
         yLabel: 'Completed night sleep (min)',
-        directionLag: 'Same 24h cycle (Nap D -> Night D)',
+        directionLag: 'Same 24h',
         extract: (c) =>
           c.isCompleteNight && c.napCount > 0 && c.nightSleepMin !== null
             ? { x: c.totalNapMin, y: c.nightSleepMin }
@@ -413,7 +413,7 @@ export function analyzeChildSleepTier1(
         label: 'Daytime nap duration vs. bedtime latency',
         xLabel: 'Nap duration (min)',
         yLabel: 'Bedtime latency (min)',
-        directionLag: 'Same day (Nap D -> Bedtime D)',
+        directionLag: 'Same day',
         extract: (c) =>
           c.napCount > 0 && c.onsetLatencyMin !== null
             ? { x: c.totalNapMin, y: c.onsetLatencyMin }
@@ -428,7 +428,7 @@ export function analyzeChildSleepTier1(
         label: '24h sleep opportunity vs. overnight WASO',
         xLabel: '24h time in bed + nap (min)',
         yLabel: 'Overnight WASO (min)',
-        directionLag: 'Same 24h cycle (Day D -> Night D)',
+        directionLag: 'Same 24h',
         extract: (c) =>
           c.isCompleteNight && c.total24hOpportunityMin !== null && c.wasoMin !== null
             ? { x: c.total24hOpportunityMin, y: c.wasoMin }
@@ -443,7 +443,7 @@ export function analyzeChildSleepTier1(
         label: 'Morning wake clock vs. subsequent night WASO',
         xLabel: 'Morning wake clock (min from 00:00)',
         yLabel: 'Overnight WASO (min)',
-        directionLag: 'Morning D -> Night D',
+        directionLag: 'Morning to night',
         extract: (c) =>
           c.isCompleteNight && c.morningWakeClockMin !== null && c.wasoMin !== null
             ? { x: c.morningWakeClockMin, y: c.wasoMin }
@@ -458,7 +458,7 @@ export function analyzeChildSleepTier1(
         label: 'Night sleep duration vs. next-morning child mood',
         xLabel: 'Night sleep (min)',
         yLabel: 'Next-morning mood (1-5)',
-        directionLag: 'Forward lag (Night D -> Morning D+1)',
+        directionLag: 'Next morning',
         extract: (c) =>
           c.isCompleteNight && c.nightSleepMin !== null && c.nextMorningMood !== undefined
             ? { x: c.nightSleepMin, y: c.nextMorningMood }
@@ -719,35 +719,35 @@ export function analyzeAdultMoodTier1(
       {
         id: 'same_day_move',
         label: 'Strength or Run Days',
-        directionLag: 'Same day (Day D Move vs Rest)',
+        directionLag: 'Same day',
         predicate: (d) => d.hasMove,
         seed: seedBase + 401,
       },
       {
         id: 'same_day_restore',
         label: 'Stretch or Meditation Days',
-        directionLag: 'Same day (Day D Restore vs None)',
+        directionLag: 'Same day',
         predicate: (d) => d.hasRestore,
         seed: seedBase + 402,
       },
       {
         id: 'move_plus_restore',
         label: 'Move + Restore Combo Days',
-        directionLag: 'Same day (Both vs Other)',
+        directionLag: 'Same day',
         predicate: (d) => d.hasMove && d.hasRestore,
         seed: seedBase + 403,
       },
       {
         id: 'prev_day_move',
         label: 'Next-Day After Exercise',
-        directionLag: 'Forward lag (Day D-1 Move -> Day D Mood)',
+        directionLag: 'Next day',
         predicate: (d) => Boolean(dayByKey.get(addDaysToKey(d.dateKey, -1))?.hasMove),
         seed: seedBase + 404,
       },
       {
         id: 'prev_day_restore',
         label: 'Next-Day After Stretch / Meditation',
-        directionLag: 'Forward lag (Day D-1 Restore -> Day D Mood)',
+        directionLag: 'Next day',
         predicate: (d) => Boolean(dayByKey.get(addDaysToKey(d.dateKey, -1))?.hasRestore),
         seed: seedBase + 405,
       },
@@ -852,7 +852,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child WASO vs. parent next-morning energy',
         xLabel: 'Child WASO (min)',
         yLabel: 'Parent morning energy (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Morning D+1)',
+        directionLag: 'Next morning',
         extract: (p) =>
           p.childCycle.wasoMin !== null && p.adultDay.morningEnergyMean !== null
             ? { x: p.childCycle.wasoMin, y: p.adultDay.morningEnergyMean }
@@ -867,7 +867,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child WASO vs. parent next-day daily energy',
         xLabel: 'Child WASO (min)',
         yLabel: 'Parent daily mean energy (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+        directionLag: 'Next day',
         extract: (p) =>
           p.childCycle.wasoMin !== null && p.adultDay.energyMean !== null
             ? { x: p.childCycle.wasoMin, y: p.adultDay.energyMean }
@@ -882,7 +882,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child WASO vs. parent next-day daily mood',
         xLabel: 'Child WASO (min)',
         yLabel: 'Parent daily mean mood (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+        directionLag: 'Next day',
         extract: (p) =>
           p.childCycle.wasoMin !== null && p.adultDay.moodMean !== null
             ? { x: p.childCycle.wasoMin, y: p.adultDay.moodMean }
@@ -897,7 +897,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child WASO vs. parent next-day activity volume',
         xLabel: 'Child WASO (min)',
         yLabel: 'Parent logged activities (count)',
-        directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+        directionLag: 'Next day',
         extract: (p) =>
           p.childCycle.wasoMin !== null
             ? { x: p.childCycle.wasoMin, y: p.adultDay.activityCount }
@@ -912,7 +912,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child WASO vs. parent next-day workout adherence',
         xLabel: 'Child WASO (min)',
         yLabel: 'Completed Move session (0/1)',
-        directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+        directionLag: 'Next day',
         extract: (p) =>
           p.childCycle.wasoMin !== null
             ? { x: p.childCycle.wasoMin, y: p.adultDay.hasMove ? 1 : 0 }
@@ -927,7 +927,7 @@ export function analyzeCrossStreamTier1(
         label: 'Overnight carrying duration vs. parent morning energy',
         xLabel: 'Child overnight carry (min)',
         yLabel: 'Parent morning energy (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Morning D+1)',
+        directionLag: 'Next morning',
         extract: (p) =>
           p.childCycle.overnightCarryMin !== null && p.adultDay.morningEnergyMean !== null
             ? { x: p.childCycle.overnightCarryMin, y: p.adultDay.morningEnergyMean }
@@ -942,7 +942,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child waking count vs. parent morning energy',
         xLabel: 'Child night wakings (count)',
         yLabel: 'Parent morning energy (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Morning D+1)',
+        directionLag: 'Next morning',
         extract: (p) =>
           p.childCycle.wakingCount !== null && p.adultDay.morningEnergyMean !== null
             ? { x: p.childCycle.wakingCount, y: p.adultDay.morningEnergyMean }
@@ -957,7 +957,7 @@ export function analyzeCrossStreamTier1(
         label: 'Child night sleep vs. parent next-day daily energy',
         xLabel: 'Child night sleep (min)',
         yLabel: 'Parent daily mean energy (1-5)',
-        directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+        directionLag: 'Next day',
         extract: (p) =>
           p.childCycle.nightSleepMin !== null && p.adultDay.energyMean !== null
             ? { x: p.childCycle.nightSleepMin, y: p.adultDay.energyMean }
@@ -994,31 +994,31 @@ export function analyzeCrossStreamTier1(
       }[] = [
         {
           id: 'parent_am_energy',
-          label: 'Morning energy (05:00–11:59)',
+          label: 'Morning energy',
           getVal: (p) => p.adultDay.morningEnergyMean,
           seedOffset: 1,
         },
         {
           id: 'parent_daily_energy',
-          label: 'Daily mean energy',
+          label: 'Daily energy',
           getVal: (p) => p.adultDay.energyMean,
           seedOffset: 2,
         },
         {
           id: 'parent_daily_mood',
-          label: 'Daily mean mood',
+          label: 'Daily mood',
           getVal: (p) => p.adultDay.moodMean,
           seedOffset: 3,
         },
         {
           id: 'parent_move_rate',
-          label: 'Workout adherence',
+          label: 'Worked out',
           getVal: (p) => (p.adultDay.hasMove ? 1 : 0),
           seedOffset: 4,
         },
         {
           id: 'parent_activity_count',
-          label: 'Logged sessions / day',
+          label: 'Activities / day',
           getVal: (p) => p.adultDay.activityCount,
           seedOffset: 5,
         },

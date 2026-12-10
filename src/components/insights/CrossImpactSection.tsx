@@ -1,9 +1,17 @@
 import { useState } from 'react'
 import { formatMinutesAsDuration, type CrossStreamPair, type RigorousAnalyticsReport } from '../../domain/analytics'
+import { parseLocalDateKey } from '../../domain/dateUtils'
 import { InsightCardView } from './InsightCard'
 
 interface CrossImpactSectionProps {
   report: RigorousAnalyticsReport
+}
+
+function formatShortMonthDay(dateKey: string): string {
+  return parseLocalDateKey(dateKey).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  })
 }
 
 export function CrossImpactSection({ report }: CrossImpactSectionProps) {
@@ -12,13 +20,13 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
 
   if (crossImpact.pairedNights === 0) {
     return (
-      <section className="band" aria-label="Cross-stream impact">
+      <section className="band" aria-label="How her sleep affects your day">
         <div className="section-header">
-          <h2 className="section-kicker">Cross-Impact (Child Night &rarr; Your Next Day)</h2>
-          <span className="section-meta tnum">0 pairs</span>
+          <h2 className="section-kicker">How Her Sleep Affects Your Day</h2>
+          <span className="section-meta tnum">0 nights</span>
         </div>
         <p className="empty-state-text">
-          Log both child overnight sleep and your next-day mood/workouts to measure how night fragmentation affects your morning energy and workout adherence.
+          Log her overnight sleep and your next-day mood or workouts to see how rough nights affect your energy and exercise.
         </p>
       </section>
     )
@@ -64,15 +72,18 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
     return (
       <div className="subpanel-block">
         <div className="section-header">
-          <h3 className="section-kicker">Night WASO &rarr; Next-Day Energy &amp; Workouts</h3>
-          <span className="section-meta tnum">{pairs.length} pairs</span>
+          <h3 className="section-kicker">Her Night Wakings &rarr; Your Next Day</h3>
+          <span className="section-meta tnum">{pairs.length} nights</span>
         </div>
+        <p className="chart-caption">
+          Bars show her night awake time; the green line is your next-morning energy, and dots mark workout days.
+        </p>
 
         <svg
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
           role="img"
-          aria-label="Child overnight WASO paired with parent next-day energy and workouts"
+          aria-label="Child overnight awake time paired with parent next-day energy and workouts"
         >
           {[0, Math.round(maxWaso / 2), maxWaso].map((w) => {
             const y = yWaso(w)
@@ -206,37 +217,37 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
         <div className="heatmap-legend" style={{ marginTop: 6 }}>
           <span className="legend-swatch">
             <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-            Split night &ge;45m
+            Long wake (45m+)
           </span>
           <span className="legend-swatch">
             <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-            WASO &lt;45m
+            Brief waking (&lt;45m)
           </span>
           <span className="legend-swatch">
             <span
               className="swatch-box"
               style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
             />
-            Energy / Move day
+            Your energy / workout
           </span>
         </div>
 
         <div className="inline-callout banner-surface">
           <div className="timeline-body">
             <span className="timeline-title mono-num">
-              Night {activePair.nightDateKey} &rarr; Day {activePair.nextDateKey}
+              {formatShortMonthDay(activePair.nightDateKey)} night &rarr; {formatShortMonthDay(activePair.nextDateKey)}
             </span>
             <span className="timeline-meta mono-num">
-              Child WASO {formatMinutesAsDuration(activePair.childCycle.wasoMin ?? 0)} (
+              She was awake {formatMinutesAsDuration(activePair.childCycle.wasoMin ?? 0)} (
               {activePair.childCycle.wakingCount ?? 0}x,{' '}
-              {formatMinutesAsDuration(activePair.childCycle.overnightCarryMin ?? 0)} carry) &rarr;{' '}
+              {formatMinutesAsDuration(activePair.childCycle.overnightCarryMin ?? 0)} carried) &rarr;{' '}
               {activePair.adultDay.checkinCount > 0
-                ? `Energy ${activePair.adultDay.energyMean?.toFixed(1)}${activePair.adultDay.morningEnergyMean !== null ? ` (AM ${activePair.adultDay.morningEnergyMean.toFixed(1)})` : ''} · Mood ${activePair.adultDay.moodMean?.toFixed(1)}`
+                ? `Your energy ${activePair.adultDay.energyMean?.toFixed(1)}${activePair.adultDay.morningEnergyMean !== null ? ` (AM ${activePair.adultDay.morningEnergyMean.toFixed(1)})` : ''} · Mood ${activePair.adultDay.moodMean?.toFixed(1)}`
                 : 'No mood logs'}
               {' · '}
               {activePair.adultDay.hasAnyActivity
                 ? `${activePair.adultDay.activityCount} session${activePair.adultDay.activityCount === 1 ? '' : 's'} (${activePair.adultDay.categories.join(', ')})`
-                : '0 workouts (wipeout/rest)'}
+                : 'Rest day'}
             </span>
           </div>
         </div>
@@ -247,10 +258,10 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
   const grp = crossImpact.highVsLowWaso
 
   return (
-    <section className="band" aria-label="Cross-stream impact">
+    <section className="band" aria-label="How her sleep affects your day">
       <div className="section-header">
-        <h2 className="section-kicker">Cross-Impact (Child Night &rarr; Your Next Day)</h2>
-        <span className="section-meta tnum">{crossImpact.pairedNights} pairs</span>
+        <h2 className="section-kicker">How Her Sleep Affects Your Day</h2>
+        <span className="section-meta tnum">{crossImpact.pairedNights} nights</span>
       </div>
 
       {renderCrossTimeline()}
@@ -259,19 +270,22 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
         <div className="subpanel-block">
           <div className="section-header">
             <h3 className="section-kicker">
-              Disrupted (WASO &ge;{grp.thresholdWasoMin}m) vs. Calmer Nights
+              After Tough Nights ({grp.thresholdWasoMin}m+ awake) vs. Calmer Nights
             </h3>
             <span className="section-meta mono-num">
-              {grp.highWasoCount} vs {grp.lowWasoCount}
+              {grp.highWasoCount} vs {grp.lowWasoCount} nights
             </span>
           </div>
+          <p className="chart-caption">
+            Your next-day averages after nights with {grp.thresholdWasoMin}m+ awake compared to calmer nights.
+          </p>
 
           <div className="cross-compare-table">
             <div className="cross-compare-head">
-              <span>Next-day outcome</span>
-              <span>&ge;{grp.thresholdWasoMin}m</span>
-              <span>&lt;{grp.thresholdWasoMin}m</span>
-              <span>Diff / p</span>
+              <span>Next day</span>
+              <span>Tough</span>
+              <span>Calm</span>
+              <span>Diff</span>
             </div>
             {grp.metrics.map((m) => {
               const isPct = m.id === 'parent_move_rate'
@@ -288,12 +302,7 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
                   <span className="cross-compare-lbl">{m.label}</span>
                   <span className="cross-compare-val mono-num">{fmtV(m.highMean)}</span>
                   <span className="cross-compare-val mono-num">{fmtV(m.lowMean)}</span>
-                  <span className="cross-compare-val mono-num">
-                    {fmtD(m.diff)}
-                    {m.pValue !== null ? (
-                      <small> p={m.pValue.toFixed(2)}</small>
-                    ) : null}
-                  </span>
+                  <span className="cross-compare-val mono-num">{fmtD(m.diff)}</span>
                 </div>
               )
             })}

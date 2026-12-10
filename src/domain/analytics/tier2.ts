@@ -55,7 +55,7 @@ function fitTier2Model<Row>(params: {
       cvRmse: null,
       baselineRmse: null,
       predictors: [],
-      summary: `Locked until ${params.requiredN} complete days (${n}/${params.requiredN}).`,
+      summary: `Unlocks after ${params.requiredN} complete nights (${n}/${params.requiredN}).`,
     }
   }
 
@@ -79,7 +79,7 @@ function fitTier2Model<Row>(params: {
       cvRmse: null,
       baselineRmse: null,
       predictors: [],
-      summary: `Insufficient valid observations for rolling-origin CV (${n} rows).`,
+      summary: `Need a few more complete days before this model can run (${n} logged).`,
     }
   }
 
@@ -99,8 +99,8 @@ function fitTier2Model<Row>(params: {
   const top = predictors[0]
   const summary =
     cv.cvRSquaredPct > 0 && top
-      ? `Out-of-sample rolling-origin CV explains ${cv.cvRSquaredPct.toFixed(1)}% variance (RMSE ${cv.cvRmse.toFixed(2)} vs baseline ${cv.baselineRmse.toFixed(2)}, lambda=${cv.bestLambda}). Top driver: ${top.label}.`
-      : `Rolling-origin CV out-of-sample R² = ${cv.cvRSquaredPct.toFixed(1)}% (RMSE ${cv.cvRmse.toFixed(2)} vs baseline ${cv.baselineRmse.toFixed(2)}): linear covariates do not yet beat expanding-mean baseline.`
+      ? `Together, these factors explain ${cv.cvRSquaredPct.toFixed(0)}% of night-to-night changes. Biggest driver: ${top.label}.`
+      : `With ${n} days logged so far, no single factor reliably predicts changes beyond your usual average.`
 
   return {
     id: params.id,
@@ -172,8 +172,8 @@ function detectSweetSpot(params: {
 
   const optimalBinLabel = bestBin.label
   const summary = hasSignificantCurvature
-    ? `Significant nonlinear curvature detected (quadratic p=${quad.pValue.toFixed(3)}). Best ${params.yLabel.toLowerCase()} occurs in ${optimalBinLabel} (median ${bestBin.medianY}${params.yUnit}, n=${bestBin.n}).`
-    : `No statistically significant nonlinear curvature detected yet (quadratic p=${quad.pValue.toFixed(3)}). Lowest/best bin so far: ${optimalBinLabel} (${bestBin.medianY}${params.yUnit}).`
+    ? `Clear sweet spot found: lowest ${params.yLabel.toLowerCase()} happens at ${optimalBinLabel} (typically ${bestBin.medianY}${params.yUnit}).`
+    : `No clear sweet spot yet — best range so far is ${optimalBinLabel} (typically ${bestBin.medianY}${params.yUnit}).`
 
   return {
     id: params.id,
@@ -210,28 +210,28 @@ export function evaluateTier2AndFDR(params: {
   )
   const latencyModel = fitTier2Model<CanonicalSleepCycle>({
     id: 'child_latency',
-    title: 'Bedtime Sleep-Onset Latency Model',
-    outcomeLabel: 'Bedtime latency',
+    title: 'What Speeds Up Falling Asleep',
+    outcomeLabel: 'Time to sleep',
     outcomeUnit: 'min',
     rows: latencyCycles,
     getY: (c) => c.onsetLatencyMin,
     requiredN: TIER2_REQUIRED_CYCLES,
     seed: seedBase + 701,
     features: [
-      { id: 'ww2_to_room', label: 'WW2 to room (min)', extract: (c) => c.ww2ToRoomMin },
+      { id: 'ww2_to_room', label: 'Awake time before room', extract: (c) => c.ww2ToRoomMin },
       {
         id: 'total_nap',
-        label: 'Daytime nap (min)',
+        label: 'Daytime nap length',
         extract: (c) => (c.napCount > 0 ? c.totalNapMin : null),
       },
       {
         id: 'last_nap_end_clock',
-        label: 'Nap end clock (min)',
+        label: 'Nap wake-up time',
         extract: (c) => c.lastNapEndClockMin,
       },
       {
         id: 'daycare',
-        label: 'Daycare (vs Home)',
+        label: 'Daycare day',
         extract: (c) =>
           c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
       },
@@ -243,7 +243,7 @@ export function evaluateTier2AndFDR(params: {
       },
       {
         id: 'prior_24h_debt',
-        label: 'Prior-day 24h sleep deficit (min)',
+        label: "Yesterday's sleep debt",
         extract: (_c, idx, rows) => {
           if (idx < 2) return 0
           const prevTotals = rows
@@ -257,7 +257,7 @@ export function evaluateTier2AndFDR(params: {
       },
       {
         id: 'ar1_latency',
-        label: 'Prior-night latency (AR1)',
+        label: 'Previous night settling',
         extract: (_c, idx, rows) => (idx > 0 ? rows[idx - 1].onsetLatencyMin : null),
       },
     ],
@@ -266,8 +266,8 @@ export function evaluateTier2AndFDR(params: {
   // 2. Child WASO Model
   const wasoModel = fitTier2Model<CanonicalSleepCycle>({
     id: 'child_waso',
-    title: 'Overnight WASO Fragmentation Model',
-    outcomeLabel: 'Overnight WASO',
+    title: 'What Causes Night Wakings',
+    outcomeLabel: 'Night awake time',
     outcomeUnit: 'min',
     rows: completeCycles,
     getY: (c) => c.wasoMin,
@@ -276,24 +276,24 @@ export function evaluateTier2AndFDR(params: {
     features: [
       {
         id: 'total_nap',
-        label: 'Daytime nap (min)',
+        label: 'Daytime nap length',
         extract: (c) => (c.napCount > 0 ? c.totalNapMin : null),
       },
-      { id: 'ww2_to_room', label: 'WW2 to room (min)', extract: (c) => c.ww2ToRoomMin },
+      { id: 'ww2_to_room', label: 'Awake time before room', extract: (c) => c.ww2ToRoomMin },
       {
         id: 'am_wake_clock',
-        label: 'Morning wake clock (min)',
+        label: 'Morning wake time',
         extract: (c) => c.morningWakeClockMin,
       },
       {
         id: 'prior_24h_opp',
-        label: 'Prior-day 24h sleep opportunity (min)',
+        label: "Yesterday's time in bed",
         extract: (_c, idx, rows) =>
           idx > 0 ? rows[idx - 1].total24hOpportunityMin : null,
       },
       {
         id: 'daycare',
-        label: 'Daycare (vs Home)',
+        label: 'Daycare day',
         extract: (c) =>
           c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
       },
@@ -305,7 +305,7 @@ export function evaluateTier2AndFDR(params: {
       },
       {
         id: 'ar1_waso',
-        label: 'Prior-night WASO (AR1)',
+        label: 'Previous night awake time',
         extract: (_c, idx, rows) => (idx > 0 ? rows[idx - 1].wasoMin : null),
       },
     ],
@@ -331,8 +331,8 @@ export function evaluateTier2AndFDR(params: {
   // 3. Adult Energy Model
   const adultEnergyModel = fitTier2Model<AdultModelRow>({
     id: 'adult_energy',
-    title: 'Adult Daily Energy Model',
-    outcomeLabel: 'Daily mean energy',
+    title: 'What Drives Your Daily Energy',
+    outcomeLabel: 'Daily energy',
     outcomeUnit: 'pts',
     rows: adultRows,
     getY: (r) => r.day.energyMean,
@@ -341,16 +341,16 @@ export function evaluateTier2AndFDR(params: {
     features: [
       {
         id: 'prev_child_waso',
-        label: 'Prior-night child WASO (min)',
+        label: 'Her night awake time',
         extract: (r) => r.prevChildWaso,
       },
       {
         id: 'prev_child_wakings',
-        label: 'Prior-night child wakings',
+        label: 'Her night wakings',
         extract: (r) => r.prevChildWakings,
       },
-      { id: 'has_move', label: 'Move workout', extract: (r) => (r.day.hasMove ? 1 : 0) },
-      { id: 'has_restore', label: 'Restore session', extract: (r) => (r.day.hasRestore ? 1 : 0) },
+      { id: 'has_move', label: 'Workout day', extract: (r) => (r.day.hasMove ? 1 : 0) },
+      { id: 'has_restore', label: 'Stretch / meditation', extract: (r) => (r.day.hasRestore ? 1 : 0) },
       {
         id: 'tag_busy_work',
         label: 'Busy day tag',
@@ -364,7 +364,7 @@ export function evaluateTier2AndFDR(params: {
       { id: 'weekend', label: 'Weekend', extract: (r) => (r.day.isWeekend ? 1 : 0) },
       {
         id: 'ar1_energy',
-        label: 'Prior-day energy (AR1)',
+        label: "Yesterday's energy",
         extract: (_r, idx, rows) => (idx > 0 ? rows[idx - 1].day.energyMean : null),
       },
     ],
@@ -373,8 +373,8 @@ export function evaluateTier2AndFDR(params: {
   // 4. Adult Mood Model
   const adultMoodModel = fitTier2Model<AdultModelRow>({
     id: 'adult_mood',
-    title: 'Adult Daily Mood Model',
-    outcomeLabel: 'Daily mean mood',
+    title: 'What Drives Your Daily Mood',
+    outcomeLabel: 'Daily mood',
     outcomeUnit: 'pts',
     rows: adultRows,
     getY: (r) => r.day.moodMean,
@@ -383,16 +383,16 @@ export function evaluateTier2AndFDR(params: {
     features: [
       {
         id: 'prev_child_waso',
-        label: 'Prior-night child WASO (min)',
+        label: 'Her night awake time',
         extract: (r) => r.prevChildWaso,
       },
       {
         id: 'prev_child_wakings',
-        label: 'Prior-night child wakings',
+        label: 'Her night wakings',
         extract: (r) => r.prevChildWakings,
       },
-      { id: 'has_move', label: 'Move workout', extract: (r) => (r.day.hasMove ? 1 : 0) },
-      { id: 'has_restore', label: 'Restore session', extract: (r) => (r.day.hasRestore ? 1 : 0) },
+      { id: 'has_move', label: 'Workout day', extract: (r) => (r.day.hasMove ? 1 : 0) },
+      { id: 'has_restore', label: 'Stretch / meditation', extract: (r) => (r.day.hasRestore ? 1 : 0) },
       {
         id: 'tag_busy_work',
         label: 'Busy day tag',
@@ -406,7 +406,7 @@ export function evaluateTier2AndFDR(params: {
       { id: 'weekend', label: 'Weekend', extract: (r) => (r.day.isWeekend ? 1 : 0) },
       {
         id: 'ar1_mood',
-        label: 'Prior-day mood (AR1)',
+        label: "Yesterday's mood",
         extract: (_r, idx, rows) => (idx > 0 ? rows[idx - 1].day.moodMean : null),
       },
     ],
@@ -427,9 +427,9 @@ export function evaluateTier2AndFDR(params: {
       .map((c) => ({ x: c.totalNapMin, y: c.wasoMin! }))
     const napSweet = detectSweetSpot({
       id: 'sweet_spot_nap_waso',
-      title: 'Daytime Nap Duration vs. Overnight WASO',
-      xLabel: 'Nap duration',
-      yLabel: 'Overnight WASO',
+      title: 'Best Nap Length for Calm Nights',
+      xLabel: 'Nap length',
+      yLabel: 'Night awake',
       yUnit: 'm',
       points: napWasoPts,
       minimizeY: true,
@@ -443,9 +443,9 @@ export function evaluateTier2AndFDR(params: {
       .map((c) => ({ x: c.ww2ToRoomMin!, y: c.onsetLatencyMin! }))
     const ww2Sweet = detectSweetSpot({
       id: 'sweet_spot_ww2_latency',
-      title: 'Room-Entry Wake Window vs. Bedtime Latency',
+      title: 'Best Time Awake Before Bedtime',
       xLabel: 'Nap end to room',
-      yLabel: 'Bedtime latency',
+      yLabel: 'Time to sleep',
       yUnit: 'm',
       points: ww2LatPts,
       minimizeY: true,

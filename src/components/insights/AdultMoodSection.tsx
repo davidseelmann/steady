@@ -96,7 +96,7 @@ export function AdultMoodSection({
               ? baselines.dayWeightedMoodMean.toFixed(2)
               : '—'}
           </span>
-          <span className="metric-lbl">Day mood</span>
+          <span className="metric-lbl">Avg mood</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">
@@ -104,7 +104,7 @@ export function AdultMoodSection({
               ? baselines.dayWeightedEnergyMean.toFixed(2)
               : '—'}
           </span>
-          <span className="metric-lbl">Day energy</span>
+          <span className="metric-lbl">Avg energy</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">
@@ -112,29 +112,30 @@ export function AdultMoodSection({
               ? `${baselines.morningToEveningEnergyDelta >= 0 ? '+' : ''}${baselines.morningToEveningEnergyDelta.toFixed(2)}`
               : '—'}
           </span>
-          <span className="metric-lbl">AM &rarr; PM E</span>
+          <span className="metric-lbl">AM &rarr; PM</span>
+          <span className="metric-sub">energy</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">{baselines.multiCheckinDays}</span>
-          <span className="metric-lbl">Multi-log days</span>
+          <span className="metric-lbl">Multi-log</span>
         </div>
       </div>
 
       {baselines.maxCheckinsPerDay > baselines.minCheckinsPerDay && (
-        <p className="normalization-note tnum">
-          Uneven sampling normalized ({baselines.minCheckinsPerDay}–{baselines.maxCheckinsPerDay}{' '}
-          logs/day weighted 1/day; raw check-in mean:{' '}
-          {baselines.rawCheckinMoodMean?.toFixed(2) ?? '—'} mood /{' '}
-          {baselines.rawCheckinEnergyMean?.toFixed(2) ?? '—'} energy).
+        <p className="normalization-note">
+          Each day counts equally, even when you log multiple check-ins.
         </p>
       )}
 
       {tagFixedEffects.length > 0 && (
         <div className="subpanel-block">
           <div className="section-header">
-            <h3 className="section-kicker">Within-Day Tag Effects (Mood vs. Energy)</h3>
-            <span className="section-meta">Demeaned FE</span>
+            <h3 className="section-kicker">How Tags Affect Your Mood &amp; Energy</h3>
+            <span className="section-meta">Same-day shifts</span>
           </div>
+          <p className="chart-caption">
+            Compares check-ins with each tag against your other check-ins on the same day.
+          </p>
 
           <div className="dual-tag-matrix">
             {tagFixedEffects.map((t) => {
@@ -146,7 +147,7 @@ export function AdultMoodSection({
                 t.dissociationDelta !== null && Math.abs(t.dissociationDelta) >= 0.45
               const scopeText =
                 t.contrastDays > 0
-                  ? `${t.contrastDays}d FE · ${t.taggedCheckins} logs`
+                  ? `${t.contrastDays}d · ${t.taggedCheckins} logs`
                   : `${t.dayLevelWithCount}d vs ${t.dayLevelWithoutCount}d`
 
               return (
@@ -154,7 +155,7 @@ export function AdultMoodSection({
                   <div className="dual-tag-head">
                     <span className="dual-tag-name">
                       {t.tagLabel}
-                      {isDissoc && <span className="split-pill">Mood–Energy split</span>}
+                      {isDissoc && <span className="split-pill">Mood &amp; energy differ</span>}
                     </span>
                     <span className="dual-tag-scope mono-num">{scopeText}</span>
                   </div>
@@ -209,8 +210,8 @@ export function AdultMoodSection({
 
       <div className="subpanel-block">
         <div className="section-header">
-          <h3 className="section-kicker">Trajectory &amp; Time of Day</h3>
-          <span className="section-meta tnum">Day-weighted</span>
+          <h3 className="section-kicker">Mood &amp; Energy Over Time</h3>
+          <span className="section-meta tnum">Daily avg</span>
         </div>
 
         <div

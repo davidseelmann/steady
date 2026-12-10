@@ -602,7 +602,7 @@ export function SleepCharts({
                 : ''}
               {' · '}
               {hasRigorousCycles && activeCycle
-                ? `${activeCycle.wakingCount ?? 0} ${(activeCycle.wakingCount ?? 0) === 1 ? 'waking' : 'wakings'}${activeCycle.wasoMin ? ` (${activeCycle.wasoMin}m WASO)` : ''}`
+                ? `${activeCycle.wakingCount ?? 0} ${(activeCycle.wakingCount ?? 0) === 1 ? 'waking' : 'wakings'}${activeCycle.wasoMin ? ` (${activeCycle.wasoMin}m awake)` : ''}`
                 : `${activeMetric.nightWakings} ${activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}`}
               {activeMetric.totalWalkingMin > 0
                 ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walk`

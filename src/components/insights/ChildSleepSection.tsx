@@ -71,13 +71,16 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
     return (
       <div className="subpanel-block">
         <div className="section-header">
-          <h3 className="section-kicker">Sleep-Pressure Window</h3>
+          <h3 className="section-kicker">Best Time to Start Bedtime</h3>
           {optMin !== null && optMax !== null && (
             <span className="delta-readout positive mono-num">
-              Target {formatMinutesAsDuration(optMin)}–{formatMinutesAsDuration(optMax)}
+              Aim {formatMinutesAsDuration(optMin)}–{formatMinutesAsDuration(optMax)}
             </span>
           )}
         </div>
+        <p className="chart-caption">
+          Time awake after her nap (bottom) vs. minutes to fall asleep (left). Shaded zone is the sweet spot — tap any dot for details.
+        </p>
 
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -118,7 +121,7 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
                 fill="var(--restore-text)"
                 fontFamily="var(--font-mono)"
               >
-                Floor {formatMinutesAsDuration(floorMin)}
+                Avg {formatMinutesAsDuration(floorMin)}
               </text>
             </g>
           )}
@@ -231,21 +234,21 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
               className="swatch-box"
               style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
             />
-            WASO &le;15m
+            Calm (&le;15m)
           </span>
           <span className="legend-swatch">
             <span
               className="swatch-box"
               style={{ background: 'var(--sleep-solid)', borderRadius: '50%' }}
             />
-            16–44m
+            Some waking (16–44m)
           </span>
           <span className="legend-swatch">
             <span
               className="swatch-box"
               style={{ background: 'var(--move-solid)', borderRadius: '50%' }}
             />
-            Split &ge;45m
+            Long wake (45m+)
           </span>
           <span className="legend-swatch">
             <span
@@ -256,7 +259,7 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
                 borderRadius: '50%',
               }}
             />
-            In progress
+            Tonight
           </span>
         </div>
 
@@ -264,17 +267,16 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
           <div className="inline-callout banner-surface">
             <div className="timeline-body">
               <span className="timeline-title mono-num">
-                {formatFriendlyDate(activePt.dateKey, todayKey)} · Room @{' '}
-                {formatMinutesAsDuration(activePt.ww2ToRoomMin)} post-nap
+                {formatFriendlyDate(activePt.dateKey, todayKey)} · Room{' '}
+                {formatMinutesAsDuration(activePt.ww2ToRoomMin)} after nap
               </span>
               <span className="timeline-meta mono-num">
-                Latency {activePt.onsetLatencyMin}m (
-                {activePt.waitBeforeCarryMin !== null ? `${activePt.waitBeforeCarryMin}m wait + ` : ''}
-                {activePt.bedtimeCarryMin}m carry) · Asleep @{' '}
-                {formatMinutesAsDuration(activePt.ww2ToSleepMin)}
+                Took {activePt.onsetLatencyMin}m to sleep (
+                {activePt.waitBeforeCarryMin !== null ? `${activePt.waitBeforeCarryMin}m waiting + ` : ''}
+                {activePt.bedtimeCarryMin}m carried) ·{' '}
                 {activePt.isCompleteNight
-                  ? ` · WASO ${activePt.wasoMin ?? 0}m`
-                  : ' · In progress'}
+                  ? `Night awake ${activePt.wasoMin ?? 0}m`
+                  : 'In progress'}
               </span>
             </div>
           </div>
@@ -295,27 +297,30 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
     return (
       <div className="subpanel-block">
         <div className="section-header">
-          <h3 className="section-kicker">Carrying &amp; Latency Breakdown</h3>
+          <h3 className="section-kicker">Waiting vs. Carrying Time</h3>
           <span className="section-meta tnum">
-            {carryingBreakdown.splitNightCount} split night
+            {carryingBreakdown.splitNightCount} long-wake night
             {carryingBreakdown.splitNightCount === 1 ? '' : 's'}
           </span>
         </div>
+        <p className="chart-caption">
+          How settling and night waking time splits between waiting and carrying.
+        </p>
 
         {carryingBreakdown.bedtimeSampleCount > 0 && (
           <div className="carry-breakdown-row">
             <div className="carry-breakdown-head">
-              <span>Bedtime settling (med {fmtDurOrDash(carryingBreakdown.bedtimeMedianLatencyMin)})</span>
+              <span>Bedtime settling (typical {fmtDurOrDash(carryingBreakdown.bedtimeMedianLatencyMin)})</span>
               <span className="mono-num">
-                {fmtDurOrDash(carryingBreakdown.bedtimeMedianWaitMin)} wait ·{' '}
-                {fmtDurOrDash(carryingBreakdown.bedtimeMedianCarryMin)} carry
+                {fmtDurOrDash(carryingBreakdown.bedtimeMedianWaitMin)} waiting ·{' '}
+                {fmtDurOrDash(carryingBreakdown.bedtimeMedianCarryMin)} carried
               </span>
             </div>
-            <div className="carry-stack-bar" role="img" aria-label={`Bedtime latency split: ${waitShare}% waiting, ${carryBedShare}% carrying`}>
+            <div className="carry-stack-bar" role="img" aria-label={`Bedtime settling split: ${waitShare}% waiting, ${carryBedShare}% carrying`}>
               <div
                 className="carry-stack-seg wait"
                 style={{ width: `${waitShare}%` }}
-                title={`Wait in room: ${waitShare}%`}
+                title={`Waiting in room: ${waitShare}%`}
               />
               <div
                 className="carry-stack-seg carry"
@@ -324,7 +329,7 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
               />
             </div>
             <span className="carry-breakdown-note tnum">
-              {waitShare}% of bedtime latency occurs waiting in the room before carrying starts.
+              {waitShare}% of bedtime is spent waiting in the room before carrying starts.
             </span>
           </div>
         )}
@@ -333,14 +338,14 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
           <div className="carry-breakdown-row" style={{ marginTop: 10 }}>
             <div className="carry-breakdown-head">
               <span>
-                Overnight WASO (med {fmtDurOrDash(carryingBreakdown.overnightMedianWasoMin)})
+                Night wakings (typical {fmtDurOrDash(carryingBreakdown.overnightMedianWasoMin)})
               </span>
               <span className="mono-num">
-                mean {fmtDurOrDash(carryingBreakdown.overnightMeanWasoMin)} ·{' '}
-                {fmtDurOrDash(carryingBreakdown.overnightMeanCarryMin)} carry
+                avg {fmtDurOrDash(carryingBreakdown.overnightMeanWasoMin)} awake ·{' '}
+                {fmtDurOrDash(carryingBreakdown.overnightMeanCarryMin)} carried
               </span>
             </div>
-            <div className="carry-stack-bar" role="img" aria-label={`Overnight WASO split: ${nightAwakeShare}% non-carry awake, ${nightCarryShare}% carrying`}>
+            <div className="carry-stack-bar" role="img" aria-label={`Overnight awake split: ${nightAwakeShare}% awake without carry, ${nightCarryShare}% carrying`}>
               <div
                 className="carry-stack-seg awake"
                 style={{ width: `${nightAwakeShare}%` }}
@@ -353,8 +358,8 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
               />
             </div>
             <span className="carry-breakdown-note tnum">
-              {nightCarryShare}% of total overnight wake time involves active carrying (
-              {carryingBreakdown.splitNightRatePct ?? 0}% split-night rate &ge;45m).
+              {nightCarryShare}% of night awake time involves carrying (
+              {carryingBreakdown.splitNightRatePct ?? 0}% of nights had a 45m+ waking).
             </span>
           </div>
         )}
@@ -392,13 +397,16 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
     return (
       <div className="subpanel-block">
         <div className="section-header">
-          <h3 className="section-kicker">24h Sleep Budget &amp; WASO Timeline</h3>
+          <h3 className="section-kicker">Daily Sleep Total (Nap + Night)</h3>
           {sleepBudget.total24hSleepSummary.median !== null && (
             <span className="section-meta mono-num">
-              Med {formatMinutesAsDuration(sleepBudget.total24hSleepSummary.median)}
+              Typical {formatMinutesAsDuration(sleepBudget.total24hSleepSummary.median)}
             </span>
           )}
         </div>
+        <p className="chart-caption">
+          Total sleep per 24 hours. Dashed line marks her typical daily total — tap any bar for details.
+        </p>
 
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -556,11 +564,11 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
           </span>
           <span className="legend-swatch">
             <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
-            WASO &lt;45m
+            Brief waking (&lt;45m)
           </span>
           <span className="legend-swatch">
             <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-            Split &ge;45m
+            Long wake (45m+)
           </span>
         </div>
 
@@ -571,17 +579,17 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
                 {formatFriendlyDate(activeCycle.dateKey, todayKey)} ·{' '}
                 {activeCycle.isCompleteNight
                   ? activeCycle.total24hSleepMin !== null
-                    ? `24h ${formatMinutesAsDuration(activeCycle.total24hSleepMin)}`
+                    ? `${formatMinutesAsDuration(activeCycle.total24hSleepMin)} total`
                     : `Night ${formatMinutesAsDuration(activeCycle.nightSleepMin ?? 0)}`
-                  : 'In progress (boundary night)'}
+                  : 'In progress'}
               </span>
               <span className="timeline-meta mono-num">
                 Nap {activeCycle.napCount > 0 ? formatMinutesAsDuration(activeCycle.totalNapMin) : '—'}
                 {activeCycle.isCompleteNight
-                  ? ` · Night ${formatMinutesAsDuration(activeCycle.nightSleepMin ?? 0)} · WASO ${activeCycle.wasoMin ?? 0}m (${activeCycle.wakingCount ?? 0}x)${activeCycle.isSplitNight ? ' · Split night' : ''}`
+                  ? ` · Night ${formatMinutesAsDuration(activeCycle.nightSleepMin ?? 0)} · Awake ${activeCycle.wasoMin ?? 0}m (${activeCycle.wakingCount ?? 0}x)${activeCycle.isSplitNight ? ' · Long wake' : ''}`
                   : activeCycle.onsetLatencyMin !== null
-                    ? ` · Bedtime latency ${activeCycle.onsetLatencyMin}m (sleep ongoing)`
-                    : ' · Awaiting overnight completion'}
+                    ? ` · Bedtime settling ${activeCycle.onsetLatencyMin}m (tonight in progress)`
+                    : ' · Waiting for morning wake'}
               </span>
             </div>
           </div>
@@ -591,19 +599,19 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
   }
 
   return (
-    <section className="band" aria-label="Child sleep and wake-window engine">
+    <section className="band" aria-label="Sleep summary and bedtime timing">
       <div className="section-header">
-        <h2 className="section-kicker">Child Sleep &amp; Wake-Window Engine</h2>
+        <h2 className="section-kicker">Sleep Summary &amp; Bedtime Timing</h2>
         <span className="section-meta tnum">
-          {childSleep.completeNights} complete
-          {childSleep.inProgressNightDateKey ? ' + 1 live' : ''}
+          {childSleep.completeNights} nights
+          {childSleep.inProgressNightDateKey ? ' + tonight' : ''}
         </span>
       </div>
 
       <div className="metric-rail cols-3 grid-2row">
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepBudget.ww1Summary.median)}</span>
-          <span className="metric-lbl">WW1 (AM &rarr; Nap)</span>
+          <span className="metric-lbl">Morning awake</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepBudget.napSummary.median)}</span>
@@ -611,29 +619,30 @@ export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) 
         </div>
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepPressure.ww2ToSleepSummary.median)}</span>
-          <span className="metric-lbl">WW2 &rarr; Sleep floor</span>
+          <span className="metric-lbl">Nap &rarr; asleep</span>
           {sleepPressure.ww2ToSleepSummary.q25 !== null &&
             sleepPressure.ww2ToSleepSummary.q75 !== null && (
               <span className="metric-sub mono-num">
-                IQR {formatMinutesAsDuration(sleepPressure.ww2ToSleepSummary.q25)}–
+                {formatMinutesAsDuration(sleepPressure.ww2ToSleepSummary.q25)}–
                 {formatMinutesAsDuration(sleepPressure.ww2ToSleepSummary.q75)}
               </span>
             )}
         </div>
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepPressure.onsetLatencySummary.median)}</span>
-          <span className="metric-lbl">Room &rarr; Sleep</span>
+          <span className="metric-lbl">Time to sleep</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepBudget.total24hSleepSummary.median)}</span>
-          <span className="metric-lbl">24h budget</span>
+          <span className="metric-lbl">24h sleep</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">{fmtDurOrDash(sleepBudget.wasoSummary.median)}</span>
-          <span className="metric-lbl">Night WASO</span>
+          <span className="metric-lbl">Night awake</span>
           {carryingBreakdown.splitNightCount > 0 && (
             <span className="metric-sub mono-num">
-              {carryingBreakdown.splitNightCount} split (&ge;45m)
+              {carryingBreakdown.splitNightCount} long wake
+              {carryingBreakdown.splitNightCount === 1 ? '' : 's'}
             </span>
           )}
         </div>

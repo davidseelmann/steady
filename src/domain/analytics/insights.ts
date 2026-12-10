@@ -62,7 +62,7 @@ function cardFromBivariate(
     effectLabel,
     effectDirection,
     sampleSize: b.n,
-    sampleLabel: `n=${b.n}`,
+    sampleLabel: `${b.n} ${b.stream === 'adult_mood' ? 'days' : 'nights'}`,
     directionLag: b.directionLag,
     confidence: b.confidence,
     leverageScore: leverageBase * confidenceWeight(b.confidence),
@@ -117,6 +117,12 @@ export function buildInsightsAndExecutive(params: {
     const sp = childSleep.sleepPressure
     if (ww2Lat && sp.ww2ToSleepSummary.median !== null) {
       const floorStr = formatMinutesAsDuration(sp.ww2ToSleepSummary.median)
+      const q25Str = formatMinutesAsDuration(
+        sp.ww2ToSleepSummary.q25 ?? sp.ww2ToSleepSummary.median,
+      )
+      const q75Str = formatMinutesAsDuration(
+        sp.ww2ToSleepSummary.q75 ?? sp.ww2ToSleepSummary.median,
+      )
       const roomMinStr =
         sp.optimalRoomEntryMin !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMin) : ''
       const roomMaxStr =
@@ -124,18 +130,18 @@ export function buildInsightsAndExecutive(params: {
       const split = sp.earlyVsLateRoomSplit
       const effectLabel =
         split && Math.abs(split.latencyDiffMin) >= 5
-          ? `${split.latencyDiffMin > 0 ? '+' : ''}${Math.round(split.latencyDiffMin)}m latency`
+          ? `${split.latencyDiffMin > 0 ? '+' : ''}${Math.round(split.latencyDiffMin)}m to sleep`
           : `${ww2Lat.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Lat.scaledEffect)}m / +30m`
       const isValidSignal = Math.abs(ww2Lat.rho) >= 0.45 && ww2Lat.pValue < 0.1
       childInsights.push(
         cardFromBivariate(
           ww2Lat,
           isValidSignal
-            ? `Waiting closer to the ${floorStr} sleep-pressure floor cuts bedtime latency`
-            : `No clear room-entry timing effect on bedtime latency yet`,
+            ? `Starting bedtime closer to ${floorStr} post-nap saves time in the room`
+            : `Bedtime timing isn't clearly linked to how fast she falls asleep yet`,
           split && isValidSignal
-            ? `Natural sleep onset clusters tightly around ${floorStr} after nap wake (IQR ${formatMinutesAsDuration(sp.ww2ToSleepSummary.q25 ?? sp.ww2ToSleepSummary.median)}–${formatMinutesAsDuration(sp.ww2ToSleepSummary.q75 ?? sp.ww2ToSleepSummary.median)}). Entering the room after ${formatMinutesAsDuration(split.thresholdMin)} drops mean latency from ${split.earlyMeanLatencyMin.toFixed(0)}m to ${split.lateMeanLatencyMin.toFixed(0)}m (target room entry: ${roomMinStr}–${roomMaxStr}).`
-            : `Sleep onset occurs at a median of ${floorStr} post-nap, but bedtime latency does not yet track room-entry delay strongly (${formatP(ww2Lat.pValue, ww2Lat.pMethod)}).`,
+            ? `She typically falls asleep around ${floorStr} after her nap (usually ${q25Str}–${q75Str}). Starting bedtime after ${formatMinutesAsDuration(split.thresholdMin)} cuts settling time from ${split.earlyMeanLatencyMin.toFixed(0)}m to ${split.lateMeanLatencyMin.toFixed(0)}m (aim for ${roomMinStr}–${roomMaxStr}).`
+            : `She usually falls asleep about ${floorStr} after her nap, though starting bedtime later hasn't consistently sped things up yet.`,
           effectLabel,
           isValidSignal ? (ww2Lat.rho < 0 ? 'positive' : 'negative') : 'neutral',
           split
@@ -152,8 +158,8 @@ export function buildInsightsAndExecutive(params: {
       childInsights.push(
         cardFromBivariate(
           ww2Wait,
-          `${cb.bedtimeWaitSharePct}% of bedtime latency is pre-carry waiting in the room`,
-          `Median bedtime settling is ${formatMinutesAsDuration(cb.bedtimeMedianLatencyMin ?? 0)} = ${formatMinutesAsDuration(cb.bedtimeMedianWaitMin ?? 0)} waiting in the room + ${formatMinutesAsDuration(cb.bedtimeMedianCarryMin ?? 0)} active carrying. Delaying room entry cuts that pre-carry wait (${ww2Wait.scaledEffect.toFixed(0)}m per +30m delay).`,
+          `${cb.bedtimeWaitSharePct}% of bedtime settling is spent waiting before carrying`,
+          `A typical bedtime takes ${formatMinutesAsDuration(cb.bedtimeMedianLatencyMin ?? 0)} (${formatMinutesAsDuration(cb.bedtimeMedianWaitMin ?? 0)} waiting + ${formatMinutesAsDuration(cb.bedtimeMedianCarryMin ?? 0)} carried). Starting bedtime later trims that waiting time (${ww2Wait.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Wait.scaledEffect)}m per +30m later).`,
           `${ww2Wait.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Wait.scaledEffect)}m wait / +30m`,
           ww2Wait.rho < 0 ? 'positive' : 'negative',
           'Carrying duration itself is relatively brief; excess bedroom latency stems mainly from starting bedtime before physiological sleep readiness.',
@@ -178,11 +184,11 @@ export function buildInsightsAndExecutive(params: {
         cardFromBivariate(
           napNight,
           isTradeoff
-            ? `Conserved ${med24} 24h sleep budget trades nap length against night sleep`
-            : `24h total sleep averages ${med24} (IQR ${q25}–${q75})`,
-          `${isTradeoff ? `Each +30m of daytime nap associates with ${Math.round(napNight.scaledEffect)}m less night sleep across a conserved ${med24} daily budget (IQR ${q25}–${q75}). ` : ''}${cb.splitNightCount > 0 && splitThreshold !== null ? `All ${cb.splitNightCount} split nights (>=45m awake) occurred when 24h sleep opportunity exceeded ${formatMinutesAsDuration(splitThreshold)}.` : `Night WASO averages ${Math.round(cb.overnightMeanWasoMin ?? 0)}m across ${cb.overnightSampleCount} completed nights.`}`,
+            ? `Longer naps trade off with night sleep around a ${med24} daily total`
+            : `Her 24h sleep averages ${med24} (usually ${q25}–${q75})`,
+          `${isTradeoff ? `Every extra 30m of daytime nap goes with about ${Math.abs(Math.round(napNight.scaledEffect))}m less night sleep across her ${med24} daily total (usually ${q25}–${q75}). ` : ''}${cb.splitNightCount > 0 && splitThreshold !== null ? `All ${cb.splitNightCount} long-wake nights (45m+ awake) happened when total time in bed topped ${formatMinutesAsDuration(splitThreshold)}.` : `She is awake an average of ${Math.round(cb.overnightMeanWasoMin ?? 0)}m per night across ${cb.overnightSampleCount} nights.`}`,
           `${napNight.scaledEffect >= 0 ? '+' : ''}${Math.round(napNight.scaledEffect)}m night / +30m nap`,
-          isTradeoff ? 'neutral' : 'neutral',
+          'neutral',
           'At small N, inverse nap-night correlation can reflect natural day-to-day sleep homeostat compensation.',
           isTradeoff ? 7.2 : 3.0,
         ),
@@ -195,10 +201,10 @@ export function buildInsightsAndExecutive(params: {
         cardFromBivariate(
           napEndLat,
           napEndLat.rho > 0
-            ? 'Later afternoon nap wake extends evening settling latency'
-            : 'Later nap wake associates with shorter settling latency',
-          `Each +30m shift in afternoon nap wake-up associates with ${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m change in bedtime latency (mediated by remaining afternoon wake window before fixed bedtime).`,
-          `${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m lat / +30m`,
+            ? 'Waking later from her nap leads to longer bedtime settling'
+            : 'Waking later from her nap leads to faster settling',
+          `Each 30m later nap wake-up shifts bedtime settling by ${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m.`,
+          `${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m / +30m nap wake`,
           napEndLat.rho > 0 ? 'negative' : 'positive',
           'Confounded with bedtime clock consistency; WW2_to_room is the direct physiological driver.',
           5.0,
@@ -213,10 +219,14 @@ export function buildInsightsAndExecutive(params: {
         cardFromBivariate(
           nightMood,
           hasSignal
-            ? 'Night sleep duration tracks next-morning child mood'
-            : 'No reliable link between night sleep duration and next-morning child mood yet',
-          `Forward-aligned analysis (Night D sleep -> Morning D+1 mood) shows rho = ${nightMood.rho >= 0 ? '+' : ''}${nightMood.rho.toFixed(2)} (${formatP(nightMood.pValue, nightMood.pMethod)}).`,
-          `${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} mood / +1h`,
+            ? 'Longer night sleep leads to a happier morning mood'
+            : "Night sleep length isn't clearly tied to morning mood yet",
+          hasSignal
+            ? `After longer nights, her next-morning mood shifts by ${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} pts per extra hour of sleep.`
+            : 'Her morning mood stays fairly steady regardless of small changes in night sleep length.',
+          hasSignal
+            ? `${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} mood / +1h`
+            : 'No clear link',
           hasSignal ? (nightMood.rho > 0 ? 'positive' : 'negative') : 'neutral',
           'Correctly lagged forward (Night D -> Morning D+1), fixing the previous backward same-day alignment bug.',
           hasSignal ? 4.5 : 1.0,
@@ -230,9 +240,9 @@ export function buildInsightsAndExecutive(params: {
         childInsights.push(
           cardFromBivariate(
             fallback,
-            'No consistent sleep schedule drivers detected yet',
-            `Across ${childSleep.completeNights} completed nights, timing and duration shifts fall within expected day-to-day variation.`,
-            'Null / flat',
+            'No strong bedtime pattern stands out yet',
+            `Across ${childSleep.completeNights} nights, bedtime timing and sleep length mostly fall within normal day-to-day swings.`,
+            'Steady so far',
             'neutral',
             'Permutation tests prevent promoting noisy small-N fluctuations into false rules.',
             0.5,
@@ -285,31 +295,31 @@ export function buildInsightsAndExecutive(params: {
         const secondaryBeta = useEnergyAsPrimary ? mBeta : eBeta
 
         const headline = isTrueDissoc
-          ? `${tagRes.tagLabel} dissociates mood (${mBeta >= 0 ? '+' : ''}${mBeta.toFixed(2)}) from energy (${eBeta >= 0 ? '+' : ''}${eBeta.toFixed(2)})`
+          ? `${tagRes.tagLabel} affects mood (${mBeta >= 0 ? '+' : ''}${mBeta.toFixed(2)}) and energy (${eBeta >= 0 ? '+' : ''}${eBeta.toFixed(2)}) differently`
           : hasMagnitudeSplit
-            ? `${tagRes.tagLabel} hits ${primaryDim} (${primaryBeta >= 0 ? '+' : ''}${primaryBeta.toFixed(2)}) harder than ${secondaryDim} (${secondaryBeta >= 0 ? '+' : ''}${secondaryBeta.toFixed(2)})`
-            : `${tagRes.tagLabel} shifts within-day ${primaryDim} by ${primaryBeta >= 0 ? '+' : ''}${primaryBeta.toFixed(2)}`
+            ? `${tagRes.tagLabel} shifts ${primaryDim} (${primaryBeta >= 0 ? '+' : ''}${primaryBeta.toFixed(2)}) more than ${secondaryDim} (${secondaryBeta >= 0 ? '+' : ''}${secondaryBeta.toFixed(2)})`
+            : `${tagRes.tagLabel} shifts your ${primaryDim} by ${primaryBeta >= 0 ? '+' : ''}${primaryBeta.toFixed(2)} the same day`
 
         const dayNote =
           tagRes.dayLevelEnergyDelta !== null
-            ? ` Equal-weight day-level delta: ${tagRes.dayLevelMoodDelta! >= 0 ? '+' : ''}${tagRes.dayLevelMoodDelta!.toFixed(2)} mood, ${tagRes.dayLevelEnergyDelta >= 0 ? '+' : ''}${tagRes.dayLevelEnergyDelta.toFixed(2)} energy.`
+            ? ` Overall day averages: ${tagRes.dayLevelMoodDelta! >= 0 ? '+' : ''}${tagRes.dayLevelMoodDelta!.toFixed(2)} mood, ${tagRes.dayLevelEnergyDelta >= 0 ? '+' : ''}${tagRes.dayLevelEnergyDelta.toFixed(2)} energy.`
             : ''
 
         const effectLabel = hasMagnitudeSplit
-          ? `M ${mBeta >= 0 ? '+' : ''}${mBeta.toFixed(2)} · E ${eBeta >= 0 ? '+' : ''}${eBeta.toFixed(2)}`
+          ? `Mood ${mBeta >= 0 ? '+' : ''}${mBeta.toFixed(2)} · Energy ${eBeta >= 0 ? '+' : ''}${eBeta.toFixed(2)}`
           : `${primaryBeta >= 0 ? '+' : ''}${primaryBeta.toFixed(2)} ${primaryDim}`
 
         adultInsights.push({
           id: `card_tag_${tagRes.tagId}`,
           stream: 'adult_mood',
           headline,
-          summary: `Within-day fixed-effects across ${tagRes.contrastDays} contrast day${tagRes.contrastDays === 1 ? '' : 's'} (${tagRes.taggedCheckins} tagged check-ins) isolates same-day shifts without over-weighting multi-log days.${dayNote}`,
+          summary: `Based on ${tagRes.contrastDays} day${tagRes.contrastDays === 1 ? '' : 's'} with multiple check-ins (${tagRes.taggedCheckins} tagged logs), comparing moments with this tag against other moments on the same day.${dayNote}`,
           effectLabel,
           effectDirection:
             primaryBeta >= 0.2 ? 'positive' : primaryBeta <= -0.2 ? 'negative' : 'neutral',
           sampleSize: tagRes.taggedCheckins,
-          sampleLabel: `n=${tagRes.taggedCheckins} (${tagRes.contrastDays}d)`,
-          directionLag: 'Within-day fixed effects (same day)',
+          sampleLabel: `${tagRes.taggedCheckins} logs · ${tagRes.contrastDays}d`,
+          directionLag: 'Same day',
           confidence: tagRes.confidence,
           leverageScore:
             (Math.max(Math.abs(mBeta), Math.abs(eBeta)) * 4 + (isTrueDissoc ? 1.5 : 0)) *
@@ -350,10 +360,10 @@ export function buildInsightsAndExecutive(params: {
         stream: 'adult_mood',
         headline:
           Math.abs(primaryDelta) >= 0.25
-            ? `${h.label}: ${primaryDelta >= 0 ? '+' : ''}${primaryDelta.toFixed(2)} ${primaryDim} difference`
-            : `${h.label} shows stable mood and energy so far`,
-        summary: `Equal-weight daily averages (${h.withDays}d with vs ${h.withoutDays}d without): mood ${h.withMoodMean.toFixed(2)} vs ${h.withoutMoodMean.toFixed(2)}, energy ${h.withEnergyMean.toFixed(2)} vs ${h.withoutEnergyMean.toFixed(2)}.`,
-        effectLabel: `M ${h.moodDelta >= 0 ? '+' : ''}${h.moodDelta.toFixed(2)} · E ${h.energyDelta >= 0 ? '+' : ''}${h.energyDelta.toFixed(2)}`,
+            ? `${h.label}: ${primaryDelta >= 0 ? '+' : ''}${primaryDelta.toFixed(2)} ${primaryDim}`
+            : `${h.label} looks steady so far`,
+        summary: `Compares days with vs. without (${h.withDays}d vs ${h.withoutDays}d): mood averages ${h.withMoodMean.toFixed(2)} vs ${h.withoutMoodMean.toFixed(2)}, energy averages ${h.withEnergyMean.toFixed(2)} vs ${h.withoutEnergyMean.toFixed(2)}.`,
+        effectLabel: `Mood ${h.moodDelta >= 0 ? '+' : ''}${h.moodDelta.toFixed(2)} · Energy ${h.energyDelta >= 0 ? '+' : ''}${h.energyDelta.toFixed(2)}`,
         effectDirection:
           primaryDelta >= 0.2 ? 'positive' : primaryDelta <= -0.2 ? 'negative' : 'neutral',
         sampleSize: h.withDays + h.withoutDays,
@@ -385,13 +395,13 @@ export function buildInsightsAndExecutive(params: {
       adultInsights.push({
         id: 'card_adult_null',
         stream: 'adult_mood',
-        headline: 'Adult mood & energy show no strong habit/tag lifts yet',
-        summary: `Across ${adultDays} tracked days (${adultMood.baselines.totalCheckins} check-ins), day-weighted averages are ${adultMood.baselines.dayWeightedMoodMean?.toFixed(2) ?? '—'} mood and ${adultMood.baselines.dayWeightedEnergyMean?.toFixed(2) ?? '—'} energy.`,
-        effectLabel: 'Null / flat',
+        headline: 'No habit or tag stands out strongly for your mood yet',
+        summary: `Across ${adultDays} days (${adultMood.baselines.totalCheckins} check-ins), your daily averages are ${adultMood.baselines.dayWeightedMoodMean?.toFixed(2) ?? '—'} mood and ${adultMood.baselines.dayWeightedEnergyMean?.toFixed(2) ?? '—'} energy.`,
+        effectLabel: 'Steady so far',
         effectDirection: 'neutral',
         sampleSize: adultDays,
-        sampleLabel: `n=${adultDays} days`,
-        directionLag: 'Same-day & lag-1 checks',
+        sampleLabel: `${adultDays} days`,
+        directionLag: 'Same & next day',
         confidence: 'early',
         leverageScore: 0.5,
         math: {
@@ -417,9 +427,9 @@ export function buildInsightsAndExecutive(params: {
       crossInsights.push(
         cardFromBivariate(
           wasoAmEnergy,
-          'Child overnight WASO drains your next-morning energy',
-          `After higher child WASO nights, parent morning energy (05:00–11:59) drops monotonically (Spearman rho = ${wasoAmEnergy.rho.toFixed(2)}, ${formatP(wasoAmEnergy.pValue, wasoAmEnergy.pMethod)}).`,
-          `${wasoAmEnergy.scaledEffect >= 0 ? '+' : ''}${wasoAmEnergy.scaledEffect.toFixed(2)} AM energy / +60m WASO`,
+          'Her night wakings drain your next-morning energy',
+          `After nights where she is awake more, your next-morning energy drops by about ${Math.abs(wasoAmEnergy.scaledEffect).toFixed(2)} pts per extra hour awake.`,
+          `${wasoAmEnergy.scaledEffect >= 0 ? '+' : ''}${wasoAmEnergy.scaledEffect.toFixed(2)} AM energy / +1h awake`,
           wasoAmEnergy.rho < 0 ? 'negative' : 'positive',
           'Morning check-ins are absent on some days, keeping sample small until morning logging is consistent.',
           8.2,
@@ -432,9 +442,9 @@ export function buildInsightsAndExecutive(params: {
       crossInsights.push(
         cardFromBivariate(
           wasoDailyEnergy,
-          'Child WASO tracks lower next-day parent energy',
-          `Higher child overnight wake time correlates with lower next-day parent daily energy (rho = ${wasoDailyEnergy.rho.toFixed(2)}, ${formatP(wasoDailyEnergy.pValue, wasoDailyEnergy.pMethod)}).`,
-          `${wasoDailyEnergy.scaledEffect >= 0 ? '+' : ''}${wasoDailyEnergy.scaledEffect.toFixed(2)} energy / +60m WASO`,
+          'Her night wakings lower your next-day energy',
+          `More night awake time for her tracks with lower next-day energy for you (${wasoDailyEnergy.scaledEffect >= 0 ? '+' : ''}${wasoDailyEnergy.scaledEffect.toFixed(2)} pts per extra hour awake).`,
+          `${wasoDailyEnergy.scaledEffect >= 0 ? '+' : ''}${wasoDailyEnergy.scaledEffect.toFixed(2)} energy / +1h awake`,
           wasoDailyEnergy.rho < 0 ? 'negative' : 'positive',
           'Early cross-stream correlation; needs >= 15–30 paired nights for tight confidence bounds.',
           6.8,
@@ -467,13 +477,13 @@ export function buildInsightsAndExecutive(params: {
         crossInsights.push({
           id: 'card_cross_adherence',
           stream: 'cross_stream',
-          headline: `Disrupted nights (WASO >= ${grp.thresholdWasoMin}m) cut next-day workouts (${hiPct}% vs ${loPct}%)`,
-          summary: `Including zero-log recovery/wipeout days, mornings after >=${grp.thresholdWasoMin}m WASO average ${actRow.highMean.toFixed(1)} logged sessions (${hiPct}% workout adherence) vs ${actRow.lowMean.toFixed(1)} sessions (${loPct}%) after calmer nights.`,
-          effectLabel: `${diffPct >= 0 ? '+' : ''}${diffPct}% Move · ${actRow.diff! >= 0 ? '+' : ''}${actRow.diff!.toFixed(1)} acts`,
+          headline: `Rough nights (${grp.thresholdWasoMin}m+ awake) cut next-day workouts (${hiPct}% vs ${loPct}%)`,
+          summary: `After nights with ${grp.thresholdWasoMin}m+ awake, you work out on ${hiPct}% of days (avg ${actRow.highMean.toFixed(1)} activities) compared to ${loPct}% of days (avg ${actRow.lowMean.toFixed(1)}) after calmer nights.`,
+          effectLabel: `${diffPct >= 0 ? '+' : ''}${diffPct}% workout days`,
           effectDirection: diffPct <= -10 ? 'negative' : diffPct >= 10 ? 'positive' : 'neutral',
           sampleSize: grp.highWasoCount + grp.lowWasoCount,
           sampleLabel: `${grp.highWasoCount} vs ${grp.lowWasoCount} nights`,
-          directionLag: 'Cross-stream lag (Night D -> Day D+1)',
+          directionLag: 'Next day',
           confidence: conf,
           leverageScore: 6.5 * confidenceWeight(conf),
           math: {
@@ -506,9 +516,9 @@ export function buildInsightsAndExecutive(params: {
       crossInsights.push(
         cardFromBivariate(
           wasoMood,
-          'Parent daily mood stays resilient despite energy hits from child WASO',
-          `While morning energy drops after high-WASO nights, overall daily parent mood stays nearly flat (rho = ${wasoMood.rho.toFixed(2)}, ${formatP(wasoMood.pValue, wasoMood.pMethod)}).`,
-          'Mood flat (energy-specific)',
+          'Your mood stays steady even after tiring nights',
+          `Even when her night wakings lower your morning energy, your overall mood for the day stays steady.`,
+          'Mood stays steady',
           'neutral',
           'Emotional resilience holds across the full day, even when morning physical energy takes the hit.',
           3.5,
@@ -522,9 +532,9 @@ export function buildInsightsAndExecutive(params: {
         crossInsights.push(
           cardFromBivariate(
             fallback,
-            'No clear cross-stream carryover between child sleep and parent day yet',
-            `Across ${crossImpact.pairedNights} paired Night D -> Day D+1 transitions, child WASO does not show a consistent shift in parent mood, energy, or workouts.`,
-            'Null / flat',
+            "Her nights aren't clearly changing your next day yet",
+            `Across ${crossImpact.pairedNights} paired nights and days, her night wakings don't show a consistent effect on your energy, mood, or workouts yet.`,
+            'Steady so far',
             'neutral',
             'Keep logging morning mood/energy after both calm and rough nights to power cross-stream detection.',
             0.5,
@@ -586,16 +596,16 @@ export function buildInsightsAndExecutive(params: {
 
       nextExperiment = {
         id: 'exp_room_entry_window',
-        title: `Shift Room Entry to ${optMinStr}–${optMaxStr} Post-Nap`,
-        hypothesis: `Natural sleep onset clusters tightly around ${floorStr} post-nap regardless of early bedtime. Entering the room 10–25m before that floor should eliminate pre-carry bedroom waiting.`,
-        protocol: `Start bedtime routine in the room at ${optMinStr}–${optMaxStr} after nap wake (15–20m wind-down before ~${floorStr}). Keep afternoon nap duration steady.`,
-        targetMetric: 'Bedtime onset latency (min) & wait-before-carrying (min)',
+        title: `Try Starting Bedtime ${optMinStr}–${optMaxStr} After Nap`,
+        hypothesis: `She usually falls asleep around ${floorStr} after her nap even when going to bed earlier. Starting bedtime 10–25m before that mark cuts down waiting in the room.`,
+        protocol: `Go into the room ${optMinStr}–${optMaxStr} after she wakes from her nap (about 15–20m before ~${floorStr}). Keep nap length steady.`,
+        targetMetric: 'Minutes to fall asleep & waiting time in the room',
         expectedEffect: split
-          ? `~${Math.round(Math.abs(split.latencyDiffMin))}m shorter bedtime latency (${split.lateMeanLatencyMin.toFixed(0)}m vs ${split.earlyMeanLatencyMin.toFixed(0)}m historical split)`
-          : `${Math.round(Math.abs(ww2Test.scaledEffect))}m shorter latency per +30m shift`,
-        durationLabel: '5 consecutive nights',
+          ? `About ${Math.round(Math.abs(split.latencyDiffMin))}m faster to sleep (${split.lateMeanLatencyMin.toFixed(0)}m vs ${split.earlyMeanLatencyMin.toFixed(0)}m)`
+          : `${Math.round(Math.abs(ww2Test.scaledEffect))}m faster per +30m shift`,
+        durationLabel: '5 nights',
         abortRule:
-          'Stop early if overtired fussing at room entry pushes onset latency > 60m on 2 nights in a row.',
+          'Stop early if overtired fussiness pushes time-to-sleep over 60m for 2 nights in a row.',
         liveWindowLabel,
         confidence: ww2Test.confidence,
       }
@@ -608,44 +618,43 @@ export function buildInsightsAndExecutive(params: {
       )
       nextExperiment = {
         id: 'exp_cap_24h_opportunity',
-        title: `Cap 24h Sleep Opportunity Below ${capStr}`,
-        hypothesis:
-          'Split nights (>=45m awake overnight) cluster on days where combined nap + night time-in-bed exceeds the conserved 24h sleep budget.',
-        protocol: `Cap afternoon nap or shift morning wake earlier so combined nap + time-in-bed stays under ${capStr}.`,
-        targetMetric: 'Overnight WASO (min) & split-night incidence',
-        expectedEffect: 'Reduce >=45m split nights without cutting total 24h sleep.',
-        durationLabel: '5 consecutive days',
-        abortRule: 'Revert if daytime mood drops <= 2/5 for 2 consecutive mornings.',
+        title: `Keep Total Daily Time in Bed Under ${capStr}`,
+        hypothesis: `Long night wakings (45m+) happen mostly when combined nap + night time in bed goes past ${capStr}.`,
+        protocol: `Cap the afternoon nap or wake slightly earlier in the morning so total nap + time in bed stays under ${capStr}.`,
+        targetMetric: 'Night awake time & nights with a 45m+ waking',
+        expectedEffect: 'Fewer 45m+ night wakings without reducing total sleep.',
+        durationLabel: '5 days',
+        abortRule: 'Switch back if daytime mood drops to 2/5 or lower for 2 mornings in a row.',
         liveWindowLabel: null,
         confidence: 'early',
       }
     } else {
       nextExperiment = {
         id: 'exp_data_logging_anchor',
-        title: 'Standardize Morning Check-In + Room-Entry Timing for 5 Days',
+        title: 'Log Morning Energy & Bedtime Timing for 5 Days',
         hypothesis:
-          'Consistent morning energy logging (07:00–10:00) paired with complete sleep cycles sharpens cross-stream effect estimates.',
+          'Logging your morning energy alongside naps and bedtimes makes patterns much clearer.',
         protocol:
-          'Log 1 morning energy/mood check-in before 10:00 AM and record nap end + room entry + morning wake for 5 days.',
-        targetMetric: 'Paired Night D -> Morning D+1 cross-stream power',
-        expectedEffect: 'Expands paired sample from early signals toward moderate/high confidence.',
+          'Log 1 morning mood & energy check-in before 10:00 and record nap end, room entry, and morning wake for 5 days.',
+        targetMetric: 'How her nights affect your next-morning energy',
+        expectedEffect: 'Builds enough paired days to turn early clues into clear patterns.',
         durationLabel: '5 days',
-        abortRule: 'Zero intervention risk — observation protocol only.',
+        abortRule: 'Just regular tracking — no schedule change needed.',
         liveWindowLabel: null,
         confidence: 'early',
       }
     }
   }
 
-  let headline = 'Collecting baseline — statistical signals unlock at 5 completed days.'
+  let headline = 'Collecting baseline — patterns unlock after 5 completed days.'
   if (tier === 2) {
-    headline = `Tier 2 Active (${completeCycles} complete cycles): multivariable rolling-origin CV Ridge + BH-FDR enabled.`
+    headline = `Full analysis active (${completeCycles} nights): combined models and sweet-spot ranges are unlocked.`
   } else if (tier === 1) {
     const topConf = takeaways[0]?.confidence ?? 'early'
     headline =
-      topConf === 'moderate'
-        ? `Tier 1 Active (${completeCycles} complete cycles, ${adultDays} mood days): ${takeaways[0].headline}.`
-        : `Tier 1 Exploratory (${completeCycles} complete cycles, ${adultDays} mood days): early directional signals — Tier 2 multivariable models unlock at 30 cycles.`
+      topConf === 'moderate' && takeaways[0]
+        ? `${takeaways[0].headline} (from ${completeCycles} nights & ${adultDays} mood days).`
+        : `Early clues from ${completeCycles} nights & ${adultDays} mood days — deeper combined patterns unlock at 30 nights.`
   }
 
   return {

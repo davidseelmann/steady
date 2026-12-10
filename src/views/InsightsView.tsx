@@ -77,10 +77,10 @@ export function InsightsView({
         {isCompletelyEmpty ? (
           <section className="band" aria-label="Insights empty state">
             <div className="empty-state">
-              <span className="section-kicker tnum">Tier 0 · 0 / 5 days</span>
-              <h2 className="empty-state-title">Statistical patterns unlock at 5 days</h2>
+              <span className="section-kicker tnum">0 / 5 days</span>
+              <h2 className="empty-state-title">Patterns unlock after 5 days</h2>
               <p className="empty-state-text">
-                Log child sleep events and adult mood/energy check-ins to unlock sleep-pressure windows, within-day tag effects, and cross-stream carryover analysis.
+                Log her sleep and your mood/energy check-ins to see her best bedtime window, what boosts your mood, and how her nights affect your next day.
               </p>
               <button
                 id="insights-load-demo-btn"
@@ -95,14 +95,14 @@ export function InsightsView({
         ) : (
           <>
             {analytics.tier === 0 && (
-              <section className="band-tight" aria-label="Tier 0 data collection progress">
+              <section className="band-tight" aria-label="Baseline data collection progress">
                 <div className="tier0-banner">
                   <div className="tier0-banner-head">
-                    <span className="section-kicker">Tier 0 · Baseline Collection</span>
+                    <span className="section-kicker">Collecting baseline</span>
                     <span className="mono-num tier0-count">{maxTier1Progress}/5 days</span>
                   </div>
                   <p className="tier0-banner-text">
-                    {daysToTier1} more completed day{daysToTier1 === 1 ? '' : 's'} needed before Tier 1 permutation tests and confidence intervals activate. Only descriptive baselines are shown below.
+                    {daysToTier1} more completed day{daysToTier1 === 1 ? '' : 's'} to unlock pattern insights. Your averages are shown below.
                   </p>
                 </div>
               </section>
