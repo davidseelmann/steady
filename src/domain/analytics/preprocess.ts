@@ -600,14 +600,28 @@ export function reconstructSleepCycles(
       : acc.incompleteReason ?? (hasBedtimeOnset ? 'in_progress' : 'no_bedtime')
 
     let nightSleepMin: number | null = null
+    let longestStretchMin: number | null = null
+    let firstStretchMin: number | null = null
     let wasoMin: number | null = null
     let wakingCount: number | null = null
     let maxWakingMin: number | null = null
     let isSplitNight: boolean | null = null
     let overnightCarryMin: number | null = null
     let overnightWaitBeforeCarryMin: number | null = null
+    let totalCarryMin: number | null = null
+    let totalParentEffortMin: number | null = null
     let total24hSleepMin: number | null = null
     let total24hOpportunityMin: number | null = null
+
+    const bedtimeAnchorTs = acc.wentToRoomTs ?? acc.firstAsleepTs
+    let totalDayAwakeMin: number | null = null
+    if (acc.morningWakeTs !== null && bedtimeAnchorTs !== null) {
+      const span = diffMinutesTruncated(acc.morningWakeTs, bedtimeAnchorTs)
+      const awake = span - totalNapMin
+      if (awake >= 180 && awake <= 18 * 60) {
+        totalDayAwakeMin = awake
+      }
+    }
 
     const reconstructedWakings: ReconstructedWaking[] = acc.wakings.map((w) => ({
       wokeEventId: w.wokeEventId,
@@ -627,11 +641,15 @@ export function reconstructSleepCycles(
 
     if (isCompleteNight) {
       nightSleepMin = acc.sleepSegments.reduce((s, seg) => s + seg.durationMin, 0)
+      longestStretchMin = acc.sleepSegments.reduce((mx, seg) => Math.max(mx, seg.durationMin), 0)
+      firstStretchMin = acc.sleepSegments[0]?.durationMin ?? null
       wasoMin = reconstructedWakings.reduce((s, w) => s + w.wasoMin, 0)
       wakingCount = reconstructedWakings.length
       maxWakingMin = reconstructedWakings.reduce((mx, w) => Math.max(mx, w.wasoMin), 0)
       isSplitNight = maxWakingMin >= 45
       overnightCarryMin = reconstructedWakings.reduce((s, w) => s + w.carryMin, 0)
+      totalCarryMin = bedtimeCarryMin + overnightCarryMin
+      totalParentEffortMin = (onsetLatencyMin ?? 0) + wasoMin
       const waitSum = reconstructedWakings.reduce(
         (s, w) => s + (w.waitBeforeCarryMin ?? 0),
         0,
@@ -683,12 +701,17 @@ export function reconstructSleepCycles(
       sleepSegments: isCompleteNight ? acc.sleepSegments : [],
       wakings: isCompleteNight ? reconstructedWakings : [],
       nightSleepMin,
+      longestStretchMin,
+      firstStretchMin,
       wasoMin,
       wakingCount,
       maxWakingMin,
       isSplitNight,
       overnightCarryMin,
       overnightWaitBeforeCarryMin,
+      totalCarryMin,
+      totalParentEffortMin,
+      totalDayAwakeMin,
       total24hSleepMin,
       total24hOpportunityMin,
       nextMorningWakeTs: isCompleteNight ? acc.nextMorningWakeTs : null,

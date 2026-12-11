@@ -7,14 +7,11 @@ interface ExecutiveSummarySectionProps {
 }
 
 export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps) {
-  const { executive, tier, completeSleepCycles, adultMoodDays, crossStreamPairsCount, tier2 } =
+  const { executive, tier, completeSleepCycles, adultMoodDays, crossStreamPairsCount, childSleep } =
     report
   const tierLabel =
-    tier === 2
-      ? 'Full analysis'
-      : tier === 1
-        ? 'Patterns active'
-        : 'Collecting data'
+    tier >= 1 ? 'Patterns active' : 'Collecting data'
+  const activeSignals = childSleep.recommendations.length + report.allInsights.filter((i) => i.stream !== 'child_sleep').length
 
   return (
     <section className="band" aria-label="Key takeaways">
@@ -39,10 +36,8 @@ export function ExecutiveSummarySection({ report }: ExecutiveSummarySectionProps
           <span className="metric-lbl">Paired</span>
         </div>
         <div className="metric-cell">
-          <span className="metric-val">
-            {tier2.unlocked ? 'Active' : `${completeSleepCycles}/${tier2.requiredCycles}`}
-          </span>
-          <span className="metric-lbl">Deep view</span>
+          <span className="metric-val">{activeSignals}</span>
+          <span className="metric-lbl">Signals</span>
         </div>
       </div>
 

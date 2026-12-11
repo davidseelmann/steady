@@ -6,7 +6,6 @@ import {
   rollingOriginRidgeCV,
   testQuadraticCurvatureP,
 } from './stats'
-import { classifyConfidence } from './tier1'
 import type {
   AdultMoodAnalysis,
   CanonicalSleepCycle,
@@ -20,7 +19,7 @@ import type {
   Tier2Report,
 } from './types'
 
-export const TIER2_REQUIRED_CYCLES = 30
+export const TIER2_REQUIRED_CYCLES = 6
 
 interface FeatureSpec<Row> {
   id: string
@@ -55,13 +54,39 @@ function fitTier2Model<Row>(params: {
       cvRmse: null,
       baselineRmse: null,
       predictors: [],
-      summary: `Unlocks after ${params.requiredN} complete nights (${n}/${params.requiredN}).`,
+      summary: `Starts at ${params.requiredN} nights (${n}/${params.requiredN}).`,
     }
   }
 
   const y = validRows.map((r) => params.getY(r)!)
+  // Filter to predictors with real variance and sufficient coverage
+  const activeFeatures = params.features.filter((f) => {
+    const vals = validRows
+      .map((r, idx) => f.extract(r, idx, validRows))
+      .filter((v): v is number => v !== null && Number.isFinite(v))
+    return vals.length >= Math.min(4, Math.ceil(n * 0.5)) && new Set(vals).size >= 2
+  })
+
+  if (activeFeatures.length === 0) {
+    return {
+      id: params.id,
+      title: params.title,
+      outcomeLabel: params.outcomeLabel,
+      outcomeUnit: params.outcomeUnit,
+      unlocked: false,
+      sampleN: n,
+      requiredN: params.requiredN,
+      selectedLambda: null,
+      cvRSquaredPct: null,
+      cvRmse: null,
+      baselineRmse: null,
+      predictors: [],
+      summary: `Not enough variation across factors yet (${n} logged).`,
+    }
+  }
+
   const X: (number | null)[][] = validRows.map((r, idx) =>
-    params.features.map((f) => f.extract(r, idx, validRows)),
+    activeFeatures.map((f) => f.extract(r, idx, validRows)),
   )
 
   const cv = rollingOriginRidgeCV(X, y, { seed: params.seed })
@@ -79,11 +104,11 @@ function fitTier2Model<Row>(params: {
       cvRmse: null,
       baselineRmse: null,
       predictors: [],
-      summary: `Need a few more complete days before this model can run (${n} logged).`,
+      summary: `Need ${params.requiredN} logged nights to run (${n} so far).`,
     }
   }
 
-  const predictors: Tier2PredictorBeta[] = params.features
+  const predictors: Tier2PredictorBeta[] = activeFeatures
     .map((f, j) => ({
       featureId: f.id,
       label: f.label,
@@ -98,9 +123,11 @@ function fitTier2Model<Row>(params: {
 
   const top = predictors[0]
   const summary =
-    cv.cvRSquaredPct > 0 && top
-      ? `Together, these factors explain ${cv.cvRSquaredPct.toFixed(0)}% of night-to-night changes. Biggest driver: ${top.label}.`
-      : `With ${n} days logged so far, no single factor reliably predicts changes beyond your usual average.`
+    cv.cvRSquaredPct > 5 && top
+      ? `Top driver: ${top.label} (${cv.cvRSquaredPct.toFixed(0)}% of swings explained).`
+      : top
+        ? `Early read across ${n} nights — strongest lean: ${top.label}.`
+        : `Mostly random swings across ${n} nights so far.`
 
   return {
     id: params.id,
@@ -134,14 +161,15 @@ function detectSweetSpot(params: {
   if (points.length < TIER2_REQUIRED_CYCLES) return null
 
   const sorted = [...points].sort((a, b) => a.x - b.x)
-  const binCount = sorted.length >= 40 ? 4 : 3
+  const binCount = sorted.length >= 32 ? 4 : 3
+  const minSlice = sorted.length >= 18 ? 4 : 2
   const bins: SweetSpotBin[] = []
 
   for (let b = 0; b < binCount; b++) {
     const start = Math.floor((b * sorted.length) / binCount)
     const end = Math.floor(((b + 1) * sorted.length) / binCount)
     const slice = sorted.slice(start, end)
-    if (slice.length < 5) continue
+    if (slice.length < minSlice) continue
     const xs = slice.map((p) => p.x)
     const ys = slice.map((p) => p.y)
     const minX = Math.min(...xs)
@@ -164,16 +192,21 @@ function detectSweetSpot(params: {
   const hasSignificantCurvature = quad.pValue < 0.05
 
   let bestBin = bins[0]
+  let worstBin = bins[0]
   for (const bin of bins) {
     if (params.minimizeY ? bin.medianY < bestBin.medianY : bin.medianY > bestBin.medianY) {
       bestBin = bin
     }
+    if (params.minimizeY ? bin.medianY > worstBin.medianY : bin.medianY < worstBin.medianY) {
+      worstBin = bin
+    }
   }
 
   const optimalBinLabel = bestBin.label
+  const diff = Math.round(Math.abs(worstBin.medianY - bestBin.medianY))
   const summary = hasSignificantCurvature
-    ? `Clear sweet spot found: lowest ${params.yLabel.toLowerCase()} happens at ${optimalBinLabel} (typically ${bestBin.medianY}${params.yUnit}).`
-    : `No clear sweet spot yet — best range so far is ${optimalBinLabel} (typically ${bestBin.medianY}${params.yUnit}).`
+    ? `Sweet spot: ${optimalBinLabel} (${bestBin.medianY}${params.yUnit} vs ${worstBin.medianY}${params.yUnit} in worst range, p=${quad.pValue.toFixed(3)}).`
+    : `Best range so far: ${optimalBinLabel} (${bestBin.medianY}${params.yUnit}, saves ~${diff}${params.yUnit} vs ${worstBin.label}).`
 
   return {
     id: params.id,
@@ -218,7 +251,8 @@ export function evaluateTier2AndFDR(params: {
     requiredN: TIER2_REQUIRED_CYCLES,
     seed: seedBase + 701,
     features: [
-      { id: 'ww2_to_room', label: 'Awake time before room', extract: (c) => c.ww2ToRoomMin },
+      { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
+      { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
       {
         id: 'total_nap',
         label: 'Daytime nap length',
@@ -235,25 +269,16 @@ export function evaluateTier2AndFDR(params: {
         extract: (c) =>
           c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
       },
+      {
+        id: 'active_day',
+        label: 'Active / outdoors day',
+        extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
+      },
       { id: 'weekend', label: 'Weekend', extract: (c) => (c.isWeekend ? 1 : 0) },
       {
         id: 'sick',
         label: 'Sick day',
         extract: (c) => (c.isSick === undefined ? null : c.isSick ? 1 : 0),
-      },
-      {
-        id: 'prior_24h_debt',
-        label: "Yesterday's sleep debt",
-        extract: (_c, idx, rows) => {
-          if (idx < 2) return 0
-          const prevTotals = rows
-            .slice(0, idx - 1)
-            .map((r) => r.total24hSleepMin)
-            .filter((v): v is number => v !== null)
-          const prevTot = rows[idx - 1].total24hSleepMin
-          if (prevTotals.length === 0 || prevTot === null) return null
-          return mean(prevTotals)! - prevTot
-        },
       },
       {
         id: 'ar1_latency',
@@ -279,23 +304,35 @@ export function evaluateTier2AndFDR(params: {
         label: 'Daytime nap length',
         extract: (c) => (c.napCount > 0 ? c.totalNapMin : null),
       },
-      { id: 'ww2_to_room', label: 'Awake time before room', extract: (c) => c.ww2ToRoomMin },
+      { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
+      { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
       {
         id: 'am_wake_clock',
         label: 'Morning wake time',
         extract: (c) => c.morningWakeClockMin,
       },
       {
-        id: 'prior_24h_opp',
-        label: "Yesterday's time in bed",
-        extract: (_c, idx, rows) =>
-          idx > 0 ? rows[idx - 1].total24hOpportunityMin : null,
-      },
-      {
         id: 'daycare',
         label: 'Daycare day',
         extract: (c) =>
           c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
+      },
+      {
+        id: 'active_day',
+        label: 'Active / outdoors day',
+        extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
+      },
+      {
+        id: 'dinner_well',
+        label: 'Good dinner',
+        extract: (c) =>
+          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well' ? 1 : 0,
+      },
+      {
+        id: 'carried_bedtime',
+        label: 'Walked to sleep',
+        extract: (c) =>
+          c.firstAsleepCarried === null ? null : c.firstAsleepCarried ? 1 : 0,
       },
       { id: 'weekend', label: 'Weekend', extract: (c) => (c.isWeekend ? 1 : 0) },
       {
@@ -310,6 +347,47 @@ export function evaluateTier2AndFDR(params: {
       },
     ],
   })
+
+  // 3. Child Carrying Effort Model (only meaningful when carrying is actually logged)
+  const carryCycles = completeCycles.filter((c) => c.totalCarryMin !== null)
+  const hasCarryVariance = new Set(carryCycles.map((c) => c.totalCarryMin)).size >= 2
+  const carryModel = hasCarryVariance
+    ? fitTier2Model<CanonicalSleepCycle>({
+        id: 'child_carry',
+        title: 'What Cuts Down Hallway Carrying',
+        outcomeLabel: 'Carrying time',
+        outcomeUnit: 'min',
+        rows: carryCycles,
+        getY: (c) => c.totalCarryMin,
+        requiredN: TIER2_REQUIRED_CYCLES,
+        seed: seedBase + 705,
+        features: [
+          { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
+          {
+            id: 'total_nap',
+            label: 'Daytime nap length',
+            extract: (c) => (c.napCount > 0 ? c.totalNapMin : null),
+          },
+          { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
+          {
+            id: 'daycare',
+            label: 'Daycare day',
+            extract: (c) =>
+              c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
+          },
+          {
+            id: 'active_day',
+            label: 'Active / outdoors day',
+            extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
+          },
+          {
+            id: 'sick',
+            label: 'Sick day',
+            extract: (c) => (c.isSick === undefined ? null : c.isSick ? 1 : 0),
+          },
+        ],
+      })
+    : null
 
   // Build adult modeling table joined with prior-night child sleep
   const cycleByKey = new Map(params.cycles.map((c) => [c.dateKey, c]))
@@ -328,7 +406,7 @@ export function evaluateTier2AndFDR(params: {
     }
   })
 
-  // 3. Adult Energy Model
+  // 4. Adult Energy Model
   const adultEnergyModel = fitTier2Model<AdultModelRow>({
     id: 'adult_energy',
     title: 'What Drives Your Daily Energy',
@@ -370,7 +448,7 @@ export function evaluateTier2AndFDR(params: {
     ],
   })
 
-  // 4. Adult Mood Model
+  // 5. Adult Mood Model
   const adultMoodModel = fitTier2Model<AdultModelRow>({
     id: 'adult_mood',
     title: 'What Drives Your Daily Mood',
@@ -415,11 +493,12 @@ export function evaluateTier2AndFDR(params: {
   const models: Tier2ModelSummary[] = [
     latencyModel,
     wasoModel,
+    ...(carryModel ? [carryModel] : []),
     adultEnergyModel,
     adultMoodModel,
   ]
 
-  // Nonlinear Sweet-Spot Detection (only when completeCycles >= 30)
+  // Nonlinear Sweet-Spot Detection (active as soon as 6+ nights are available — no 30-night lock!)
   const sweetSpots: NonlinearSweetSpotResult[] = []
   if (unlocked) {
     const napWasoPts = completeCycles
@@ -453,6 +532,22 @@ export function evaluateTier2AndFDR(params: {
       seed: seedBase + 802,
     })
     if (ww2Sweet) sweetSpots.push(ww2Sweet)
+
+    const dayAwakeWasoPts = completeCycles
+      .filter((c) => c.totalDayAwakeMin !== null && c.wasoMin !== null)
+      .map((c) => ({ x: c.totalDayAwakeMin!, y: c.wasoMin! }))
+    const dayAwakeSweet = detectSweetSpot({
+      id: 'sweet_spot_day_awake_waso',
+      title: 'Best Total Daytime Awake Hours',
+      xLabel: 'Day awake',
+      yLabel: 'Night awake',
+      yUnit: 'm',
+      points: dayAwakeWasoPts,
+      minimizeY: true,
+      formatX: (m) => `${(m / 60).toFixed(1)}h`,
+      seed: seedBase + 803,
+    })
+    if (dayAwakeSweet) sweetSpots.push(dayAwakeSweet)
   }
 
   // Apply Benjamini-Hochberg FDR across all hypothesis tests
@@ -466,18 +561,18 @@ export function evaluateTier2AndFDR(params: {
       p: t.pValue,
       assign: (q) => {
         t.fdrQValue = q
-        if (unlocked) {
-          t.confidence = classifyConfidence({
-            n: t.n,
-            pValue: t.pValue,
-            ciLow: t.ciLow,
-            ciHigh: t.ciHigh,
-            fdrQValue: q,
-            tier2Unlocked: true,
-            meaningfulEffect: Math.abs(t.rho) >= 0.45,
-            strongEffect: Math.abs(t.rho) >= 0.75,
-          })
+        if (unlocked && t.confidence === 'high' && q >= 0.05) {
+          t.confidence = 'moderate'
         }
+      },
+    })
+  }
+
+  for (const fc of params.childSleep.factorComparisons) {
+    pRegistry.push({
+      p: fc.pValue,
+      assign: (q) => {
+        fc.fdrQValue = q
       },
     })
   }
@@ -487,17 +582,8 @@ export function evaluateTier2AndFDR(params: {
       p: t.pValue,
       assign: (q) => {
         t.fdrQValue = q
-        if (unlocked) {
-          t.confidence = classifyConfidence({
-            n: t.n,
-            pValue: t.pValue,
-            ciLow: t.ciLow,
-            ciHigh: t.ciHigh,
-            fdrQValue: q,
-            tier2Unlocked: true,
-            meaningfulEffect: Math.abs(t.rho) >= 0.45,
-            strongEffect: Math.abs(t.rho) >= 0.75,
-          })
+        if (unlocked && t.confidence === 'high' && q >= 0.05) {
+          t.confidence = 'moderate'
         }
       },
     })
@@ -507,24 +593,12 @@ export function evaluateTier2AndFDR(params: {
     if (tagRes.moodFePValue !== null && tagRes.energyFePValue !== null) {
       const useEnergy = tagRes.energyFePValue < tagRes.moodFePValue
       const p = useEnergy ? tagRes.energyFePValue : tagRes.moodFePValue
-      const ciL = useEnergy ? tagRes.energyFeCiLow : tagRes.moodFeCiLow
-      const ciH = useEnergy ? tagRes.energyFeCiHigh : tagRes.moodFeCiHigh
-      const beta = useEnergy ? tagRes.energyFeBeta! : tagRes.moodFeBeta!
       pRegistry.push({
         p,
         assign: (q) => {
           tagRes.fdrQValue = q
-          if (unlocked) {
-            tagRes.confidence = classifyConfidence({
-              n: tagRes.taggedCheckins,
-              pValue: p,
-              ciLow: ciL,
-              ciHigh: ciH,
-              fdrQValue: q,
-              tier2Unlocked: true,
-              meaningfulEffect: Math.abs(beta) >= 0.35,
-              strongEffect: Math.abs(beta) >= 0.5 && tagRes.contrastDays >= 4,
-            })
+          if (unlocked && tagRes.confidence === 'high' && q >= 0.05) {
+            tagRes.confidence = 'moderate'
           }
         },
       })
@@ -534,24 +608,12 @@ export function evaluateTier2AndFDR(params: {
   for (const habit of params.adultMood.habitEffects) {
     const useEnergy = habit.energyPValue < habit.moodPValue
     const p = useEnergy ? habit.energyPValue : habit.moodPValue
-    const ciL = useEnergy ? habit.energyCiLow : habit.moodCiLow
-    const ciH = useEnergy ? habit.energyCiHigh : habit.moodCiHigh
-    const delta = useEnergy ? habit.energyDelta : habit.moodDelta
     pRegistry.push({
       p,
       assign: (q) => {
         habit.fdrQValue = q
-        if (unlocked) {
-          habit.confidence = classifyConfidence({
-            n: habit.withDays + habit.withoutDays,
-            pValue: p,
-            ciLow: ciL,
-            ciHigh: ciH,
-            fdrQValue: q,
-            tier2Unlocked: true,
-            meaningfulEffect: Math.abs(delta) >= 0.35,
-            strongEffect: Math.abs(delta) >= 0.5,
-          })
+        if (unlocked && habit.confidence === 'high' && q >= 0.05) {
+          habit.confidence = 'moderate'
         }
       },
     })

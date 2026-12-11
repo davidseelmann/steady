@@ -452,13 +452,13 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       nowMs: utcTs('2026-12-08', '19:16'),
     })
 
-    expect(report.tier).toBe(1)
+    expect(report.tier).toBe(2)
     expect(report.completeSleepCycles).toBe(8)
     expect(report.totalSleepCycles).toBe(9)
     expect(report.adultMoodDays).toBe(8)
     expect(report.adultCheckins).toBe(32)
-    expect(report.tier2.unlocked).toBe(false)
-    expect(report.tier2.remainingCycles).toBe(22)
+    expect(report.tier2.unlocked).toBe(true)
+    expect(report.tier2.remainingCycles).toBe(0)
 
     const byKey = new Map(report.cycles.map((c) => [c.dateKey, c]))
 
@@ -472,6 +472,8 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(nov30.wasoMin).toBe(37)
     expect(nov30.wakingCount).toBe(1)
     expect(nov30.overnightCarryMin).toBe(16)
+    expect(nov30.firstStretchMin).toBe(351)
+    expect(nov30.longestStretchMin).toBe(351)
     expect(nov30.nextMorningMood).toBe(4) // Forward-aligned from Dec 1!
 
     // Dec 1 & Dec 2 split nights (>= 45m single waking)
@@ -484,6 +486,7 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(dec01.isSplitNight).toBe(true)
     expect(dec01.total24hSleepMin).toBe(625)
     expect(dec01.total24hOpportunityMin).toBe(745)
+    expect(dec01.totalDayAwakeMin).toBe(602)
 
     const dec02 = byKey.get('2026-12-02')!
     expect(dec02.wasoMin).toBe(99)
@@ -532,6 +535,24 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(ww2Lat.pValue).toBeLessThan(0.02)
     expect(ww2Lat.confidence).toBe('moderate')
 
+    // Low-p recommendation engine surfaces ww2 room timing as top lever
+    expect(report.childSleep.recommendations.length).toBeGreaterThanOrEqual(1)
+    expect(report.childSleep.recommendations[0].pValue).toBeLessThan(0.05)
+    expect(report.childSleep.recommendations[0].tier).toBe('solid')
+
+    // Waking clock danger zones & effort series populated cleanly
+    expect(report.childSleep.wakingClock.totalWakings).toBe(9)
+    expect(report.childSleep.wakingClock.zeroWakingNights).toBe(2)
+    expect(report.childSleep.wakingClock.peakWindowLabel).not.toBeNull()
+    expect(report.childSleep.effortSeries.length).toBe(9)
+    expect(report.childSleep.factorComparisons.length).toBeGreaterThanOrEqual(3)
+
+    // Combined model & sweet spots unlocked immediately at 8 nights (no 30-night wall!)
+    expect(report.tier2.sweetSpots.length).toBeGreaterThanOrEqual(2)
+    const latModel8 = report.tier2.models.find((m) => m.id === 'child_latency')!
+    expect(latModel8.unlocked).toBe(true)
+    expect(latModel8.predictors.length).toBeGreaterThan(0)
+
     expect(report.childSleep.carryingBreakdown.bedtimeWaitSharePct).toBe(63)
     expect(report.childSleep.carryingBreakdown.overnightCarrySharePct).toBe(64)
     expect(report.childSleep.sleepBudget.total24hSleepSummary.median).toBe(661)
@@ -556,13 +577,14 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(wasoAm.rho).toBeLessThan(-0.8)
   })
 
-  it('recovers synthetic ground-truth Tier 1 relationships and within-day tag dissociation without uneven-sampling bias', () => {
+  it('recovers synthetic ground-truth relationships, unlocks combined models at N=15 (no 30-night lock), and keeps within-day tag dissociation', () => {
     const syn = generateSyntheticDays({ nDays: 15, startDateKey: '2026-10-01', seed: 101 })
     const report = runAnalyticsEngine(syn, { timezone: 'utc' })
 
-    expect(report.tier).toBe(1)
+    expect(report.tier).toBe(2)
     expect(report.completeSleepCycles).toBe(15)
-    expect(report.tier2.unlocked).toBe(false)
+    expect(report.tier2.unlocked).toBe(true)
+    expect(report.tier2.sweetSpots.length).toBeGreaterThanOrEqual(2)
 
     const ww2Lat = report.childSleep.bivariateTests.find((t) => t.id === 'ww2_room_to_latency')!
     expect(ww2Lat.rho).toBeLessThan(-0.6)
@@ -578,7 +600,7 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(busyFe.dissociationDelta!).toBeGreaterThan(0.7)
   })
 
-  it('auto-unlocks Tier 2 at N>=30, fits rolling-origin CV Ridge, detects U-shaped sweet spots, and applies BH-FDR', () => {
+  it('fits rolling-origin CV Ridge, detects U-shaped sweet spots, and applies BH-FDR cleanly at N=45', () => {
     const syn = generateSyntheticDays({ nDays: 45, startDateKey: '2026-09-01', seed: 202 })
     const report = runAnalyticsEngine(syn, { timezone: 'utc' })
 
@@ -625,7 +647,7 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       seed: 303,
     })
     const r1 = runAnalyticsEngine(noiseTier1, { timezone: 'utc' })
-    expect(r1.tier).toBe(1)
+    expect(r1.tier).toBe(2)
     const nonEarlyT1 = r1.allInsights.filter(
       (c) => c.confidence === 'moderate' || c.confidence === 'high',
     )

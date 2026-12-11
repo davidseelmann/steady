@@ -20,7 +20,7 @@ interface SleepChartsProps {
   onSelectNight?: (nightDateKey: string) => void
 }
 
-type ChartMode = 'score' | 'schedule' | 'duration'
+type ChartMode = 'score' | 'schedule' | 'duration' | 'stretch'
 
 function moodLabel(score?: number): string {
   if (!score) return '—'
@@ -99,6 +99,21 @@ export function SleepCharts({
     ),
   )
 
+  const maxStretchHours = Math.max(
+    8,
+    Math.ceil(
+      Math.max(
+        ...keys.map((dk) => {
+          const c = cycleMap.get(dk)
+          const m = metricsMap.get(dk)
+          const best = hasRigorousCycles ? (c?.longestStretchMin ?? 0) : (m?.longestStretchMin ?? 0)
+          return best / 60
+        }),
+        0,
+      ) + 1,
+    ),
+  )
+
   const moodPoints: { x: number; y: number; dateKey: string; mood: number }[] = []
   keys.forEach((dk, idx) => {
     const m = metricsMap.get(dk)
@@ -122,7 +137,7 @@ export function SleepCharts({
       </div>
 
       <div
-        className={`seg-track ${hasRigorousCycles ? 'cols-2' : 'cols-3'}`}
+        className={`seg-track ${hasRigorousCycles ? 'cols-3' : 'cols-4'}`}
         role="tablist"
         aria-label="Chart view"
         style={{ marginBottom: 14 }}
@@ -155,6 +170,15 @@ export function SleepCharts({
           onClick={() => setMode('duration')}
         >
           Hours
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'stretch'}
+          className={`seg-btn ${mode === 'stretch' ? 'active' : ''}`}
+          onClick={() => setMode('stretch')}
+        >
+          Stretch
         </button>
       </div>
 
@@ -387,7 +411,7 @@ export function SleepCharts({
             )
           })}
         </svg>
-      ) : (
+      ) : mode === 'duration' ? (
         <svg
           viewBox={`0 0 ${width} ${height}`}
           style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
@@ -514,6 +538,132 @@ export function SleepCharts({
             />
           ))}
         </svg>
+      ) : (
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
+          role="img"
+          aria-label="14-day longest uninterrupted sleep stretch and first stretch"
+        >
+          {[3, 6, 9, 12].map((hr) => {
+            if (hr > maxStretchHours) return null
+            const y = padTop + ((maxStretchHours - hr) / maxStretchHours) * plotH
+            return (
+              <g key={hr}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={width - padRight}
+                  y2={y}
+                  stroke="var(--rule-strong)"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={6}
+                  y={y + 3.5}
+                  fontSize="9"
+                  fill="var(--ink-muted)"
+                  fontFamily="var(--font-mono)"
+                >
+                  {hr}h
+                </text>
+              </g>
+            )
+          })}
+
+          {keys.map((dk, idx) => {
+            const m = metricsMap.get(dk)
+            const c = cycleMap.get(dk)
+            const cx = padLeft + idx * colStep + colStep / 2
+            const barW = Math.max(8, colStep * 0.56)
+            const longestMin = hasRigorousCycles
+              ? (c?.longestStretchMin ?? 0)
+              : (m?.longestStretchMin ?? 0)
+            const firstMin = hasRigorousCycles ? (c?.firstStretchMin ?? 0) : longestMin
+            const longestH = longestMin / 60
+            const firstH = firstMin / 60
+            const barH = (longestH / maxStretchHours) * plotH
+            const y = padTop + plotH - barH
+            const firstY = padTop + plotH - (firstH / maxStretchHours) * plotH
+            const isSel = dk === selectedNightKey
+            const dt = parseLocalDateKey(dk)
+            const showDayLbl = idx === 0 || idx === 6 || idx === 13
+
+            return (
+              <g
+                key={dk}
+                style={{ cursor: m?.hasSleepData ? 'pointer' : 'default' }}
+                onClick={() => {
+                  if (!m?.hasSleepData) return
+                  setSelectedNightKey((prev) => (prev === dk ? null : dk))
+                }}
+              >
+                <rect
+                  x={padLeft + idx * colStep}
+                  y={padTop}
+                  width={colStep}
+                  height={plotH}
+                  fill={isSel ? 'var(--sleep-soft)' : 'transparent'}
+                  rx="4"
+                />
+                {longestH > 0 && (
+                  <rect
+                    x={cx - barW / 2}
+                    y={y}
+                    width={barW}
+                    height={Math.max(3, barH)}
+                    rx="3"
+                    fill={longestH >= 6 ? 'var(--restore-solid)' : 'var(--sleep-solid)'}
+                    opacity={isSel ? 1 : 0.85}
+                  />
+                )}
+                {firstH > 0 && (
+                  <circle
+                    cx={cx}
+                    cy={firstY}
+                    r="2.8"
+                    fill="var(--bg-canvas)"
+                    stroke="var(--reflect-solid)"
+                    strokeWidth="1.8"
+                  />
+                )}
+                {showDayLbl && (
+                  <text
+                    x={cx}
+                    y={height - 5}
+                    textAnchor={idx === 0 ? 'start' : idx === 13 ? 'end' : 'middle'}
+                    fontSize="9"
+                    fill="var(--ink-muted)"
+                    fontFamily="var(--font-mono)"
+                  >
+                    {dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                  </text>
+                )}
+              </g>
+            )
+          })}
+
+          {analytics.medianLongestStretchMin !== null && (
+            <line
+              x1={padLeft}
+              y1={
+                padTop +
+                ((maxStretchHours - analytics.medianLongestStretchMin / 60) / maxStretchHours) *
+                  plotH
+              }
+              x2={width - padRight}
+              y2={
+                padTop +
+                ((maxStretchHours - analytics.medianLongestStretchMin / 60) / maxStretchHours) *
+                  plotH
+              }
+              stroke="var(--ink-primary)"
+              strokeWidth="1.3"
+              strokeDasharray="4 3"
+              opacity="0.6"
+            />
+          )}
+        </svg>
       )}
 
       <div className="heatmap-legend" style={{ marginTop: 8 }}>
@@ -560,7 +710,7 @@ export function SleepCharts({
               Room
             </span>
           </>
-        ) : (
+        ) : mode === 'duration' ? (
           <>
             <span className="legend-swatch">
               <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
@@ -572,6 +722,28 @@ export function SleepCharts({
                 style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
               />
               AM mood
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="legend-swatch">
+              <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
+              6h+ stretch
+            </span>
+            <span className="legend-swatch">
+              <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
+              &lt;6h stretch
+            </span>
+            <span className="legend-swatch">
+              <span
+                className="swatch-box"
+                style={{
+                  background: 'var(--bg-canvas)',
+                  border: '1.8px solid var(--reflect-solid)',
+                  borderRadius: '50%',
+                }}
+              />
+              1st stretch
             </span>
           </>
         )}
@@ -602,7 +774,7 @@ export function SleepCharts({
                 : ''}
               {' · '}
               {hasRigorousCycles && activeCycle
-                ? `${activeCycle.wakingCount ?? 0} ${(activeCycle.wakingCount ?? 0) === 1 ? 'waking' : 'wakings'}${activeCycle.wasoMin ? ` (${activeCycle.wasoMin}m awake)` : ''}`
+                ? `${activeCycle.wakingCount ?? 0} ${(activeCycle.wakingCount ?? 0) === 1 ? 'waking' : 'wakings'}${activeCycle.wasoMin ? ` (${activeCycle.wasoMin}m awake)` : ''}${activeCycle.longestStretchMin ? ` · best ${formatSleepDuration(activeCycle.longestStretchMin)}` : ''}`
                 : `${activeMetric.nightWakings} ${activeMetric.nightWakings === 1 ? 'waking' : 'wakings'}`}
               {activeMetric.totalWalkingMin > 0
                 ? ` · ${formatSleepDuration(activeMetric.totalWalkingMin)} walk`

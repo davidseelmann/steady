@@ -26,12 +26,17 @@ import type {
   CrossStreamAnalysis,
   CrossStreamGroupComparison,
   CrossStreamPair,
+  NightlyEffortPoint,
   NormalizedAdultDay,
   SleepBudgetSummary,
+  SleepFactorComparison,
   SleepPressurePoint,
   SleepPressureSummary,
   StatStream,
   TagFixedEffectResult,
+  WakingClockBucket,
+  WakingClockDot,
+  WakingClockSummary,
   WithinDayMoodResidual,
 } from './types'
 
@@ -159,6 +164,21 @@ export function analyzeChildSleepTier1(
     .filter((v): v is number => v !== null)
   const nightSleepVals = completed
     .map((c) => c.nightSleepMin)
+    .filter((v): v is number => v !== null)
+  const firstStretchVals = completed
+    .map((c) => c.firstStretchMin)
+    .filter((v): v is number => v !== null)
+  const longestStretchVals = completed
+    .map((c) => c.longestStretchMin)
+    .filter((v): v is number => v !== null)
+  const totalDayAwakeVals = cycles
+    .map((c) => c.totalDayAwakeMin)
+    .filter((v): v is number => v !== null)
+  const totalCarryVals = completed
+    .map((c) => c.totalCarryMin)
+    .filter((v): v is number => v !== null)
+  const totalEffortVals = completed
+    .map((c) => c.totalParentEffortMin)
     .filter((v): v is number => v !== null)
   const wasoVals = completed.map((c) => c.wasoMin).filter((v): v is number => v !== null)
   const total24hVals = completed
@@ -327,14 +347,135 @@ export function analyzeChildSleepTier1(
     ww1Summary: summarizeNumeric(ww1Vals),
     napSummary: summarizeNumeric(napVals),
     nightSleepSummary: summarizeNumeric(nightSleepVals),
+    firstStretchSummary: summarizeNumeric(firstStretchVals),
+    longestStretchSummary: summarizeNumeric(longestStretchVals),
+    totalDayAwakeSummary: summarizeNumeric(totalDayAwakeVals),
+    totalCarrySummary: summarizeNumeric(totalCarryVals),
+    totalParentEffortSummary: summarizeNumeric(totalEffortVals),
     total24hSleepSummary: summarizeNumeric(total24hVals),
     total24hOpportunitySummary: summarizeNumeric(opp24hVals),
     wasoSummary: summarizeNumeric(wasoVals),
     splitNightOpportunityThresholdMin,
   }
 
-  // Gate bivariate statistical testing at >= 5 completed cycles (Tier 1+)
+  // Night waking clock distribution (20:00 -> 06:59, hourFromNoon 8..18)
+  const formatHourFromNoon = (h: number) => {
+    const clk = (12 + h) % 24
+    return `${String(clk).padStart(2, '0')}:00`
+  }
+  const formatMinFromNoon = (m: number) => {
+    const total = (((12 * 60 + Math.round(m)) % 1440) + 1440) % 1440
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  }
+
+  const wakingBuckets: WakingClockBucket[] = Array.from({ length: 11 }, (_, idx) => {
+    const hourFromNoon = 8 + idx // 8 = 20:00 .. 18 = 06:00
+    return {
+      hourLabel: formatHourFromNoon(hourFromNoon),
+      hourFromNoon,
+      count: 0,
+      splitCount: 0,
+      totalWasoMin: 0,
+      avgWasoMin: 0,
+    }
+  })
+
+  const wakingDots: WakingClockDot[] = []
+  let nightsWithWakings = 0
+  for (const c of completed) {
+    if (c.wakings.length > 0) nightsWithWakings++
+    for (const w of c.wakings) {
+      wakingDots.push({
+        dateKey: c.dateKey,
+        wokeMinFromNoon: w.wokeMinFromNoon,
+        clockLabel: formatMinFromNoon(w.wokeMinFromNoon),
+        wasoMin: w.wasoMin,
+        carryMin: w.carryMin,
+        solo: w.solo,
+        isSplit: w.isSplitWaking,
+      })
+      const hrIdx = Math.floor(w.wokeMinFromNoon / 60) - 8
+      const clampedIdx = Math.max(0, Math.min(wakingBuckets.length - 1, hrIdx))
+      const bucket = wakingBuckets[clampedIdx]
+      bucket.count++
+      if (w.isSplitWaking) bucket.splitCount++
+      bucket.totalWasoMin += w.wasoMin
+    }
+  }
+  for (const b of wakingBuckets) {
+    b.avgWasoMin = b.count > 0 ? Math.round(b.totalWasoMin / b.count) : 0
+  }
+
+  // Peak 3-hour danger window by total waking minutes
+  let peakWindowLabel: string | null = null
+  let peakWindowSharePct: number | null = null
+  const totalWakingMinAll = wakingBuckets.reduce((s, b) => s + b.totalWasoMin, 0)
+  if (wakingDots.length > 0 && totalWakingMinAll > 0) {
+    let bestStartIdx = 0
+    let bestSum = -1
+    for (let i = 0; i <= wakingBuckets.length - 3; i++) {
+      const sum3 =
+        wakingBuckets[i].totalWasoMin +
+        wakingBuckets[i + 1].totalWasoMin +
+        wakingBuckets[i + 2].totalWasoMin
+      if (sum3 > bestSum) {
+        bestSum = sum3
+        bestStartIdx = i
+      }
+    }
+    const startH = wakingBuckets[bestStartIdx].hourFromNoon
+    const endH = startH + 3
+    peakWindowLabel = `${formatHourFromNoon(startH)}–${formatHourFromNoon(endH)}`
+    peakWindowSharePct = Math.round((bestSum / totalWakingMinAll) * 100)
+  }
+
+  const wakingClock: WakingClockSummary = {
+    totalWakings: wakingDots.length,
+    nightsWithWakings,
+    completeNights: completed.length,
+    zeroWakingNights: Math.max(0, completed.length - nightsWithWakings),
+    peakWindowLabel,
+    peakWindowSharePct,
+    buckets: wakingBuckets,
+    dots: wakingDots,
+  }
+
+  // Nightly parent effort & sleep architecture series (for new interactive charts)
+  const effortSeries: NightlyEffortPoint[] = cycles
+    .filter((c) => c.hasBedtimeOnset || c.isCompleteNight)
+    .map((c) => {
+      const lat = c.onsetLatencyMin ?? 0
+      const wait = c.bedtimeWaitBeforeCarryMin !== null ? Math.min(lat, c.bedtimeWaitBeforeCarryMin) : 0
+      const carryBed = Math.min(Math.max(0, lat - wait), c.bedtimeCarryMin)
+      const otherBed = Math.max(0, lat - wait - carryBed)
+      const nightAwake = c.wasoMin ?? 0
+      const nightCarry = c.overnightCarryMin ?? 0
+      return {
+        dateKey: c.dateKey,
+        bedtimeWaitMin: wait,
+        bedtimeCarryMin: carryBed,
+        bedtimeOtherMin: otherBed,
+        overnightAwakeMin: nightAwake,
+        overnightCarryMin: nightCarry,
+        totalEffortMin: lat + nightAwake,
+        totalNapMin: c.totalNapMin,
+        totalDayAwakeMin: c.totalDayAwakeMin,
+        nightSleepMin: c.nightSleepMin,
+        firstStretchMin: c.firstStretchMin,
+        longestStretchMin: c.longestStretchMin,
+        ww2ToRoomMin: c.ww2ToRoomMin,
+        firstAsleepMinFromNoon: c.firstAsleepMinFromNoon,
+        isCompleteNight: c.isCompleteNight,
+        isSplitNight: c.isSplitNight,
+        isSick: c.isSick,
+        daySetting: c.daySetting,
+      }
+    })
+
+  // Gate statistical inference at >= 5 completed cycles (Tier 1+)
   const bivariateTests: BivariateStatResult[] = []
+  const factorComparisons: SleepFactorComparison[] = []
+
   if (completed.length >= 5) {
     const specs: {
       id: string
@@ -468,6 +609,157 @@ export function analyzeChildSleepTier1(
         minMeaningfulScaledEffect: 0.25,
         seed: seedBase + 8,
       },
+      // --- NEW high-signal dad-practical sleep tests ---
+      {
+        id: 'nap_dur_to_waso',
+        label: 'Daytime nap length vs. night awake time',
+        xLabel: 'Nap length (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.napCount > 0 && c.wasoMin !== null
+            ? { x: c.totalNapMin, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m nap',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 21,
+      },
+      {
+        id: 'nap_end_to_waso',
+        label: 'Nap wake-up time vs. night awake time',
+        xLabel: 'Last nap end clock (min from 00:00)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.lastNapEndClockMin !== null && c.wasoMin !== null
+            ? { x: c.lastNapEndClockMin, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m later nap wake',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 22,
+      },
+      {
+        id: 'day_awake_to_waso',
+        label: 'Total day awake hours vs. night awake time',
+        xLabel: 'Total daytime awake (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.totalDayAwakeMin !== null && c.wasoMin !== null
+            ? { x: c.totalDayAwakeMin, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m awake in day',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 23,
+      },
+      {
+        id: 'day_awake_to_latency',
+        label: 'Total day awake hours vs. time to fall asleep',
+        xLabel: 'Total daytime awake (min)',
+        yLabel: 'Time to fall asleep (min)',
+        directionLag: 'Same evening',
+        extract: (c) =>
+          c.totalDayAwakeMin !== null && c.onsetLatencyMin !== null
+            ? { x: c.totalDayAwakeMin, y: c.onsetLatencyMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min settling per +30m awake in day',
+        minMeaningfulScaledEffect: 8,
+        seed: seedBase + 24,
+      },
+      {
+        id: 'ww2_room_to_carry',
+        label: 'Room-entry timing vs. total carrying time',
+        xLabel: 'Nap end to went-to-room (min)',
+        yLabel: 'Total carrying time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.ww2ToRoomMin !== null && c.totalCarryMin !== null
+            ? { x: c.ww2ToRoomMin, y: c.totalCarryMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min carried per +30m later room entry',
+        minMeaningfulScaledEffect: 8,
+        seed: seedBase + 25,
+      },
+      {
+        id: 'ww2_room_to_waso',
+        label: 'Room-entry timing vs. night awake time',
+        xLabel: 'Nap end to went-to-room (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.ww2ToRoomMin !== null && c.wasoMin !== null
+            ? { x: c.ww2ToRoomMin, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m later room entry',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 26,
+      },
+      {
+        id: 'bedtime_clock_to_waso',
+        label: 'Asleep clock time vs. night awake time',
+        xLabel: 'Fell asleep time (min from noon)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.firstAsleepMinFromNoon !== null && c.wasoMin !== null
+            ? { x: c.firstAsleepMinFromNoon, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m later sleep',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 27,
+      },
+      {
+        id: 'bedtime_clock_to_stretch',
+        label: 'Asleep clock time vs. first uninterrupted stretch',
+        xLabel: 'Fell asleep time (min from noon)',
+        yLabel: 'First sleep stretch (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.firstAsleepMinFromNoon !== null && c.firstStretchMin !== null
+            ? { x: c.firstAsleepMinFromNoon, y: c.firstStretchMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min stretch per +30m later sleep',
+        minMeaningfulScaledEffect: 15,
+        seed: seedBase + 28,
+      },
+      {
+        id: 'nap_dur_to_stretch',
+        label: 'Daytime nap length vs. longest uninterrupted stretch',
+        xLabel: 'Nap length (min)',
+        yLabel: 'Longest stretch (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.napCount > 0 && c.longestStretchMin !== null
+            ? { x: c.totalNapMin, y: c.longestStretchMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min stretch per +30m nap',
+        minMeaningfulScaledEffect: 15,
+        seed: seedBase + 29,
+      },
+      {
+        id: 'latency_to_waso',
+        label: 'Bedtime settling time vs. night awake time',
+        xLabel: 'Bedtime settling (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.onsetLatencyMin !== null && c.wasoMin !== null
+            ? { x: c.onsetLatencyMin, y: c.wasoMin }
+            : null,
+        unitScale: 15,
+        effectUnit: 'min awake per +15m longer bedtime',
+        minMeaningfulScaledEffect: 8,
+        seed: seedBase + 30,
+      },
     ]
 
     for (const spec of specs) {
@@ -481,6 +773,342 @@ export function analyzeChildSleepTier1(
       })
       if (res) bivariateTests.push(res)
     }
+
+    // Comprehensive Group / Binary Variable Comparison Tests (tests ALL logged day state + schedule splits!)
+    const fmtDur = (m: number) => {
+      const r = Math.round(m)
+      if (r < 60) return `${r}m`
+      const h = Math.floor(r / 60)
+      const rem = r % 60
+      return rem === 0 ? `${h}h` : `${h}h ${rem}m`
+    }
+
+    interface OutcomeDef {
+      id: SleepFactorComparison['outcomeId']
+      label: string
+      unit: string
+      lowerIsBetter: boolean
+      getVal: (c: CanonicalSleepCycle) => number | null
+    }
+    const OUTCOMES: Record<SleepFactorComparison['outcomeId'], OutcomeDef> = {
+      latency: {
+        id: 'latency',
+        label: 'settling',
+        unit: 'm',
+        lowerIsBetter: true,
+        getVal: (c) => c.onsetLatencyMin,
+      },
+      waso: {
+        id: 'waso',
+        label: 'night awake',
+        unit: 'm',
+        lowerIsBetter: true,
+        getVal: (c) => (c.isCompleteNight ? c.wasoMin : null),
+      },
+      carry: {
+        id: 'carry',
+        label: 'carrying',
+        unit: 'm',
+        lowerIsBetter: true,
+        getVal: (c) => (c.isCompleteNight ? c.totalCarryMin : null),
+      },
+      night_sleep: {
+        id: 'night_sleep',
+        label: 'night sleep',
+        unit: 'm',
+        lowerIsBetter: false,
+        getVal: (c) => (c.isCompleteNight ? c.nightSleepMin : null),
+      },
+      stretch: {
+        id: 'stretch',
+        label: 'first stretch',
+        unit: 'm',
+        lowerIsBetter: false,
+        getVal: (c) => (c.isCompleteNight ? c.firstStretchMin : null),
+      },
+    }
+
+    const medianNap = sleepBudget.napSummary.median
+    const medianDayAwake = sleepBudget.totalDayAwakeSummary.median
+    const roomThresh = earlyVsLateRoomSplit?.thresholdMin ?? ww2ToRoomSummary.median
+
+    interface GroupSpec {
+      variableKey: string
+      label: string
+      category: SleepFactorComparison['category']
+      controllable: boolean
+      groupALabel: string
+      groupBLabel: string
+      isGroupA: (c: CanonicalSleepCycle) => boolean | null
+      outcomes: SleepFactorComparison['outcomeId'][]
+      actionForA: string
+      actionForB: string
+      seedOffset: number
+    }
+
+    const groupSpecs: GroupSpec[] = [
+      ...(roomThresh !== null
+        ? [
+            {
+              variableKey: 'ww2_room_timing',
+              label: 'Post-nap bedtime window',
+              category: 'timing' as const,
+              controllable: true,
+              groupALabel: `>${fmtDur(roomThresh)} after nap`,
+              groupBLabel: `≤${fmtDur(roomThresh)} after nap`,
+              isGroupA: (c: CanonicalSleepCycle) =>
+                c.ww2ToRoomMin !== null ? c.ww2ToRoomMin > roomThresh : null,
+              outcomes: ['latency', 'carry', 'waso'] as SleepFactorComparison['outcomeId'][],
+              actionForA:
+                optimalRoomEntryMin !== null && optimalRoomEntryMax !== null
+                  ? `Wait until ${fmtDur(optimalRoomEntryMin)}–${fmtDur(optimalRoomEntryMax)} after nap`
+                  : `Start bedtime after ${fmtDur(roomThresh)} post-nap`,
+              actionForB: `Start bedtime before ${fmtDur(roomThresh)} post-nap`,
+              seedOffset: 101,
+            },
+          ]
+        : []),
+      ...(medianNap !== null
+        ? [
+            {
+              variableKey: 'nap_length',
+              label: 'Daytime nap length',
+              category: 'nap' as const,
+              controllable: true,
+              groupALabel: `Nap ≤${fmtDur(medianNap)}`,
+              groupBLabel: `Nap >${fmtDur(medianNap)}`,
+              isGroupA: (c: CanonicalSleepCycle) =>
+                c.napCount > 0 ? c.totalNapMin <= medianNap : null,
+              outcomes: ['waso', 'night_sleep', 'stretch'] as SleepFactorComparison['outcomeId'][],
+              actionForA: `Cap afternoon nap at ~${fmtDur(medianNap)}`,
+              actionForB: `Protect a longer nap (>${fmtDur(medianNap)})`,
+              seedOffset: 111,
+            },
+          ]
+        : []),
+      ...(medianDayAwake !== null
+        ? [
+            {
+              variableKey: 'day_awake_total',
+              label: 'Total daytime awake hours',
+              category: 'timing' as const,
+              controllable: true,
+              groupALabel: `>${fmtDur(medianDayAwake)} awake`,
+              groupBLabel: `≤${fmtDur(medianDayAwake)} awake`,
+              isGroupA: (c: CanonicalSleepCycle) =>
+                c.totalDayAwakeMin !== null ? c.totalDayAwakeMin > medianDayAwake : null,
+              outcomes: ['waso', 'latency'] as SleepFactorComparison['outcomeId'][],
+              actionForA: `Build >${fmtDur(medianDayAwake)} total awake time before bed`,
+              actionForB: `Keep total day awake under ${fmtDur(medianDayAwake)}`,
+              seedOffset: 121,
+            },
+          ]
+        : []),
+      {
+        variableKey: 'daycare',
+        label: 'Daycare vs. Home',
+        category: 'context',
+        controllable: false,
+        groupALabel: 'Daycare',
+        groupBLabel: 'Home',
+        isGroupA: (c) => (c.daySetting === undefined ? null : c.daySetting === 'daycare'),
+        outcomes: ['waso', 'latency', 'carry', 'night_sleep'],
+        actionForA: 'Daycare days run smoother — use that schedule on weekends',
+        actionForB: 'Home days sleep better — buffer bedtime earlier after daycare',
+        seedOffset: 131,
+      },
+      {
+        variableKey: 'active_day',
+        label: 'Active / outdoors day',
+        category: 'routine',
+        controllable: true,
+        groupALabel: 'Active day',
+        groupBLabel: 'Quiet day',
+        isGroupA: (c) => (c.activeDay === undefined ? null : c.activeDay),
+        outcomes: ['waso', 'latency', 'night_sleep'],
+        actionForA: 'Prioritize outdoor/active play during the day',
+        actionForB: 'Keep late afternoon calmer on busy days',
+        seedOffset: 141,
+      },
+      {
+        variableKey: 'dinner_well',
+        label: 'Full dinner',
+        category: 'routine',
+        controllable: true,
+        groupALabel: 'Ate well',
+        groupBLabel: 'Light/normal dinner',
+        isGroupA: (c) =>
+          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well',
+        outcomes: ['waso', 'night_sleep', 'stretch'],
+        actionForA: 'Aim for a fuller dinner before bedtime',
+        actionForB: 'Heavy dinners didn’t beat normal dinners',
+        seedOffset: 151,
+      },
+      {
+        variableKey: 'dinner_little',
+        label: 'Light dinner',
+        category: 'routine',
+        controllable: true,
+        groupALabel: 'Ate little',
+        groupBLabel: 'Normal/well dinner',
+        isGroupA: (c) =>
+          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'little',
+        outcomes: ['waso', 'night_sleep', 'stretch'],
+        actionForA: 'Lighter dinner linked to calmer nights',
+        actionForB: 'Offer a bedtime snack when dinner is light',
+        seedOffset: 161,
+      },
+      {
+        variableKey: 'bath_afternoon',
+        label: 'Afternoon bath',
+        category: 'routine',
+        controllable: true,
+        groupALabel: 'Afternoon bath',
+        groupBLabel: 'No PM bath',
+        isGroupA: (c) =>
+          c.bathTime === undefined ? null : c.bathTime === 'afternoon',
+        outcomes: ['latency', 'waso'],
+        actionForA: 'Keep an afternoon bath in the wind-down routine',
+        actionForB: 'Skip afternoon bath — it isn’t helping sleep yet',
+        seedOffset: 171,
+      },
+      {
+        variableKey: 'sick',
+        label: 'Sick vs. Healthy',
+        category: 'context',
+        controllable: false,
+        groupALabel: 'Sick',
+        groupBLabel: 'Healthy',
+        isGroupA: (c) => (c.isSick === undefined ? null : c.isSick),
+        outcomes: ['waso', 'latency', 'carry'],
+        actionForA: 'Sick days surprisingly slept okay',
+        actionForB: 'Expect rougher nights when sick — don’t change schedule for it',
+        seedOffset: 181,
+      },
+      {
+        variableKey: 'weekend',
+        label: 'Weekend vs. Weekday',
+        category: 'context',
+        controllable: false,
+        groupALabel: 'Weekend',
+        groupBLabel: 'Weekday',
+        isGroupA: (c) => c.isWeekend,
+        outcomes: ['waso', 'latency'],
+        actionForA: 'Weekends sleep better — copy weekend nap/bed timing on weekdays',
+        actionForB: 'Weekdays run smoother — keep the weekday rhythm on weekends',
+        seedOffset: 191,
+      },
+      {
+        variableKey: 'bedtime_solo',
+        label: 'Solo vs. Walked at bedtime',
+        category: 'method',
+        controllable: true,
+        groupALabel: 'Fell asleep solo',
+        groupBLabel: 'Walked to sleep',
+        isGroupA: (c) =>
+          c.firstAsleepCarried === null ? null : !c.firstAsleepCarried,
+        outcomes: ['waso', 'stretch'],
+        actionForA: 'Solo bedtime onset leads to calmer overnight sleep',
+        actionForB: 'Walking at bedtime didn’t worsen overnight wakings',
+        seedOffset: 201,
+      },
+      {
+        variableKey: 'bedtime_mood',
+        label: 'Happy vs. Fussy at bedtime',
+        category: 'context',
+        controllable: false,
+        groupALabel: 'Happy bed (4–5)',
+        groupBLabel: 'Tired/fussy (1–3)',
+        isGroupA: (c) =>
+          c.bedtimeMood === undefined ? null : c.bedtimeMood >= 4,
+        outcomes: ['latency', 'waso'],
+        actionForA: 'Calm/happy bedtime mood pairs with faster sleep',
+        actionForB: 'Fussy bedtime mood still settled faster (higher sleep pressure)',
+        seedOffset: 211,
+      },
+    ]
+
+    for (const gSpec of groupSpecs) {
+      let bestComparison: SleepFactorComparison | null = null
+
+      for (let oIdx = 0; oIdx < gSpec.outcomes.length; oIdx++) {
+        const outcome = OUTCOMES[gSpec.outcomes[oIdx]]
+        const valsA: number[] = []
+        const valsB: number[] = []
+        for (const c of cycles) {
+          const flag = gSpec.isGroupA(c)
+          if (flag === null) continue
+          const y = outcome.getVal(c)
+          if (y === null) continue
+          if (flag) valsA.push(y)
+          else valsB.push(y)
+        }
+        if (valsA.length < 2 || valsB.length < 2) continue
+        // Skip zero-variance outcome
+        if (new Set([...valsA, ...valsB]).size < 2) continue
+
+        const meanA = mean(valsA)!
+        const meanB = mean(valsB)!
+        const medA = median(valsA)!
+        const medB = median(valsB)!
+        const diffMean = meanA - meanB
+        const perm = permutationGroupDiffP(valsA, valsB, {
+          seed: seedBase + gSpec.seedOffset + oIdx * 2,
+        })
+        const ci = bootstrapGroupDiffCI(valsA, valsB, {
+          seed: seedBase + gSpec.seedOffset + oIdx * 2 + 1,
+        })
+
+        const aIsBetter = outcome.lowerIsBetter ? meanA < meanB : meanA > meanB
+        const minutesSaved = Math.round(Math.abs(diffMean))
+        const candidate: SleepFactorComparison = {
+          id: `cmp_${gSpec.variableKey}_${outcome.id}`,
+          variableKey: gSpec.variableKey,
+          label: gSpec.label,
+          category: gSpec.category,
+          controllable: gSpec.controllable,
+          outcomeId: outcome.id,
+          outcomeLabel: outcome.label,
+          outcomeUnit: outcome.unit,
+          lowerIsBetter: outcome.lowerIsBetter,
+          groupALabel: gSpec.groupALabel,
+          groupBLabel: gSpec.groupBLabel,
+          groupACount: valsA.length,
+          groupBCount: valsB.length,
+          groupAMean: Math.round(meanA * 10) / 10,
+          groupBMean: Math.round(meanB * 10) / 10,
+          groupAMedian: Math.round(medA),
+          groupBMedian: Math.round(medB),
+          diffMean: Math.round(diffMean * 10) / 10,
+          ciLow: Math.round(ci.low * 10) / 10,
+          ciHigh: Math.round(ci.high * 10) / 10,
+          pValue: perm.pValue,
+          pMethod: perm.pMethod,
+          betterGroupLabel: aIsBetter ? gSpec.groupALabel : gSpec.groupBLabel,
+          worseGroupLabel: aIsBetter ? gSpec.groupBLabel : gSpec.groupALabel,
+          minutesSaved,
+          actionHint: aIsBetter ? gSpec.actionForA : gSpec.actionForB,
+        }
+
+        if (
+          !bestComparison ||
+          candidate.pValue < bestComparison.pValue - 0.005 ||
+          (Math.abs(candidate.pValue - bestComparison.pValue) <= 0.005 &&
+            candidate.minutesSaved > bestComparison.minutesSaved)
+        ) {
+          bestComparison = candidate
+        }
+      }
+
+      if (bestComparison) {
+        factorComparisons.push(bestComparison)
+      }
+    }
+
+    factorComparisons.sort((a, b) => {
+      if (Math.abs(a.pValue - b.pValue) > 0.005) return a.pValue - b.pValue
+      return b.minutesSaved - a.minutesSaved
+    })
   }
 
   return {
@@ -490,7 +1118,11 @@ export function analyzeChildSleepTier1(
     sleepPressure,
     carryingBreakdown,
     sleepBudget,
+    wakingClock,
+    effortSeries,
     bivariateTests,
+    factorComparisons,
+    recommendations: [],
     insights: [],
   }
 }

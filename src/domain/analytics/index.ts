@@ -59,6 +59,7 @@ export function runAnalyticsEngine(
   const {
     tier,
     childInsights,
+    childRecommendations,
     adultInsights,
     crossInsights,
     executive,
@@ -72,6 +73,7 @@ export function runAnalyticsEngine(
   })
 
   childSleep.insights = childInsights
+  childSleep.recommendations = childRecommendations
   adultMood.insights = adultInsights
   crossImpact.insights = crossInsights
 

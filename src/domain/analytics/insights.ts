@@ -10,6 +10,7 @@ import type {
   ExecutiveSummary,
   ExperimentRecommendation,
   InsightCard,
+  SleepRecommendation,
   Tier2Report,
 } from './types'
 
@@ -82,6 +83,356 @@ function cardFromBivariate(
   }
 }
 
+function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRecommendation[] {
+  const sp = childSleep.sleepPressure
+  const budget = childSleep.sleepBudget
+  const candidates: SleepRecommendation[] = []
+
+  // 1. Convert low-p group comparisons (p < 0.15) into razor-sharp recommendations
+  for (const fc of childSleep.factorComparisons) {
+    const minImpact =
+      fc.outcomeId === 'night_sleep' || fc.outcomeId === 'stretch'
+        ? 15
+        : fc.outcomeId === 'waso'
+          ? 12
+          : 8
+    if (fc.pValue >= 0.15 || fc.minutesSaved < minImpact) continue
+
+    const aIsBetter = fc.betterGroupLabel === fc.groupALabel
+    const betterVal = Math.round(aIsBetter ? fc.groupAMean : fc.groupBMean)
+    const worseVal = Math.round(aIsBetter ? fc.groupBMean : fc.groupAMean)
+    const sign = fc.lowerIsBetter ? '-' : '+'
+    const impactBadge = `${sign}${fc.minutesSaved}m ${fc.outcomeLabel}`
+    const proofLine = `${fc.betterGroupLabel}: ${formatMinutesAsDuration(betterVal)} vs ${fc.worseGroupLabel}: ${formatMinutesAsDuration(worseVal)}`
+    const ciStr = `[${fc.ciLow >= 0 ? '+' : ''}${fc.ciLow.toFixed(1)}, ${fc.ciHigh >= 0 ? '+' : ''}${fc.ciHigh.toFixed(1)}]`
+
+    candidates.push({
+      id: `rec_${fc.id}`,
+      variableKey: fc.variableKey,
+      action: fc.actionHint,
+      impactBadge,
+      proofLine,
+      outcomeLabel: fc.outcomeLabel,
+      tone: fc.controllable ? 'positive' : 'neutral',
+      tier: fc.pValue < 0.05 ? 'solid' : 'promising',
+      controllable: fc.controllable,
+      pValue: fc.pValue,
+      pMethod: fc.pMethod,
+      fdrQValue: fc.fdrQValue ?? null,
+      sampleSize: fc.groupACount + fc.groupBCount,
+      sampleLabel: `${fc.groupACount} vs ${fc.groupBCount}n`,
+      minutesImpact: fc.minutesSaved,
+      math: {
+        testName:
+          fc.pMethod === 'exact'
+            ? 'Two-group diff + Exact permutation'
+            : 'Two-group diff + MC permutation',
+        statisticLabel: `Mean diff = ${fc.diffMean >= 0 ? '+' : ''}${fc.diffMean.toFixed(1)}m`,
+        pValue: fc.pValue,
+        pMethod: fc.pMethod,
+        fdrQValue: fc.fdrQValue ?? null,
+        ciLabel: `95% boot CI: ${ciStr}m`,
+        effectFormula: `${fc.groupALabel} (${fc.groupAMean}m, n=${fc.groupACount}) vs ${fc.groupBLabel} (${fc.groupBMean}m, n=${fc.groupBCount})`,
+        caveat: fc.controllable
+          ? 'Observational split — test for 4–5 nights to verify.'
+          : 'Context factor — useful for expectations and planning.',
+      },
+    })
+  }
+
+  // 2. Convert low-p continuous bivariate tests (p < 0.15) into concrete actions
+  const optMinStr =
+    sp.optimalRoomEntryMin !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMin) : null
+  const optMaxStr =
+    sp.optimalRoomEntryMax !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMax) : null
+  const medNapStr =
+    budget.napSummary.median !== null ? formatMinutesAsDuration(budget.napSummary.median) : null
+  const medDayAwakeStr =
+    budget.totalDayAwakeSummary.median !== null
+      ? formatMinutesAsDuration(budget.totalDayAwakeSummary.median)
+      : null
+
+  interface BivActionMap {
+    variableKey: string
+    outcomeLabel: string
+    lowerIsBetter: boolean
+    controllable: boolean
+    minImpact: number
+    buildAction: (b: BivariateStatResult) => string
+    buildProof: (b: BivariateStatResult) => string
+  }
+
+  const bivMap: Record<string, BivActionMap> = {
+    ww2_room_to_latency: {
+      variableKey: 'ww2_room_timing',
+      outcomeLabel: 'settling',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho < 0 && optMinStr && optMaxStr
+          ? `Start bedtime ${optMinStr}–${optMaxStr} after nap`
+          : b.rho < 0
+            ? 'Push bedtime slightly later after her nap'
+            : 'Start bedtime slightly earlier after her nap',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m later room entry`,
+    },
+    ww2_room_to_carry: {
+      variableKey: 'ww2_room_timing',
+      outcomeLabel: 'carrying',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho < 0 && optMinStr && optMaxStr
+          ? `Wait until ${optMinStr}–${optMaxStr} post-nap to cut carrying`
+          : 'Watch post-nap room timing to reduce carrying',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m carrying per +30m later room entry`,
+    },
+    ww2_room_to_waso: {
+      variableKey: 'ww2_room_timing',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Longer post-nap wake window cuts night wakings'
+          : 'Don’t stretch post-nap wake window too late',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later room entry`,
+    },
+    nap_dur_to_waso: {
+      variableKey: 'nap_length',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho > 0
+          ? medNapStr
+            ? `Cap afternoon nap near ${medNapStr} for calmer nights`
+            : 'Keep afternoon nap shorter to cut night wakings'
+          : 'Protect a longer daytime nap to reduce night wakings',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m nap`,
+    },
+    nap_dur_to_night_sleep: {
+      variableKey: 'nap_length',
+      outcomeLabel: 'night sleep',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 15,
+      buildAction: (b) =>
+        b.rho < 0
+          ? medNapStr
+            ? `Trim naps past ${medNapStr} to protect night sleep`
+            : 'Shorter naps trade into longer night sleep'
+          : 'Longer daytime naps pair with longer night sleep',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night sleep per +30m nap`,
+    },
+    nap_dur_to_stretch: {
+      variableKey: 'nap_length',
+      outcomeLabel: 'longest stretch',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 15,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Keep nap tighter for a longer uninterrupted stretch'
+          : 'A fuller nap builds a longer uninterrupted night stretch',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m stretch per +30m nap`,
+    },
+    nap_end_to_latency: {
+      variableKey: 'nap_end_clock',
+      outcomeLabel: 'settling',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'Wake her from nap earlier (or shift bedtime later)'
+          : 'Later nap wake-ups settled faster',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m later nap wake`,
+    },
+    nap_end_to_waso: {
+      variableKey: 'nap_end_clock',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'End afternoon nap earlier to cut night wakings'
+          : 'Later nap wake-ups linked to calmer nights',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later nap wake`,
+    },
+    day_awake_to_waso: {
+      variableKey: 'day_awake_total',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho < 0
+          ? medDayAwakeStr
+            ? `Build at least ${medDayAwakeStr} total awake time before bed`
+            : 'More total daytime awake time cuts night wakings'
+          : 'Avoid over-stretching total daytime awake hours',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m day awake`,
+    },
+    day_awake_to_latency: {
+      variableKey: 'day_awake_total',
+      outcomeLabel: 'settling',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'More total daytime awake hours speeds up bedtime'
+          : 'Too much daytime awake time slows down settling',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m day awake`,
+    },
+    opp24h_to_waso: {
+      variableKey: 'sleep_budget',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho > 0 && budget.splitNightOpportunityThresholdMin !== null
+          ? `Keep 24h time in bed under ${formatMinutesAsDuration(budget.splitNightOpportunityThresholdMin)}`
+          : b.rho > 0
+            ? 'Don’t ask for too much total sleep in 24h'
+            : 'More 24h sleep opportunity paired with calmer nights',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m time in bed`,
+    },
+    am_wake_to_waso: {
+      variableKey: 'morning_wake',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'Keep morning wake-up earlier to build night sleep pressure'
+          : 'Later morning wake-ups paired with calmer nights',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later wake`,
+    },
+    bedtime_clock_to_waso: {
+      variableKey: 'bedtime_clock',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Slightly later bedtime sleep cuts overnight awake time'
+          : 'Earlier bedtime sleep cuts overnight awake time',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later sleep`,
+    },
+    bedtime_clock_to_stretch: {
+      variableKey: 'bedtime_clock',
+      outcomeLabel: 'first stretch',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 15,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'Later sleep onset gives a longer first stretch'
+          : 'Earlier sleep onset gives a longer first stretch',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m first stretch per +30m later sleep`,
+    },
+    latency_to_waso: {
+      variableKey: 'bedtime_struggle',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: false,
+      minImpact: 10,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'Long bedtime battles warn of rougher night wakings'
+          : 'Longer bedtimes didn’t worsen overnight wakings',
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +15m settling`,
+    },
+  }
+
+  for (const b of childSleep.bivariateTests) {
+    const spec = bivMap[b.id]
+    if (!spec) continue
+    const absEff = Math.round(Math.abs(b.scaledEffect))
+    if (b.pValue >= 0.15 || absEff < spec.minImpact) continue
+
+    const ciStr = `[${b.ciLow >= 0 ? '+' : ''}${b.ciLow.toFixed(2)}, ${b.ciHigh >= 0 ? '+' : ''}${b.ciHigh.toFixed(2)}]`
+    const sign = spec.lowerIsBetter ? '-' : '+'
+    const impactBadge = `${sign}${absEff}m ${spec.outcomeLabel}`
+
+    candidates.push({
+      id: `rec_biv_${b.id}`,
+      variableKey: spec.variableKey,
+      action: spec.buildAction(b),
+      impactBadge,
+      proofLine: spec.buildProof(b),
+      outcomeLabel: spec.outcomeLabel,
+      tone: spec.controllable ? 'positive' : 'neutral',
+      tier: b.pValue < 0.05 ? 'solid' : 'promising',
+      controllable: spec.controllable,
+      pValue: b.pValue,
+      pMethod: b.pMethod,
+      fdrQValue: b.fdrQValue ?? null,
+      sampleSize: b.n,
+      sampleLabel: `${b.n} nights`,
+      minutesImpact: absEff,
+      math: {
+        testName:
+          b.pMethod === 'exact'
+            ? 'Spearman rank + Exact permutation'
+            : 'Spearman rank + MC permutation',
+        statisticLabel: `rho = ${b.rho >= 0 ? '+' : ''}${b.rho.toFixed(2)}`,
+        pValue: b.pValue,
+        pMethod: b.pMethod,
+        fdrQValue: b.fdrQValue ?? null,
+        ciLabel: `95% boot CI on rho: ${ciStr}`,
+        effectFormula: `Theil-Sen: ${b.scaledEffect >= 0 ? '+' : ''}${b.scaledEffect.toFixed(1)} ${b.effectUnit}`,
+        caveat: 'Observational trend — confirm with a 4–5 night tweak.',
+      },
+    })
+  }
+
+  // Deduplicate by variableKey (keep lowest p-value, then largest minutesImpact)
+  const bestByVar = new Map<string, SleepRecommendation>()
+  for (const cand of candidates) {
+    const prev = bestByVar.get(cand.variableKey)
+    if (
+      !prev ||
+      cand.pValue < prev.pValue - 0.005 ||
+      (Math.abs(cand.pValue - prev.pValue) <= 0.005 && cand.minutesImpact > prev.minutesImpact)
+    ) {
+      bestByVar.set(cand.variableKey, cand)
+    }
+  }
+
+  return Array.from(bestByVar.values())
+    .sort((a, b) => {
+      if (Math.abs(a.pValue - b.pValue) > 0.008) return a.pValue - b.pValue
+      return b.minutesImpact - a.minutesImpact
+    })
+    .slice(0, 5)
+}
+
 export function buildInsightsAndExecutive(params: {
   childSleep: ChildSleepAnalysis
   adultMood: AdultMoodAnalysis
@@ -91,6 +442,7 @@ export function buildInsightsAndExecutive(params: {
 }): {
   tier: AnalyticsTier
   childInsights: InsightCard[]
+  childRecommendations: SleepRecommendation[]
   adultInsights: InsightCard[]
   crossInsights: InsightCard[]
   executive: ExecutiveSummary
@@ -107,22 +459,18 @@ export function buildInsightsAndExecutive(params: {
       : 0
 
   const childInsights: InsightCard[] = []
+  const childRecommendations: SleepRecommendation[] =
+    tier >= 1 ? buildLowPChildRecommendations(childSleep) : []
   const adultInsights: InsightCard[] = []
   const crossInsights: InsightCard[] = []
 
   if (tier >= 1) {
-    // --- 1. Child Sleep Insight Cards ---
+    // --- 1. Child Sleep Insight Cards (strictly signal-only — ZERO "no link yet" fluff!) ---
     const bMap = new Map(childSleep.bivariateTests.map((t) => [t.id, t]))
     const ww2Lat = bMap.get('ww2_room_to_latency')
     const sp = childSleep.sleepPressure
-    if (ww2Lat && sp.ww2ToSleepSummary.median !== null) {
+    if (ww2Lat && sp.ww2ToSleepSummary.median !== null && Math.abs(ww2Lat.rho) >= 0.45 && ww2Lat.pValue < 0.15) {
       const floorStr = formatMinutesAsDuration(sp.ww2ToSleepSummary.median)
-      const q25Str = formatMinutesAsDuration(
-        sp.ww2ToSleepSummary.q25 ?? sp.ww2ToSleepSummary.median,
-      )
-      const q75Str = formatMinutesAsDuration(
-        sp.ww2ToSleepSummary.q75 ?? sp.ww2ToSleepSummary.median,
-      )
       const roomMinStr =
         sp.optimalRoomEntryMin !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMin) : ''
       const roomMaxStr =
@@ -130,39 +478,38 @@ export function buildInsightsAndExecutive(params: {
       const split = sp.earlyVsLateRoomSplit
       const effectLabel =
         split && Math.abs(split.latencyDiffMin) >= 5
-          ? `${split.latencyDiffMin > 0 ? '+' : ''}${Math.round(split.latencyDiffMin)}m to sleep`
+          ? `${split.latencyDiffMin > 0 ? '+' : ''}${Math.round(split.latencyDiffMin)}m settling`
           : `${ww2Lat.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Lat.scaledEffect)}m / +30m`
-      const isValidSignal = Math.abs(ww2Lat.rho) >= 0.45 && ww2Lat.pValue < 0.1
       childInsights.push(
         cardFromBivariate(
           ww2Lat,
-          isValidSignal
-            ? `Starting bedtime closer to ${floorStr} post-nap saves time in the room`
-            : `Bedtime timing isn't clearly linked to how fast she falls asleep yet`,
-          split && isValidSignal
-            ? `She typically falls asleep around ${floorStr} after her nap (usually ${q25Str}–${q75Str}). Starting bedtime after ${formatMinutesAsDuration(split.thresholdMin)} cuts settling time from ${split.earlyMeanLatencyMin.toFixed(0)}m to ${split.lateMeanLatencyMin.toFixed(0)}m (aim for ${roomMinStr}–${roomMaxStr}).`
-            : `She usually falls asleep about ${floorStr} after her nap, though starting bedtime later hasn't consistently sped things up yet.`,
-          effectLabel,
-          isValidSignal ? (ww2Lat.rho < 0 ? 'positive' : 'negative') : 'neutral',
+          roomMinStr && roomMaxStr
+            ? `Start bedtime ${roomMinStr}–${roomMaxStr} after nap`
+            : `Start bedtime closer to ${floorStr} post-nap`,
           split
-            ? `Split comparison (${split.lateCount} late vs ${split.earlyCount} early nights, ${formatP(split.pValue, split.pMethod)}) is observational; confirm via 5-night timing shift.`
-            : 'Observational correlation across nights; test prospectively before locking schedule.',
-          isValidSignal ? 9.5 : 1.5,
+            ? `Waiting until after ${formatMinutesAsDuration(split.thresholdMin)} drops settling from ${split.earlyMeanLatencyMin.toFixed(0)}m to ${split.lateMeanLatencyMin.toFixed(0)}m (asleep ~${floorStr} post-nap).`
+            : `She typically falls asleep ~${floorStr} after nap (${Math.round(ww2Lat.scaledEffect)}m per +30m later room entry).`,
+          effectLabel,
+          ww2Lat.rho < 0 ? 'positive' : 'negative',
+          split
+            ? `${split.lateCount} late vs ${split.earlyCount} early nights (${formatP(split.pValue, split.pMethod)}).`
+            : 'Confirm with a 5-night timing shift.',
+          9.5,
         ),
       )
     }
 
     const ww2Wait = bMap.get('ww2_room_to_wait')
     const cb = childSleep.carryingBreakdown
-    if (ww2Wait && cb.bedtimeWaitSharePct !== null && Math.abs(ww2Wait.rho) >= 0.45) {
+    if (ww2Wait && cb.bedtimeWaitSharePct !== null && Math.abs(ww2Wait.rho) >= 0.45 && ww2Wait.pValue < 0.15) {
       childInsights.push(
         cardFromBivariate(
           ww2Wait,
-          `${cb.bedtimeWaitSharePct}% of bedtime settling is spent waiting before carrying`,
-          `A typical bedtime takes ${formatMinutesAsDuration(cb.bedtimeMedianLatencyMin ?? 0)} (${formatMinutesAsDuration(cb.bedtimeMedianWaitMin ?? 0)} waiting + ${formatMinutesAsDuration(cb.bedtimeMedianCarryMin ?? 0)} carried). Starting bedtime later trims that waiting time (${ww2Wait.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Wait.scaledEffect)}m per +30m later).`,
+          `${cb.bedtimeWaitSharePct}% of bedtime is waiting before carrying`,
+          `Typical bedtime: ${formatMinutesAsDuration(cb.bedtimeMedianWaitMin ?? 0)} waiting + ${formatMinutesAsDuration(cb.bedtimeMedianCarryMin ?? 0)} carried. Starting later trims ${Math.abs(Math.round(ww2Wait.scaledEffect))}m per +30m.`,
           `${ww2Wait.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Wait.scaledEffect)}m wait / +30m`,
           ww2Wait.rho < 0 ? 'positive' : 'negative',
-          'Carrying duration itself is relatively brief; excess bedroom latency stems mainly from starting bedtime before physiological sleep readiness.',
+          'Excess bedtime duration comes mainly from going to the room before sleep pressure peaks.',
           8.0,
         ),
       )
@@ -170,27 +517,51 @@ export function buildInsightsAndExecutive(params: {
 
     const napNight = bMap.get('nap_dur_to_night_sleep')
     const budget = childSleep.sleepBudget
-    if (napNight && budget.total24hSleepSummary.median !== null) {
+    if (napNight && budget.total24hSleepSummary.median !== null && napNight.rho <= -0.45 && napNight.pValue < 0.15) {
       const med24 = formatMinutesAsDuration(budget.total24hSleepSummary.median)
-      const q25 = formatMinutesAsDuration(
-        budget.total24hSleepSummary.q25 ?? budget.total24hSleepSummary.median,
-      )
-      const q75 = formatMinutesAsDuration(
-        budget.total24hSleepSummary.q75 ?? budget.total24hSleepSummary.median,
-      )
-      const splitThreshold = budget.splitNightOpportunityThresholdMin
-      const isTradeoff = napNight.rho <= -0.45
       childInsights.push(
         cardFromBivariate(
           napNight,
-          isTradeoff
-            ? `Longer naps trade off with night sleep around a ${med24} daily total`
-            : `Her 24h sleep averages ${med24} (usually ${q25}–${q75})`,
-          `${isTradeoff ? `Every extra 30m of daytime nap goes with about ${Math.abs(Math.round(napNight.scaledEffect))}m less night sleep across her ${med24} daily total (usually ${q25}–${q75}). ` : ''}${cb.splitNightCount > 0 && splitThreshold !== null ? `All ${cb.splitNightCount} long-wake nights (45m+ awake) happened when total time in bed topped ${formatMinutesAsDuration(splitThreshold)}.` : `She is awake an average of ${Math.round(cb.overnightMeanWasoMin ?? 0)}m per night across ${cb.overnightSampleCount} nights.`}`,
-          `${napNight.scaledEffect >= 0 ? '+' : ''}${Math.round(napNight.scaledEffect)}m night / +30m nap`,
+          `Longer naps cut into night sleep (${med24} daily cap)`,
+          `Each +30m of nap trades for ~${Math.abs(Math.round(napNight.scaledEffect))}m less night sleep.`,
+          `${Math.round(napNight.scaledEffect)}m night / +30m nap`,
           'neutral',
-          'At small N, inverse nap-night correlation can reflect natural day-to-day sleep homeostat compensation.',
-          isTradeoff ? 7.2 : 3.0,
+          'Her 24h sleep need stays tightly bounded around her daily average.',
+          7.2,
+        ),
+      )
+    }
+
+    const napWaso = bMap.get('nap_dur_to_waso')
+    if (napWaso && Math.abs(napWaso.rho) >= 0.45 && napWaso.pValue < 0.15) {
+      childInsights.push(
+        cardFromBivariate(
+          napWaso,
+          napWaso.rho > 0
+            ? 'Longer naps lead to more night awake time'
+            : 'Longer naps lead to calmer nights',
+          `Each +30m nap shifts night awake time by ${napWaso.scaledEffect >= 0 ? '+' : ''}${Math.round(napWaso.scaledEffect)}m.`,
+          `${napWaso.scaledEffect >= 0 ? '+' : ''}${Math.round(napWaso.scaledEffect)}m awake / +30m nap`,
+          napWaso.rho > 0 ? 'negative' : 'positive',
+          'Test capping or extending naps by 15–20m for 4 nights.',
+          7.8,
+        ),
+      )
+    }
+
+    const dayAwakeWaso = bMap.get('day_awake_to_waso')
+    if (dayAwakeWaso && Math.abs(dayAwakeWaso.rho) >= 0.45 && dayAwakeWaso.pValue < 0.15) {
+      childInsights.push(
+        cardFromBivariate(
+          dayAwakeWaso,
+          dayAwakeWaso.rho < 0
+            ? 'More total daytime awake time cuts night wakings'
+            : 'Too much daytime awake time increases night wakings',
+          `Each +30m awake during the day shifts night awake time by ${dayAwakeWaso.scaledEffect >= 0 ? '+' : ''}${Math.round(dayAwakeWaso.scaledEffect)}m.`,
+          `${dayAwakeWaso.scaledEffect >= 0 ? '+' : ''}${Math.round(dayAwakeWaso.scaledEffect)}m awake / +30m`,
+          dayAwakeWaso.rho < 0 ? 'positive' : 'negative',
+          'Total daytime awake time combines morning wake, nap length, and bedtime.',
+          7.6,
         ),
       )
     }
@@ -201,55 +572,88 @@ export function buildInsightsAndExecutive(params: {
         cardFromBivariate(
           napEndLat,
           napEndLat.rho > 0
-            ? 'Waking later from her nap leads to longer bedtime settling'
-            : 'Waking later from her nap leads to faster settling',
-          `Each 30m later nap wake-up shifts bedtime settling by ${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m.`,
-          `${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m / +30m nap wake`,
+            ? 'Later nap wake-ups stretch out bedtime'
+            : 'Later nap wake-ups settle faster',
+          `Each +30m later nap wake shifts settling by ${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m.`,
+          `${napEndLat.scaledEffect >= 0 ? '+' : ''}${Math.round(napEndLat.scaledEffect)}m / +30m`,
           napEndLat.rho > 0 ? 'negative' : 'positive',
-          'Confounded with bedtime clock consistency; WW2_to_room is the direct physiological driver.',
+          'Driven largely by how much awake time remains before bedtime.',
           5.0,
         ),
       )
     }
 
     const nightMood = bMap.get('night_sleep_to_next_am_mood')
-    if (nightMood && childSleep.completeNights >= 5) {
-      const hasSignal = Math.abs(nightMood.rho) >= 0.4 && nightMood.pValue < 0.2
+    if (nightMood && Math.abs(nightMood.rho) >= 0.45 && nightMood.pValue < 0.15) {
       childInsights.push(
         cardFromBivariate(
           nightMood,
-          hasSignal
-            ? 'Longer night sleep leads to a happier morning mood'
-            : "Night sleep length isn't clearly tied to morning mood yet",
-          hasSignal
-            ? `After longer nights, her next-morning mood shifts by ${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} pts per extra hour of sleep.`
-            : 'Her morning mood stays fairly steady regardless of small changes in night sleep length.',
-          hasSignal
-            ? `${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} mood / +1h`
-            : 'No clear link',
-          hasSignal ? (nightMood.rho > 0 ? 'positive' : 'negative') : 'neutral',
-          'Correctly lagged forward (Night D -> Morning D+1), fixing the previous backward same-day alignment bug.',
-          hasSignal ? 4.5 : 1.0,
+          'Longer night sleep lifts next-morning mood',
+          `Next-morning mood shifts ${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} pts per extra hour slept.`,
+          `${nightMood.scaledEffect >= 0 ? '+' : ''}${nightMood.scaledEffect.toFixed(2)} mood / +1h`,
+          nightMood.rho > 0 ? 'positive' : 'negative',
+          'Forward-aligned (Night D → Morning D+1).',
+          4.5,
         ),
       )
     }
 
-    if (childInsights.length === 0 && childSleep.completeNights >= 5) {
-      const fallback = childSleep.bivariateTests[0]
-      if (fallback) {
-        childInsights.push(
-          cardFromBivariate(
-            fallback,
-            'No strong bedtime pattern stands out yet',
-            `Across ${childSleep.completeNights} nights, bedtime timing and sleep length mostly fall within normal day-to-day swings.`,
-            'Steady so far',
-            'neutral',
-            'Permutation tests prevent promoting noisy small-N fluctuations into false rules.',
-            0.5,
-          ),
-        )
+    // Surface top low-p group comparisons (Daycare, Active day, Sick, Dinner, Bath, Solo) if p < 0.1
+    for (const fc of childSleep.factorComparisons) {
+      if (
+        fc.pValue >= 0.1 ||
+        fc.variableKey === 'ww2_room_timing' ||
+        fc.variableKey === 'nap_length' ||
+        fc.variableKey === 'day_awake_total' ||
+        fc.minutesSaved < 10
+      ) {
+        continue
       }
+      const aBetter = fc.betterGroupLabel === fc.groupALabel
+      const bVal = Math.round(aBetter ? fc.groupAMean : fc.groupBMean)
+      const wVal = Math.round(aBetter ? fc.groupBMean : fc.groupAMean)
+      const sign = fc.lowerIsBetter ? '-' : '+'
+      const ciExcludesZero =
+        (fc.ciLow > 0 && fc.ciHigh > 0) || (fc.ciLow < 0 && fc.ciHigh < 0)
+      const totalN = fc.groupACount + fc.groupBCount
+      const passesFdr = fc.fdrQValue == null || fc.fdrQValue < 0.05
+      const conf: ConfidenceLevel =
+        ciExcludesZero && passesFdr && fc.pValue < 0.01 && totalN >= 20
+          ? 'high'
+          : ciExcludesZero &&
+              passesFdr &&
+              ((fc.pValue < 0.015 && totalN >= 8) || (fc.pValue < 0.03 && totalN >= 14))
+            ? 'moderate'
+            : 'early'
+      childInsights.push({
+        id: `card_${fc.id}`,
+        stream: 'child_sleep',
+        headline: fc.actionHint,
+        summary: `${fc.betterGroupLabel}: ${formatMinutesAsDuration(bVal)} ${fc.outcomeLabel} vs ${fc.worseGroupLabel}: ${formatMinutesAsDuration(wVal)}.`,
+        effectLabel: `${sign}${fc.minutesSaved}m ${fc.outcomeLabel}`,
+        effectDirection: fc.controllable ? 'positive' : 'neutral',
+        sampleSize: fc.groupACount + fc.groupBCount,
+        sampleLabel: `${fc.groupACount} vs ${fc.groupBCount}n`,
+        directionLag: 'Same night',
+        confidence: conf,
+        leverageScore: (fc.minutesSaved / 6) * confidenceWeight(conf),
+        math: {
+          testName:
+            fc.pMethod === 'exact'
+              ? 'Two-group diff + Exact permutation'
+              : 'Two-group diff + MC permutation',
+          statisticLabel: `Mean diff = ${fc.diffMean >= 0 ? '+' : ''}${fc.diffMean.toFixed(1)}m`,
+          pValue: fc.pValue,
+          pMethod: fc.pMethod,
+          fdrQValue: fc.fdrQValue ?? null,
+          ciLabel: `95% boot CI: [${fc.ciLow >= 0 ? '+' : ''}${fc.ciLow.toFixed(1)}, ${fc.ciHigh >= 0 ? '+' : ''}${fc.ciHigh.toFixed(1)}]m`,
+          effectFormula: `${fc.groupALabel} vs ${fc.groupBLabel}`,
+          caveat: 'Observational comparison across logged nights.',
+        },
+      })
     }
+
+    childInsights.sort((a, b) => (a.math.pValue ?? 1) - (b.math.pValue ?? 1))
 
     // --- 2. Adult Mood & Energy Insight Cards ---
     for (const tagRes of adultMood.tagFixedEffects) {
@@ -646,20 +1050,22 @@ export function buildInsightsAndExecutive(params: {
     }
   }
 
-  let headline = 'Collecting baseline — patterns unlock after 5 completed days.'
-  if (tier === 2) {
-    headline = `Full analysis active (${completeCycles} nights): combined models and sweet-spot ranges are unlocked.`
-  } else if (tier === 1) {
-    const topConf = takeaways[0]?.confidence ?? 'early'
-    headline =
-      topConf === 'moderate' && takeaways[0]
-        ? `${takeaways[0].headline} (from ${completeCycles} nights & ${adultDays} mood days).`
-        : `Early clues from ${completeCycles} nights & ${adultDays} mood days — deeper combined patterns unlock at 30 nights.`
+  let headline = 'Log 5 completed days to surface patterns.'
+  if (tier >= 1) {
+    const topRec = childRecommendations[0]
+    if (takeaways[0]) {
+      headline = `${takeaways[0].headline} (${completeCycles} nights · ${adultDays} mood days).`
+    } else if (topRec) {
+      headline = `${topRec.action} (${topRec.impactBadge}, p=${topRec.pValue < 0.001 ? '<0.001' : topRec.pValue.toFixed(3)}).`
+    } else {
+      headline = `${completeCycles} nights & ${adultDays} mood days tracked — no single factor beats noise yet.`
+    }
   }
 
   return {
     tier,
     childInsights,
+    childRecommendations,
     adultInsights,
     crossInsights,
     executive: {

@@ -85,12 +85,17 @@ export interface CanonicalSleepCycle {
   sleepSegments: ReconstructedSleepSegment[]
   wakings: ReconstructedWaking[]
   nightSleepMin: number | null // Completed overnight sleep only (null if incomplete)
+  longestStretchMin: number | null // Longest uninterrupted sleep segment in completed night
+  firstStretchMin: number | null // First sleep stretch before first waking (or morning wake)
   wasoMin: number | null // Total wake after sleep onset (null if incomplete)
   wakingCount: number | null
   maxWakingMin: number | null
   isSplitNight: boolean | null // True if any single waking >= 45m
   overnightCarryMin: number | null
   overnightWaitBeforeCarryMin: number | null
+  totalCarryMin: number | null // Bedtime carry + overnight carry (completed nights)
+  totalParentEffortMin: number | null // Bedtime settling + overnight awake time (completed nights)
+  totalDayAwakeMin: number | null // Total daytime awake minutes before went_to_room (or first_asleep)
   total24hSleepMin: number | null // totalNapMin + nightSleepMin (when complete & nap logged)
   total24hOpportunityMin: number | null // totalNapMin + nightSleepMin + wasoMin
   nextMorningWakeTs: number | null // Morning wake closing Night D (morning of D+1)
@@ -305,10 +310,115 @@ export interface SleepBudgetSummary {
   ww1Summary: NumericSummary
   napSummary: NumericSummary
   nightSleepSummary: NumericSummary
+  firstStretchSummary: NumericSummary
+  longestStretchSummary: NumericSummary
+  totalDayAwakeSummary: NumericSummary
+  totalCarrySummary: NumericSummary
+  totalParentEffortSummary: NumericSummary
   total24hSleepSummary: NumericSummary
   total24hOpportunitySummary: NumericSummary
   wasoSummary: NumericSummary
   splitNightOpportunityThresholdMin: number | null
+}
+
+export interface SleepFactorComparison {
+  id: string
+  variableKey: string
+  label: string
+  category: 'timing' | 'nap' | 'routine' | 'method' | 'context'
+  controllable: boolean
+  outcomeId: 'latency' | 'waso' | 'carry' | 'night_sleep' | 'stretch'
+  outcomeLabel: string
+  outcomeUnit: string
+  lowerIsBetter: boolean
+  groupALabel: string // e.g., "After 5h 45m" or "Daycare"
+  groupBLabel: string // e.g., "Before 5h 45m" or "Home"
+  groupACount: number
+  groupBCount: number
+  groupAMean: number
+  groupBMean: number
+  groupAMedian: number
+  groupBMedian: number
+  diffMean: number // groupAMean - groupBMean
+  ciLow: number
+  ciHigh: number
+  pValue: number
+  pMethod: 'exact' | 'mc'
+  fdrQValue?: number
+  betterGroupLabel: string
+  worseGroupLabel: string
+  minutesSaved: number // positive = betterGroup saves this many min (or gains this many min sleep/stretch)
+  actionHint: string
+}
+
+export interface SleepRecommendation {
+  id: string
+  variableKey: string
+  action: string // Short dad-friendly imperative (5-9 words)
+  impactBadge: string // e.g. "-42m settling", "-38m night awake", "+55m stretch"
+  proofLine: string // Single concise data comparison line
+  outcomeLabel: string
+  tone: 'positive' | 'negative' | 'neutral'
+  tier: 'solid' | 'promising' // solid: p < 0.05, promising: p < 0.15
+  controllable: boolean
+  pValue: number
+  pMethod: 'exact' | 'mc'
+  fdrQValue?: number | null
+  sampleSize: number
+  sampleLabel: string
+  minutesImpact: number
+  math: MathDetail
+}
+
+export interface WakingClockDot {
+  dateKey: string
+  wokeMinFromNoon: number // e.g. 720 = 00:00, 840 = 02:00
+  clockLabel: string // "02:15"
+  wasoMin: number
+  carryMin: number
+  solo: boolean
+  isSplit: boolean
+}
+
+export interface WakingClockBucket {
+  hourLabel: string // "20:00" .. "06:00"
+  hourFromNoon: number // 8 (=20:00) .. 18 (=06:00)
+  count: number
+  splitCount: number
+  totalWasoMin: number
+  avgWasoMin: number
+}
+
+export interface WakingClockSummary {
+  totalWakings: number
+  nightsWithWakings: number
+  completeNights: number
+  zeroWakingNights: number
+  peakWindowLabel: string | null // e.g. "01:00–04:00"
+  peakWindowSharePct: number | null
+  buckets: WakingClockBucket[]
+  dots: WakingClockDot[]
+}
+
+export interface NightlyEffortPoint {
+  dateKey: string
+  bedtimeWaitMin: number
+  bedtimeCarryMin: number
+  bedtimeOtherMin: number
+  overnightAwakeMin: number
+  overnightCarryMin: number
+  totalEffortMin: number
+  totalNapMin: number
+  totalDayAwakeMin: number | null
+  nightSleepMin: number | null
+  firstStretchMin: number | null
+  longestStretchMin: number | null
+  ww2ToRoomMin: number | null
+  firstAsleepMinFromNoon: number | null
+  isCompleteNight: boolean
+  isSplitNight: boolean | null
+  isSick?: boolean
+  daySetting?: DaySetting
 }
 
 export interface TagFixedEffectResult {
@@ -423,7 +533,7 @@ export interface Tier2PredictorBeta {
 }
 
 export interface Tier2ModelSummary {
-  id: 'child_latency' | 'child_waso' | 'adult_energy' | 'adult_mood'
+  id: 'child_latency' | 'child_waso' | 'child_carry' | 'adult_energy' | 'adult_mood'
   title: string
   outcomeLabel: string
   outcomeUnit: string
@@ -462,8 +572,8 @@ export interface NonlinearSweetSpotResult {
 }
 
 export interface Tier2Report {
-  unlocked: boolean // true when completeCycles >= 30
-  adultUnlocked: boolean // true when adultTrackedDays >= 30
+  unlocked: boolean // true when completeCycles >= TIER2_REQUIRED_CYCLES (6)
+  adultUnlocked: boolean // true when adultTrackedDays >= TIER2_REQUIRED_CYCLES (6)
   completeCycles: number
   adultTrackedDays: number
   requiredCycles: number
@@ -488,7 +598,11 @@ export interface ChildSleepAnalysis {
   sleepPressure: SleepPressureSummary
   carryingBreakdown: CarryingBreakdown
   sleepBudget: SleepBudgetSummary
+  wakingClock: WakingClockSummary
+  effortSeries: NightlyEffortPoint[]
   bivariateTests: BivariateStatResult[]
+  factorComparisons: SleepFactorComparison[]
+  recommendations: SleepRecommendation[]
   insights: InsightCard[]
 }
 

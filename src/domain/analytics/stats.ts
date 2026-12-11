@@ -774,12 +774,18 @@ export function rollingOriginRidgeCV(
 ): RollingOriginRidgeCVResult | null {
   const n = y.length
   const p = X[0]?.length ?? 0
-  if (n < 15 || p === 0) return null
+  if (n < 6 || p === 0) return null
 
-  const lambdaGrid = opts?.lambdaGrid ?? [0.1, 0.3, 1, 3, 10, 30, 100]
-  const minTrain = Math.max(10, Math.min(n - 3, opts?.minTrain ?? Math.floor(n * 0.5)))
+  const defaultGrid = n < 15 ? [1, 3, 10, 30, 100] : [0.1, 0.3, 1, 3, 10, 30, 100]
+  const lambdaGrid = opts?.lambdaGrid ?? defaultGrid
+  const minTrainFloor = n < 15 ? 4 : 10
+  const minEval = n < 15 ? 2 : 3
+  const minTrain = Math.max(
+    minTrainFloor,
+    Math.min(n - minEval, opts?.minTrain ?? Math.floor(n * 0.5)),
+  )
   const evalCount = n - minTrain
-  if (evalCount < 3) return null
+  if (evalCount < minEval) return null
 
   const sqErrByLambda = zeros(lambdaGrid.length)
   let baselineSqErr = 0
@@ -819,7 +825,7 @@ export function rollingOriginRidgeCV(
   const fullFit = fitStandardizedRidge(X, y, bestLambda)
 
   // Deterministic bootstrap CIs for each predictor's rawBeta
-  const nBoot = opts?.bootstrapIterations ?? 400
+  const nBoot = opts?.bootstrapIterations ?? (n < 15 ? 250 : 400)
   const rng = createSeededRng(opts?.seed ?? 20261214)
   const bootBetasByCol: number[][] = Array.from({ length: p }, () => [])
 
@@ -872,7 +878,7 @@ export function testQuadraticCurvatureP(
   opts?: { permutations?: number; seed?: number },
 ): { quadraticBeta: number; pValue: number } {
   const n = xs.length
-  if (n < 8) return { quadraticBeta: 0, pValue: 1 }
+  if (n < 6) return { quadraticBeta: 0, pValue: 1 }
 
   const mx = mean(xs)!
   const sdx = sampleStd(xs) ?? 0

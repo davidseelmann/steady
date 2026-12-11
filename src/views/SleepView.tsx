@@ -735,7 +735,7 @@ export function SleepView({
                         </span>
                       </div>
                       <p className="tier0-banner-text">
-                        Basic averages are shown below. Full bedtime and sleep patterns unlock after 5 complete nights.
+                        Charts and averages are live below. Low-p levers activate at 5 nights.
                       </p>
                     </div>
                   </section>
@@ -750,7 +750,7 @@ export function SleepView({
                   onSelectNight={handleOpenNightFromChart}
                 />
 
-                <Tier2ModelsSection tier2={rigorousAnalytics.tier2} />
+                <Tier2ModelsSection tier2={rigorousAnalytics.tier2} scope="sleep" />
               </>
             )}
           </>
