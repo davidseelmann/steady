@@ -123,7 +123,12 @@ export function InsightsView({
 
             {showCross && <CrossImpactSection report={analytics} />}
 
-            <Tier2ModelsSection tier2={analytics.tier2} />
+            {sectionFilter !== 'sleep' && (
+              <Tier2ModelsSection
+                tier2={analytics.tier2}
+                scope={sectionFilter === 'you' ? 'adult' : 'all'}
+              />
+            )}
           </>
         )}
       </main>

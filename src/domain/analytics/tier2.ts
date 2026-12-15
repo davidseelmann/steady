@@ -3,6 +3,7 @@ import {
   benjaminiHochbergFDR,
   mean,
   median,
+  pearson,
   rollingOriginRidgeCV,
   testQuadraticCurvatureP,
 } from './stats'
@@ -60,12 +61,42 @@ function fitTier2Model<Row>(params: {
 
   const y = validRows.map((r) => params.getY(r)!)
   // Filter to predictors with real variance and sufficient coverage
-  const activeFeatures = params.features.filter((f) => {
+  const candidateFeatures = params.features.filter((f) => {
     const vals = validRows
       .map((r, idx) => f.extract(r, idx, validRows))
       .filter((v): v is number => v !== null && Number.isFinite(v))
     return vals.length >= Math.min(4, Math.ceil(n * 0.5)) && new Set(vals).size >= 2
   })
+
+  // Deduplicate nearly-collinear columns (|r| >= 0.92), keeping higher-coverage / earlier features
+  const candidateInfos = candidateFeatures.map((f, idx) => {
+    const vec = validRows.map((r, rIdx) => {
+      const v = f.extract(r, rIdx, validRows)
+      return v !== null && Number.isFinite(v) ? v : null
+    })
+    const cov = vec.filter((v) => v !== null).length
+    return { f, idx, vec, cov }
+  })
+  const ordered = [...candidateInfos].sort((a, b) => b.cov - a.cov || a.idx - b.idx)
+  const kept: typeof candidateInfos = []
+  for (const cand of ordered) {
+    const isCollinear = kept.some((prev) => {
+      const xs: number[] = []
+      const ys: number[] = []
+      for (let i = 0; i < validRows.length; i++) {
+        const a = prev.vec[i]
+        const b = cand.vec[i]
+        if (a !== null && b !== null) {
+          xs.push(a)
+          ys.push(b)
+        }
+      }
+      if (xs.length < 4) return false
+      return Math.abs(pearson(xs, ys)) >= 0.92
+    })
+    if (!isCollinear) kept.push(cand)
+  }
+  const activeFeatures = kept.sort((a, b) => a.idx - b.idx).map((k) => k.f)
 
   if (activeFeatures.length === 0) {
     return {

@@ -623,6 +623,15 @@ export function reconstructSleepCycles(
       }
     }
 
+    let totalDayAwakeToSleepMin: number | null = null
+    if (acc.morningWakeTs !== null && acc.firstAsleepTs !== null) {
+      const spanToSleep = diffMinutesTruncated(acc.morningWakeTs, acc.firstAsleepTs)
+      const awakeToSleep = spanToSleep - totalNapMin
+      if (awakeToSleep >= 180 && awakeToSleep <= 19 * 60) {
+        totalDayAwakeToSleepMin = awakeToSleep
+      }
+    }
+
     const reconstructedWakings: ReconstructedWaking[] = acc.wakings.map((w) => ({
       wokeEventId: w.wokeEventId,
       wokeTs: w.wokeTs,
@@ -674,6 +683,14 @@ export function reconstructSleepCycles(
       }
     }
 
+    const plottedSleepSegments: ReconstructedSleepSegment[] = isCompleteNight
+      ? acc.sleepSegments.map((seg) => ({
+          ...seg,
+          startMinFromNoon: getMinutesFromNoon(dk, seg.startTs, timezone),
+          endMinFromNoon: getMinutesFromNoon(dk, seg.endTs, timezone),
+        }))
+      : []
+
     cycles.push({
       dateKey: dk,
       morningWakeTs: acc.morningWakeTs,
@@ -698,7 +715,7 @@ export function reconstructSleepCycles(
       onsetLatencyMin,
       bedtimeWaitBeforeCarryMin,
       bedtimeCarryMin,
-      sleepSegments: isCompleteNight ? acc.sleepSegments : [],
+      sleepSegments: plottedSleepSegments,
       wakings: isCompleteNight ? reconstructedWakings : [],
       nightSleepMin,
       longestStretchMin,
@@ -712,12 +729,17 @@ export function reconstructSleepCycles(
       totalCarryMin,
       totalParentEffortMin,
       totalDayAwakeMin,
+      totalDayAwakeToSleepMin,
       total24hSleepMin,
       total24hOpportunityMin,
       nextMorningWakeTs: isCompleteNight ? acc.nextMorningWakeTs : null,
       nextMorningWakeClockMin:
         isCompleteNight && acc.nextMorningWakeTs !== null
           ? getClockMinutes(acc.nextMorningWakeTs, timezone)
+          : null,
+      nextMorningWakeMinFromNoon:
+        isCompleteNight && acc.nextMorningWakeTs !== null
+          ? getMinutesFromNoon(dk, acc.nextMorningWakeTs, timezone)
           : null,
       isCompleteNight,
       hasBedtimeOnset,

@@ -820,4 +820,151 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     )
     expect(totalEventsRoundTrip).toBe(totalEventsOrig)
   })
+
+  it('models 15-night sleep dynamics accurately: tonightPlan, trends, nap-explained daycare gap, confounder filtering, and normalized Ridge betas', () => {
+    const localTs = (day: number, hour: number, min: number) =>
+      new Date(2026, 11, day, hour, min, 0, 0).getTime()
+
+    const nights: SleepNightLog[] = []
+    let evId = 1
+    const mkEv = (
+      type: SleepNightLog['events'][number]['type'],
+      timestamp: number,
+      extra?: Partial<SleepNightLog['events'][number]>,
+    ) => ({
+      id: `real_dyn_${evId++}`,
+      type,
+      timestamp,
+      ...extra,
+    })
+
+    // Build 15 complete nights (Dec 1..15) + morning_wake closing Dec 15 on Dec 16 + Dec 16 nap in progress
+    for (let i = 0; i < 15; i++) {
+      const day = 1 + i
+      const nightDateKey = `2026-12-${String(day).padStart(2, '0')}`
+      const isDaycare = i % 2 === 1 // 7 daycare, 8 home
+      const isEarlyWindow = i < 8 // first 8 nights entered room too early -> long latency + 2 split nights
+      const isLowDayAwakeSplit = i === 1 || i === 3 || i === 5 || i === 7
+
+      const wakeHour = isLowDayAwakeSplit ? 7 : 7
+      const wakeMin = isLowDayAwakeSplit ? 50 : 5 + (i % 3) * 5
+      const morningWakeTs = localTs(day, wakeHour, wakeMin)
+
+      const napStartTs = localTs(day, isDaycare ? 12 : 13, isDaycare ? 35 : 0)
+      const napDurMin = isDaycare ? 135 + (i % 3) * 5 : 65 + (i % 2) * 10
+      const napEndTs = napStartTs + napDurMin * 60_000
+
+      // Post-nap sleep floor hovers tightly around 6h 35m (395m) after nap end
+      const ww2SleepMin = 390 + (i % 3) * 5
+      // Room timing: earlier nights went in much earlier (~5h15m -> 75m settle); recent went in ~6h10m -> ~25m settle
+      const ww2RoomMin = isEarlyWindow ? 315 + (i % 3) * 5 : 370 + (i % 2) * 5
+      const wentToRoomTs = napEndTs + ww2RoomMin * 60_000
+      const firstAsleepTs = napEndTs + ww2SleepMin * 60_000
+
+      const wasoMin = isLowDayAwakeSplit ? (i <= 3 ? 65 : 35) : isEarlyWindow ? 20 : 10
+
+      const events: SleepNightLog['events'] = [
+        mkEv('morning_wake', morningWakeTs),
+        mkEv('nap_start', napStartTs),
+        mkEv('nap_end', napEndTs),
+        mkEv('went_to_room', wentToRoomTs),
+        mkEv('carried', wentToRoomTs + 10 * 60_000),
+        mkEv('fell_asleep', firstAsleepTs, { carried: true }),
+      ]
+
+      if (wasoMin > 0) {
+        const wokeTs = firstAsleepTs + 270 * 60_000
+        events.push(mkEv('woke_up', wokeTs))
+        if (wasoMin >= 20) {
+          events.push(mkEv('carried', wokeTs + 5 * 60_000))
+          events.push(mkEv('fell_asleep', wokeTs + wasoMin * 60_000, { carried: true }))
+        } else {
+          events.push(mkEv('fell_asleep', wokeTs + wasoMin * 60_000, { carried: false }))
+        }
+      }
+
+      nights.push({
+        id: `night_real_dyn_${nightDateKey}`,
+        nightDateKey,
+        events,
+        daySetting: isDaycare ? 'daycare' : 'home',
+        // Collinear with home setting (8 home=active, 7 daycare=quiet)
+        activeDay: !isDaycare,
+        dinnerIntake: i === 2 ? 'little' : 'normal',
+        bathTime: i === 10 ? 'afternoon' : 'morning',
+        isSick: false,
+        // Sparse n=2 happy mood only on early-room-entry nights (confounded by timing + tiny n)
+        bedtimeMood: i === 0 || i === 4 ? 4 : 2,
+        morningMood: 3,
+        moodTags: [],
+        updatedAt: firstAsleepTs,
+      })
+
+      // Ensure morning wake closing night `i === 14` (Dec 15) + live Dec 16 nap in progress
+      if (i === 14) {
+        const dec16WakeTs = localTs(16, 7, 15)
+        const dec16NapStart = localTs(16, 12, 45)
+        const dec16NapEnd = dec16NapStart + 130 * 60_000
+        nights.push({
+          id: 'night_real_dyn_2026-12-16',
+          nightDateKey: '2026-12-16',
+          events: [
+            mkEv('morning_wake', dec16WakeTs),
+            mkEv('nap_start', dec16NapStart),
+            mkEv('nap_end', dec16NapEnd),
+          ],
+          daySetting: 'daycare',
+          activeDay: false,
+          moodTags: [],
+          updatedAt: dec16NapEnd,
+        })
+      }
+    }
+
+    const report = runAnalyticsEngine(
+      { sleepNights: nights, activities: [], moods: [] },
+      { timezone: 'local', nowMs: localTs(16, 16, 0), seed: 20261215 },
+    )
+
+    // 1. Tonight plan is live post-nap with concrete timestamps & calm-threshold check
+    expect(report.childSleep.tonightPlan).not.toBeNull()
+    expect(report.childSleep.tonightPlan?.mode).toBe('live_post_nap')
+    expect(report.childSleep.tonightPlan?.targetRoomStartTs).not.toBeNull()
+    expect(report.childSleep.tonightPlan?.expectedNightSleepMin).toBeGreaterThan(450)
+    expect(report.childSleep.tonightPlan?.statusNote).toBeTruthy()
+
+    // 2. Recent trend captures week-over-week improvement
+    expect(report.childSleep.recentTrend).not.toBeNull()
+    expect(report.childSleep.recentTrend?.latencyDeltaMin).toBeLessThan(-25)
+    expect(report.childSleep.recentTrend?.recentSplitCount).toBe(0)
+
+    // 3. Daycare vs Home gap is explained by nap duration with ~identical 24h sleep
+    expect(report.childSleep.settingComparison).not.toBeNull()
+    expect(report.childSleep.settingComparison?.napExplainsNightGap).toBe(true)
+
+    // 4. Recommendations surface post-nap timing & day awake / nap budget, and exclude sparse/collinear/circular ones
+    const recIds = report.childSleep.recommendations.map((r) => r.id)
+    const recVars = report.childSleep.recommendations.map((r) => r.variableKey)
+    expect(recVars).toContain('ww2_room_timing')
+    expect(recVars).not.toContain('bedtime_mood')
+    expect(recVars).not.toContain('daycare')
+    expect(recVars).not.toContain('active_day')
+    expect(recIds).not.toContain('rec_biv_opp24h_to_waso')
+
+    // 5. All Tracked Factors exposes honest status for confounded & underpowered factors
+    const factorById = new Map(report.childSleep.trackedFactors.map((f) => [f.id, f]))
+    expect(factorById.get('daycare')?.status).toBe('confounded')
+    expect(factorById.get('active_day')?.status).toBe('confounded')
+    expect(factorById.get('bedtime_mood')?.status).toBe('needs_data')
+
+    // 6. Tier 2 Ridge standardized betas are properly unit-scaled (|beta| <= 3) and deduplicate collinear pairs
+    for (const model of report.tier2.models) {
+      if (!model.unlocked) continue
+      const featureIds = model.predictors.map((p) => p.featureId)
+      expect(featureIds.includes('daycare') && featureIds.includes('active_day')).toBe(false)
+      for (const pred of model.predictors) {
+        expect(Math.abs(pred.standardizedBeta)).toBeLessThanOrEqual(3)
+      }
+    }
+  })
 })

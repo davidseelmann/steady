@@ -1,12 +1,14 @@
 import type { MoodEntry } from '../../types/wellness'
-import { addDaysToKey } from './preprocess'
+import { addDaysToKey, diffMinutesTruncated, getDateParts } from './preprocess'
 import {
   bootstrapGroupDiffCI,
   bootstrapSpearmanCI,
   mean,
   median,
+  pearson,
   permutationGroupDiffP,
   permutationSpearmanP,
+  quantile,
   spearman,
   summarizeNumeric,
   theilSenSlope,
@@ -18,22 +20,29 @@ import type {
   AdultMoodAnalysis,
   AdultTimeOfDay,
   AdultTimeOfDaySummary,
+  AnalyticsTimezone,
   BivariateStatResult,
   CanonicalSleepCycle,
   CarryingBreakdown,
   ChildSleepAnalysis,
+  ChildSleepTrend,
   ConfidenceLevel,
   CrossStreamAnalysis,
   CrossStreamGroupComparison,
   CrossStreamPair,
+  NapNightBucket,
   NightlyEffortPoint,
   NormalizedAdultDay,
+  SettingComparisonSide,
+  SettingComparisonSummary,
   SleepBudgetSummary,
   SleepFactorComparison,
   SleepPressurePoint,
   SleepPressureSummary,
   StatStream,
   TagFixedEffectResult,
+  TonightSleepPlan,
+  TrackedFactorStatus,
   WakingClockBucket,
   WakingClockDot,
   WakingClockSummary,
@@ -148,9 +157,10 @@ function runBivariateTest(params: {
 
 export function analyzeChildSleepTier1(
   cycles: CanonicalSleepCycle[],
-  options?: { nowMs?: number; seed?: number },
+  options?: { nowMs?: number; seed?: number; timezone?: AnalyticsTimezone },
 ): ChildSleepAnalysis {
   const seedBase = options?.seed ?? 20261208
+  const tz = options?.timezone ?? 'local'
   const completed = cycles.filter((c) => c.isCompleteNight)
   const inProgress = cycles.find((c) => c.incompleteReason === 'in_progress') ?? null
 
@@ -460,6 +470,7 @@ export function analyzeChildSleepTier1(
         totalEffortMin: lat + nightAwake,
         totalNapMin: c.totalNapMin,
         totalDayAwakeMin: c.totalDayAwakeMin,
+        totalDayAwakeToSleepMin: c.totalDayAwakeToSleepMin,
         nightSleepMin: c.nightSleepMin,
         firstStretchMin: c.firstStretchMin,
         longestStretchMin: c.longestStretchMin,
@@ -471,6 +482,197 @@ export function analyzeChildSleepTier1(
         daySetting: c.daySetting,
       }
     })
+
+  const fmtDur = (m: number) => {
+    const r = Math.round(Math.abs(m))
+    const sign = m < 0 ? '-' : ''
+    if (r < 60) return `${sign}${r}m`
+    const h = Math.floor(r / 60)
+    const rem = r % 60
+    return rem === 0 ? `${sign}${h}h` : `${sign}${h}h ${rem}m`
+  }
+  const fmtClockTs = (ts: number) => {
+    const p = getDateParts(ts, tz)
+    return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+  }
+  const fmtMinFromNoonClock = (m: number) => {
+    const total = (((12 * 60 + Math.round(m)) % 1440) + 1440) % 1440
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+  }
+
+  const wakingCounts = completed
+    .map((c) => c.wakingCount)
+    .filter((v): v is number => v !== null)
+  const avgWakingsPerNight =
+    wakingCounts.length > 0 ? Math.round(mean(wakingCounts)! * 10) / 10 : null
+
+  // Week-over-week / Recent vs Earlier trend (>= 8 completed nights)
+  let recentTrend: ChildSleepTrend | null = null
+  if (completed.length >= 8) {
+    const recentCount = completed.length >= 10 ? 7 : 5
+    const recent = completed.slice(-recentCount)
+    const prior = completed.slice(0, -recentCount)
+    const medRound = (arr: (number | null)[]) => {
+      const clean = arr.filter((v): v is number => v !== null)
+      const m = median(clean)
+      return m !== null ? Math.round(m) : null
+    }
+    const rLat = medRound(recent.map((c) => c.onsetLatencyMin))
+    const pLat = medRound(prior.map((c) => c.onsetLatencyMin))
+    const rWaso = medRound(recent.map((c) => c.wasoMin))
+    const pWaso = medRound(prior.map((c) => c.wasoMin))
+    const rCarry = medRound(recent.map((c) => c.bedtimeCarryMin))
+    const pCarry = medRound(prior.map((c) => c.bedtimeCarryMin))
+    const r24 = medRound(recent.map((c) => c.total24hSleepMin))
+    const p24 = medRound(prior.map((c) => c.total24hSleepMin))
+    const rNight = medRound(recent.map((c) => c.nightSleepMin))
+    const pNight = medRound(prior.map((c) => c.nightSleepMin))
+    const rWakeCounts = recent.map((c) => c.wakingCount).filter((v): v is number => v !== null)
+
+    recentTrend = {
+      recentCount: recent.length,
+      priorCount: prior.length,
+      recentLabel: `Last ${recent.length}n`,
+      priorLabel: `Earlier ${prior.length}n`,
+      recentLatencyMin: rLat,
+      priorLatencyMin: pLat,
+      latencyDeltaMin: rLat !== null && pLat !== null ? rLat - pLat : null,
+      recentWasoMin: rWaso,
+      priorWasoMin: pWaso,
+      wasoDeltaMin: rWaso !== null && pWaso !== null ? rWaso - pWaso : null,
+      recentBedtimeCarryMin: rCarry,
+      priorBedtimeCarryMin: pCarry,
+      bedtimeCarryDeltaMin: rCarry !== null && pCarry !== null ? rCarry - pCarry : null,
+      recent24hSleepMin: r24,
+      prior24hSleepMin: p24,
+      total24hDeltaMin: r24 !== null && p24 !== null ? r24 - p24 : null,
+      recentNightSleepMin: rNight,
+      priorNightSleepMin: pNight,
+      nightSleepDeltaMin: rNight !== null && pNight !== null ? rNight - pNight : null,
+      recentSplitCount: recent.filter((c) => c.isSplitNight === true).length,
+      priorSplitCount: prior.filter((c) => c.isSplitNight === true).length,
+      recentAvgWakings: rWakeCounts.length > 0 ? Math.round(mean(rWakeCounts)! * 10) / 10 : null,
+    }
+  }
+
+  // Nap-to-Night Tradeoff Buckets (>= 4 completed nights with naps)
+  const napNightBuckets: NapNightBucket[] = []
+  const napCompleted = completed.filter(
+    (c) => c.napCount > 0 && c.nightSleepMin !== null && c.total24hSleepMin !== null,
+  )
+  if (napCompleted.length >= 4) {
+    const buildBucket = (id: string, label: string, rows: CanonicalSleepCycle[]): NapNightBucket | null => {
+      if (rows.length === 0) return null
+      return {
+        id,
+        label,
+        count: rows.length,
+        medianNapMin: Math.round(median(rows.map((r) => r.totalNapMin)) ?? 0),
+        medianNightSleepMin: Math.round(median(rows.map((r) => r.nightSleepMin!)) ?? 0),
+        median24hSleepMin: Math.round(median(rows.map((r) => r.total24hSleepMin!)) ?? 0),
+        medianWasoMin: Math.round(median(rows.map((r) => r.wasoMin ?? 0)) ?? 0),
+      }
+    }
+
+    const triBuckets = [
+      buildBucket('short', 'Short (<45m)', napCompleted.filter((c) => c.totalNapMin < 45)),
+      buildBucket(
+        'medium',
+        'Medium (45m–1h 45m)',
+        napCompleted.filter((c) => c.totalNapMin >= 45 && c.totalNapMin <= 105),
+      ),
+      buildBucket('long', 'Long (>1h 45m)', napCompleted.filter((c) => c.totalNapMin > 105)),
+    ].filter((b): b is NapNightBucket => b !== null)
+
+    if (triBuckets.length >= 2) {
+      napNightBuckets.push(...triBuckets)
+    } else {
+      const medNapVal = median(napCompleted.map((c) => c.totalNapMin)) ?? 90
+      const cut = Math.round(medNapVal / 15) * 15
+      const biBuckets = [
+        buildBucket('shorter', `≤${fmtDur(cut)} nap`, napCompleted.filter((c) => c.totalNapMin <= cut)),
+        buildBucket('longer', `>${fmtDur(cut)} nap`, napCompleted.filter((c) => c.totalNapMin > cut)),
+      ].filter((b): b is NapNightBucket => b !== null)
+      if (biBuckets.length >= 2) {
+        napNightBuckets.push(...biBuckets)
+      }
+    }
+  }
+
+  // Daycare vs. Home Side-by-Side (confounder-aware!)
+  let settingComparison: SettingComparisonSummary | null = null
+  const daycareCompleted = completed.filter((c) => c.daySetting === 'daycare')
+  const homeCompleted = completed.filter((c) => c.daySetting === 'home')
+  if (daycareCompleted.length >= 2 && homeCompleted.length >= 2) {
+    const buildSettingSide = (rows: CanonicalSleepCycle[]): SettingComparisonSide => {
+      const napRows = rows.filter((c) => c.napCount > 0 || c.morningWakeTs !== null)
+      const napList = (napRows.length > 0 ? napRows : rows).map((c) => c.totalNapMin)
+      const nightList = rows.map((c) => c.nightSleepMin).filter((v): v is number => v !== null)
+      const total24List = rows.map((c) => c.total24hSleepMin).filter((v): v is number => v !== null)
+      const wasoList = rows.map((c) => c.wasoMin).filter((v): v is number => v !== null)
+      const asleepList = rows
+        .map((c) => c.firstAsleepMinFromNoon)
+        .filter((v): v is number => v !== null)
+      return {
+        count: rows.length,
+        medianNapMin: napList.length > 0 ? Math.round(median(napList)!) : null,
+        medianNightSleepMin: nightList.length > 0 ? Math.round(median(nightList)!) : null,
+        median24hSleepMin: total24List.length > 0 ? Math.round(median(total24List)!) : null,
+        medianWasoMin: wasoList.length > 0 ? Math.round(median(wasoList)!) : null,
+        medianAsleepMinFromNoon: asleepList.length > 0 ? Math.round(median(asleepList)!) : null,
+      }
+    }
+
+    const dcSide = buildSettingSide(daycareCompleted)
+    const hmSide = buildSettingSide(homeCompleted)
+    const med24Diff =
+      dcSide.median24hSleepMin !== null && hmSide.median24hSleepMin !== null
+        ? Math.abs(dcSide.median24hSleepMin - hmSide.median24hSleepMin)
+        : null
+    const napDiff =
+      dcSide.medianNapMin !== null && hmSide.medianNapMin !== null
+        ? Math.abs(dcSide.medianNapMin - hmSide.medianNapMin)
+        : null
+    const nightDiff =
+      dcSide.medianNightSleepMin !== null && hmSide.medianNightSleepMin !== null
+        ? Math.abs(dcSide.medianNightSleepMin - hmSide.medianNightSleepMin)
+        : null
+    const napExplainsNightGap =
+      med24Diff !== null &&
+      napDiff !== null &&
+      nightDiff !== null &&
+      med24Diff <= 25 &&
+      napDiff >= 25 &&
+      nightDiff >= 20
+
+    let takeaway = ''
+    if (napExplainsNightGap) {
+      const dcLonger = (dcSide.medianNapMin ?? 0) > (hmSide.medianNapMin ?? 0)
+      const longerName = dcLonger ? 'Daycare' : 'Home'
+      takeaway = `24h sleep is identical (${fmtDur(dcSide.median24hSleepMin!)} vs ${fmtDur(hmSide.median24hSleepMin!)}). ${longerName} days just have +${Math.round(napDiff!)}m longer naps, shifting sleep from night into the afternoon.`
+    } else if (
+      dcSide.medianWasoMin !== null &&
+      hmSide.medianWasoMin !== null &&
+      Math.abs(dcSide.medianWasoMin - hmSide.medianWasoMin) >= 15
+    ) {
+      const calmerName = dcSide.medianWasoMin < hmSide.medianWasoMin ? 'Daycare' : 'Home'
+      takeaway = `${calmerName} nights average less night awake time (${fmtDur(Math.min(dcSide.medianWasoMin, hmSide.medianWasoMin))} vs ${fmtDur(Math.max(dcSide.medianWasoMin, hmSide.medianWasoMin))}).`
+    } else if (
+      dcSide.median24hSleepMin !== null &&
+      hmSide.median24hSleepMin !== null
+    ) {
+      takeaway = `Total 24h sleep stays similar (${fmtDur(dcSide.median24hSleepMin)} daycare vs ${fmtDur(hmSide.median24hSleepMin)} home).`
+    } else {
+      takeaway = 'Comparing sleep patterns between daycare and home days.'
+    }
+
+    settingComparison = {
+      daycare: dcSide,
+      home: hmSide,
+      napExplainsNightGap,
+      takeaway,
+    }
+  }
 
   // Gate statistical inference at >= 5 completed cycles (Tier 1+)
   const bivariateTests: BivariateStatResult[] = []
@@ -609,7 +811,6 @@ export function analyzeChildSleepTier1(
         minMeaningfulScaledEffect: 0.25,
         seed: seedBase + 8,
       },
-      // --- NEW high-signal dad-practical sleep tests ---
       {
         id: 'nap_dur_to_waso',
         label: 'Daytime nap length vs. night awake time',
@@ -760,6 +961,97 @@ export function analyzeChildSleepTier1(
         minMeaningfulScaledEffect: 8,
         seed: seedBase + 30,
       },
+      // --- Additional high-signal waking & timing drivers ---
+      {
+        id: 'day_awake_sleep_to_waso',
+        label: 'Daytime awake until sleep vs. night awake time',
+        xLabel: 'Total daytime awake until sleep (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.totalDayAwakeToSleepMin !== null && c.wasoMin !== null
+            ? { x: c.totalDayAwakeToSleepMin, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m day awake',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 31,
+      },
+      {
+        id: 'ww1_to_waso',
+        label: 'Morning wake window vs. night awake time',
+        xLabel: 'Morning wake to nap (min)',
+        yLabel: 'Night awake time (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.ww1Min !== null && c.wasoMin !== null
+            ? { x: c.ww1Min, y: c.wasoMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min awake per +30m morning wake window',
+        minMeaningfulScaledEffect: 10,
+        seed: seedBase + 32,
+      },
+      {
+        id: 'ww2_room_to_bed_carry',
+        label: 'Room-entry timing vs. bedtime carrying',
+        xLabel: 'Nap end to went-to-room (min)',
+        yLabel: 'Bedtime carrying (min)',
+        directionLag: 'Same evening',
+        extract: (c) =>
+          c.ww2ToRoomMin !== null && c.onsetLatencyMin !== null
+            ? { x: c.ww2ToRoomMin, y: c.bedtimeCarryMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min bedtime carry per +30m later room entry',
+        minMeaningfulScaledEffect: 5,
+        seed: seedBase + 33,
+      },
+      {
+        id: 'day_awake_to_longest_stretch',
+        label: 'Total day awake hours vs. longest stretch',
+        xLabel: 'Total daytime awake (min)',
+        yLabel: 'Longest sleep stretch (min)',
+        directionLag: 'Same night',
+        extract: (c) =>
+          c.isCompleteNight && c.totalDayAwakeMin !== null && c.longestStretchMin !== null
+            ? { x: c.totalDayAwakeMin, y: c.longestStretchMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min stretch per +30m day awake',
+        minMeaningfulScaledEffect: 15,
+        seed: seedBase + 34,
+      },
+      {
+        id: 'am_wake_to_latency',
+        label: 'Morning wake time vs. bedtime settling',
+        xLabel: 'Morning wake clock (min from 00:00)',
+        yLabel: 'Time to fall asleep (min)',
+        directionLag: 'Same day',
+        extract: (c) =>
+          c.morningWakeClockMin !== null && c.onsetLatencyMin !== null
+            ? { x: c.morningWakeClockMin, y: c.onsetLatencyMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min settling per +30m later morning wake',
+        minMeaningfulScaledEffect: 8,
+        seed: seedBase + 35,
+      },
+      {
+        id: 'am_wake_to_24h_sleep',
+        label: 'Morning wake time vs. 24h total sleep',
+        xLabel: 'Morning wake clock (min from 00:00)',
+        yLabel: '24h sleep total (min)',
+        directionLag: 'Same 24h',
+        extract: (c) =>
+          c.isCompleteNight && c.morningWakeClockMin !== null && c.total24hSleepMin !== null
+            ? { x: c.morningWakeClockMin, y: c.total24hSleepMin }
+            : null,
+        unitScale: 30,
+        effectUnit: 'min 24h sleep per +30m later morning wake',
+        minMeaningfulScaledEffect: 12,
+        seed: seedBase + 36,
+      },
     ]
 
     for (const spec of specs) {
@@ -773,16 +1065,71 @@ export function analyzeChildSleepTier1(
       })
       if (res) bivariateTests.push(res)
     }
+  }
 
-    // Comprehensive Group / Binary Variable Comparison Tests (tests ALL logged day state + schedule splits!)
-    const fmtDur = (m: number) => {
-      const r = Math.round(m)
-      if (r < 60) return `${r}m`
-      const h = Math.floor(r / 60)
-      const rem = r % 60
-      return rem === 0 ? `${h}h` : `${h}h ${rem}m`
+  // Data-derived calm-night daytime awake threshold (used for charts & tonight guardrails)
+  let wakingDriverThresholdMin: number | null = null
+  const dayAwakeWasoPairs = completed
+    .filter((c) => c.totalDayAwakeMin !== null && c.wasoMin !== null)
+    .map((c) => ({ x: c.totalDayAwakeMin!, y: c.wasoMin! }))
+  const dayAwakeSleepTest = bivariateTests.find((t) => t.id === 'day_awake_sleep_to_waso')
+  const dayAwakeRoomTest = bivariateTests.find((t) => t.id === 'day_awake_to_waso')
+  const hasDayAwakeSignal =
+    dayAwakeWasoPairs.length >= 5 &&
+    ((dayAwakeSleepTest !== undefined && dayAwakeSleepTest.rho <= -0.35) ||
+      (dayAwakeRoomTest !== undefined && dayAwakeRoomTest.rho <= -0.35) ||
+      spearman(
+        dayAwakeWasoPairs.map((p) => p.x),
+        dayAwakeWasoPairs.map((p) => p.y),
+      ) <= -0.35)
+
+  if (hasDayAwakeSignal) {
+    const xs = dayAwakeWasoPairs.map((p) => p.x)
+    const q25 = quantile(xs, 0.25)
+    const q75 = quantile(xs, 0.75)
+    if (q25 !== null && q75 !== null) {
+      const startCand = Math.floor(q25 / 15) * 15
+      const endCand = Math.ceil(q75 / 15) * 15
+      const minSide = dayAwakeWasoPairs.length >= 10 ? 3 : 2
+      let bestCand: number | null = null
+      let bestDiff = 10
+      for (let cand = startCand; cand <= endCand; cand += 15) {
+        const below = dayAwakeWasoPairs.filter((p) => p.x < cand).map((p) => p.y)
+        const above = dayAwakeWasoPairs.filter((p) => p.x >= cand).map((p) => p.y)
+        if (below.length < minSide || above.length < minSide) continue
+        const diff = (mean(below) ?? 0) - (mean(above) ?? 0)
+        if (diff >= bestDiff - 1) {
+          if (diff > bestDiff + 1 || bestCand === null || cand > bestCand) {
+            bestDiff = diff
+            bestCand = cand
+          }
+        }
+      }
+      wakingDriverThresholdMin = bestCand
     }
+  }
 
+  // Detect collinearity between activeDay and daySetting ('daycare')
+  let activeDayCollinearWithDaycare = false
+  let daycareCollinearWithActiveDay = false
+  const settingActivePairs = cycles.filter(
+    (c) => c.daySetting !== undefined && c.activeDay !== undefined,
+  )
+  if (settingActivePairs.length >= 5) {
+    const dcVec = settingActivePairs.map((c) => (c.daySetting === 'daycare' ? 1 : 0))
+    const actVec = settingActivePairs.map((c) => (c.activeDay ? 1 : 0))
+    if (new Set(dcVec).size >= 2 && new Set(actVec).size >= 2) {
+      const phi = pearson(dcVec, actVec)
+      if (Math.abs(phi) >= 0.85) {
+        const dcCov = cycles.filter((c) => c.daySetting !== undefined).length
+        const actCov = cycles.filter((c) => c.activeDay !== undefined).length
+        if (dcCov >= actCov) activeDayCollinearWithDaycare = true
+        else daycareCollinearWithActiveDay = true
+      }
+    }
+  }
+
+  if (completed.length >= 5) {
     interface OutcomeDef {
       id: SleepFactorComparison['outcomeId']
       label: string
@@ -829,8 +1176,11 @@ export function analyzeChildSleepTier1(
     }
 
     const medianNap = sleepBudget.napSummary.median
-    const medianDayAwake = sleepBudget.totalDayAwakeSummary.median
+    const dayAwakeSplitTarget = wakingDriverThresholdMin ?? sleepBudget.totalDayAwakeSummary.median
     const roomThresh = earlyVsLateRoomSplit?.thresholdMin ?? ww2ToRoomSummary.median
+    const dcLongerNap =
+      settingComparison !== null &&
+      (settingComparison.daycare.medianNapMin ?? 0) > (settingComparison.home.medianNapMin ?? 0)
 
     interface GroupSpec {
       variableKey: string
@@ -886,20 +1236,20 @@ export function analyzeChildSleepTier1(
             },
           ]
         : []),
-      ...(medianDayAwake !== null
+      ...(dayAwakeSplitTarget !== null
         ? [
             {
               variableKey: 'day_awake_total',
               label: 'Total daytime awake hours',
               category: 'timing' as const,
               controllable: true,
-              groupALabel: `>${fmtDur(medianDayAwake)} awake`,
-              groupBLabel: `≤${fmtDur(medianDayAwake)} awake`,
+              groupALabel: `≥${fmtDur(dayAwakeSplitTarget)} awake`,
+              groupBLabel: `<${fmtDur(dayAwakeSplitTarget)} awake`,
               isGroupA: (c: CanonicalSleepCycle) =>
-                c.totalDayAwakeMin !== null ? c.totalDayAwakeMin > medianDayAwake : null,
+                c.totalDayAwakeMin !== null ? c.totalDayAwakeMin >= dayAwakeSplitTarget : null,
               outcomes: ['waso', 'latency'] as SleepFactorComparison['outcomeId'][],
-              actionForA: `Build >${fmtDur(medianDayAwake)} total awake time before bed`,
-              actionForB: `Keep total day awake under ${fmtDur(medianDayAwake)}`,
+              actionForA: `Build at least ${fmtDur(dayAwakeSplitTarget)} total awake time before bed`,
+              actionForB: `Keep total day awake under ${fmtDur(dayAwakeSplitTarget)}`,
               seedOffset: 121,
             },
           ]
@@ -913,8 +1263,12 @@ export function analyzeChildSleepTier1(
         groupBLabel: 'Home',
         isGroupA: (c) => (c.daySetting === undefined ? null : c.daySetting === 'daycare'),
         outcomes: ['waso', 'latency', 'carry', 'night_sleep'],
-        actionForA: 'Daycare days run smoother — use that schedule on weekends',
-        actionForB: 'Home days sleep better — buffer bedtime earlier after daycare',
+        actionForA: settingComparison?.napExplainsNightGap && !dcLongerNap
+          ? 'Longer home naps shift sleep from night into the afternoon'
+          : 'Daycare days run smoother — use that schedule on weekends',
+        actionForB: settingComparison?.napExplainsNightGap && dcLongerNap
+          ? 'Longer daycare naps trade 1-for-1 into shorter nights (same 24h total)'
+          : 'Home days run calmer — watch post-nap timing after daycare',
         seedOffset: 131,
       },
       {
@@ -1028,6 +1382,8 @@ export function analyzeChildSleepTier1(
       },
     ]
 
+    const ww2LatTest = bivariateTests.find((t) => t.id === 'ww2_room_to_latency')
+
     for (const gSpec of groupSpecs) {
       let bestComparison: SleepFactorComparison | null = null
 
@@ -1035,6 +1391,9 @@ export function analyzeChildSleepTier1(
         const outcome = OUTCOMES[gSpec.outcomes[oIdx]]
         const valsA: number[] = []
         const valsB: number[] = []
+        const resA: number[] = []
+        const resB: number[] = []
+
         for (const c of cycles) {
           const flag = gSpec.isGroupA(c)
           if (flag === null) continue
@@ -1042,6 +1401,20 @@ export function analyzeChildSleepTier1(
           if (y === null) continue
           if (flag) valsA.push(y)
           else valsB.push(y)
+
+          if (
+            outcome.id === 'latency' &&
+            gSpec.variableKey !== 'ww2_room_timing' &&
+            ww2LatTest &&
+            ww2LatTest.rho <= -0.5 &&
+            ww2LatTest.pValue < 0.05 &&
+            c.ww2ToRoomMin !== null
+          ) {
+            const residual =
+              y - (ww2LatTest.theilSenIntercept + ww2LatTest.theilSenSlope * c.ww2ToRoomMin)
+            if (flag) resA.push(residual)
+            else resB.push(residual)
+          }
         }
         if (valsA.length < 2 || valsB.length < 2) continue
         // Skip zero-variance outcome
@@ -1058,6 +1431,35 @@ export function analyzeChildSleepTier1(
         const ci = bootstrapGroupDiffCI(valsA, valsB, {
           seed: seedBase + gSpec.seedOffset + oIdx * 2 + 1,
         })
+
+        let isTimingConfounded = false
+        if (
+          outcome.id === 'latency' &&
+          gSpec.variableKey !== 'ww2_room_timing' &&
+          ww2LatTest &&
+          ww2LatTest.rho <= -0.5 &&
+          ww2LatTest.pValue < 0.05
+        ) {
+          if (resA.length < 2 || resB.length < 2) {
+            isTimingConfounded = true
+          } else {
+            const resDiff = (mean(resA) ?? 0) - (mean(resB) ?? 0)
+            const resPerm = permutationGroupDiffP(resA, resB, {
+              seed: seedBase + gSpec.seedOffset + oIdx * 2 + 50,
+            })
+            if (
+              Math.abs(resDiff) < 10 ||
+              Math.sign(resDiff) !== Math.sign(diffMean) ||
+              resPerm.pValue >= 0.15
+            ) {
+              isTimingConfounded = true
+            }
+          }
+        }
+
+        const isCollinearConfounded =
+          (gSpec.variableKey === 'active_day' && activeDayCollinearWithDaycare) ||
+          (gSpec.variableKey === 'daycare' && daycareCollinearWithActiveDay)
 
         const aIsBetter = outcome.lowerIsBetter ? meanA < meanB : meanA > meanB
         const minutesSaved = Math.round(Math.abs(diffMean))
@@ -1088,6 +1490,8 @@ export function analyzeChildSleepTier1(
           worseGroupLabel: aIsBetter ? gSpec.groupBLabel : gSpec.groupALabel,
           minutesSaved,
           actionHint: aIsBetter ? gSpec.actionForA : gSpec.actionForB,
+          isTimingConfounded,
+          isCollinearConfounded,
         }
 
         if (
@@ -1111,6 +1515,536 @@ export function analyzeChildSleepTier1(
     })
   }
 
+  // Tonight's Concrete Plan (adapts to today's nap / wake / sleep state)
+  let tonightPlan: TonightSleepPlan | null = null
+  const latestWithEvents =
+    [...cycles]
+      .reverse()
+      .find(
+        (c) =>
+          c.events.length > 0 ||
+          c.naps.length > 0 ||
+          c.morningWakeTs !== null ||
+          c.firstAsleepTs !== null,
+      ) ?? null
+
+  const total24hMed = sleepBudget.total24hSleepSummary.median
+  const nightMed = sleepBudget.nightSleepSummary.median
+  const nightMinObs = sleepBudget.nightSleepSummary.min
+  const nightMaxObs = sleepBudget.nightSleepSummary.max
+  const napNightTest = bivariateTests.find((t) => t.id === 'nap_dur_to_night_sleep')
+  const napNightStrongNeg =
+    napNightTest !== undefined && napNightTest.rho <= -0.35 && total24hMed !== null
+
+  const estimateNightMinForNap = (napMin: number | null): number | null => {
+    if (napMin !== null && napNightStrongNeg && total24hMed !== null) {
+      const rawEst = Math.round(total24hMed - napMin)
+      const lo = nightMinObs !== null ? nightMinObs - 30 : 360
+      const hi = nightMaxObs !== null ? nightMaxObs + 30 : 780
+      return Math.max(lo, Math.min(hi, rawEst))
+    }
+    return nightMed !== null ? Math.round(nightMed) : null
+  }
+
+  if (cycles.length > 0) {
+    const lastEvTs =
+      latestWithEvents && latestWithEvents.events.length > 0
+        ? latestWithEvents.events[latestWithEvents.events.length - 1].timestamp
+        : latestWithEvents?.firstAsleepTs ??
+          latestWithEvents?.lastNapEndTs ??
+          latestWithEvents?.morningWakeTs ??
+          null
+    const isFreshIncomplete =
+      latestWithEvents !== null &&
+      !latestWithEvents.isCompleteNight &&
+      (options?.nowMs === undefined ||
+        lastEvTs === null ||
+        (options.nowMs - lastEvTs) / 3_600_000 <= 20)
+
+    if (isFreshIncomplete && latestWithEvents && latestWithEvents.firstAsleepTs !== null) {
+      // Subcase A: Already fell asleep tonight
+      const asleepTs = latestWithEvents.firstAsleepTs
+      const todayNapMin = latestWithEvents.napCount > 0 ? latestWithEvents.totalNapMin : null
+      const estNight = estimateNightMinForNap(todayNapMin)
+      const awakeMin = latestWithEvents.totalDayAwakeMin
+      let statusTone: TonightSleepPlan['statusTone'] = 'neutral'
+      let statusNote: string | null = null
+      if (awakeMin !== null && wakingDriverThresholdMin !== null) {
+        if (awakeMin >= wakingDriverThresholdMin) {
+          statusTone = 'good'
+          statusNote = `${fmtDur(awakeMin)} day awake — clears her ${fmtDur(wakingDriverThresholdMin)} calm-night mark.`
+        } else {
+          statusTone = 'caution'
+          statusNote = `${fmtDur(awakeMin)} day awake (under ${fmtDur(wakingDriverThresholdMin)}) — higher chance of a night waking.`
+        }
+      }
+      tonightPlan = {
+        mode: 'already_asleep',
+        dateKey: latestWithEvents.dateKey,
+        headline: `Asleep ${fmtClockTs(asleepTs)}`,
+        subline: `${
+          latestWithEvents.onsetLatencyMin !== null
+            ? `Settled in ${latestWithEvents.onsetLatencyMin}m`
+            : 'Night sleep started'
+        }${todayNapMin !== null ? ` · ${fmtDur(todayNapMin)} nap today` : ''}`,
+        targetRoomStartTs: null,
+        targetRoomEndTs: null,
+        expectedAsleepTs: asleepTs,
+        expectedNightSleepMin: estNight,
+        expectedMorningWakeStartTs:
+          estNight !== null ? asleepTs + (estNight - 15) * 60_000 : null,
+        expectedMorningWakeEndTs:
+          estNight !== null ? asleepTs + (estNight + 15) * 60_000 : null,
+        todayNapMin,
+        todayMorningWakeTs: latestWithEvents.morningWakeTs,
+        projectedDayAwakeMin: awakeMin,
+        calmDayAwakeThresholdMin: wakingDriverThresholdMin,
+        statusTone,
+        statusNote,
+        contextBadge:
+          todayNapMin !== null
+            ? `${fmtDur(todayNapMin)}${latestWithEvents.daySetting ? ` ${latestWithEvents.daySetting}` : ''} nap`
+            : latestWithEvents.daySetting === 'daycare'
+              ? 'Daycare day'
+              : latestWithEvents.daySetting === 'home'
+                ? 'Home day'
+                : null,
+      }
+    } else if (
+      isFreshIncomplete &&
+      latestWithEvents &&
+      latestWithEvents.lastNapEndTs !== null &&
+      floorMedian !== null &&
+      optimalRoomEntryMin !== null &&
+      optimalRoomEntryMax !== null
+    ) {
+      // Subcase B: Nap ended today, planning bedtime tonight
+      const napEndTs = latestWithEvents.lastNapEndTs
+      const targetRoomStartTs = napEndTs + optimalRoomEntryMin * 60_000
+      const targetRoomEndTs = napEndTs + optimalRoomEntryMax * 60_000
+      const expectedAsleepTs = napEndTs + Math.round(floorMedian) * 60_000
+      const todayNapMin = latestWithEvents.totalNapMin
+      const estNight = estimateNightMinForNap(todayNapMin)
+      const midRoomTs = Math.round((targetRoomStartTs + targetRoomEndTs) / 2)
+      const projectedDayAwakeMin =
+        latestWithEvents.morningWakeTs !== null
+          ? diffMinutesTruncated(latestWithEvents.morningWakeTs, midRoomTs) - todayNapMin
+          : null
+
+      let statusTone: TonightSleepPlan['statusTone'] = 'good'
+      let statusNote: string | null = null
+      if (projectedDayAwakeMin !== null && wakingDriverThresholdMin !== null) {
+        if (projectedDayAwakeMin < wakingDriverThresholdMin) {
+          statusTone = 'caution'
+          statusNote = `Day awake hits ${fmtDur(projectedDayAwakeMin)} at room time — push toward ${fmtClockTs(targetRoomEndTs)} to clear ${fmtDur(wakingDriverThresholdMin)}+.`
+        } else if (estNight !== null && nightMed !== null && estNight <= nightMed - 20) {
+          statusTone = 'good'
+          statusNote = `${fmtDur(projectedDayAwakeMin)} day awake by room time (on track) · Long nap usually means ~${fmtDur(estNight)} night.`
+        } else if (estNight !== null && nightMed !== null && estNight >= nightMed + 25) {
+          statusTone = 'good'
+          statusNote = `Short nap boosts sleep pressure — expect an earlier bedtime & longer night (~${fmtDur(estNight)}).`
+        } else {
+          statusTone = 'good'
+          statusNote = `${fmtDur(projectedDayAwakeMin)} day awake by room time — clears her ${fmtDur(wakingDriverThresholdMin)} calm-night threshold.`
+        }
+      } else if (estNight !== null && nightMed !== null && estNight <= nightMed - 20) {
+        statusTone = 'neutral'
+        statusNote = `After a ${fmtDur(todayNapMin)} nap, expect ~${fmtDur(estNight)} night sleep.`
+      } else {
+        statusNote = `Usually falls asleep ~${fmtDur(floorMedian)} after her nap.`
+      }
+
+      tonightPlan = {
+        mode: 'live_post_nap',
+        dateKey: latestWithEvents.dateKey,
+        headline: `Room ${fmtClockTs(targetRoomStartTs)}–${fmtClockTs(targetRoomEndTs)}`,
+        subline: `Nap ended ${fmtClockTs(napEndTs)} · Expected asleep ~${fmtClockTs(expectedAsleepTs)}`,
+        targetRoomStartTs,
+        targetRoomEndTs,
+        expectedAsleepTs,
+        expectedNightSleepMin: estNight,
+        expectedMorningWakeStartTs:
+          estNight !== null ? expectedAsleepTs + (estNight - 15) * 60_000 : null,
+        expectedMorningWakeEndTs:
+          estNight !== null ? expectedAsleepTs + (estNight + 15) * 60_000 : null,
+        todayNapMin,
+        todayMorningWakeTs: latestWithEvents.morningWakeTs,
+        projectedDayAwakeMin,
+        calmDayAwakeThresholdMin: wakingDriverThresholdMin,
+        statusTone,
+        statusNote,
+        contextBadge: `${fmtDur(todayNapMin)}${latestWithEvents.daySetting ? ` ${latestWithEvents.daySetting}` : ''} nap`,
+      }
+    } else if (
+      isFreshIncomplete &&
+      latestWithEvents &&
+      latestWithEvents.morningWakeTs !== null
+    ) {
+      // Subcase C: Morning wake logged today, nap not finished yet
+      const estNight = nightMed !== null ? Math.round(nightMed) : null
+      tonightPlan = {
+        mode: 'live_no_nap_yet',
+        dateKey: latestWithEvents.dateKey,
+        headline:
+          optimalRoomEntryMin !== null && optimalRoomEntryMax !== null
+            ? `Aim ${fmtDur(optimalRoomEntryMin)}–${fmtDur(optimalRoomEntryMax)} after nap`
+            : wakingDriverThresholdMin !== null
+              ? `Build ${fmtDur(wakingDriverThresholdMin)}+ day awake`
+              : 'Tracking today’s sleep',
+        subline: `Up at ${fmtClockTs(latestWithEvents.morningWakeTs)}${
+          total24hMed !== null ? ` · 24h budget ~${fmtDur(total24hMed)}` : ''
+        }`,
+        targetRoomStartTs: null,
+        targetRoomEndTs: null,
+        expectedAsleepTs: null,
+        expectedNightSleepMin: estNight,
+        expectedMorningWakeStartTs: null,
+        expectedMorningWakeEndTs: null,
+        todayNapMin: null,
+        todayMorningWakeTs: latestWithEvents.morningWakeTs,
+        projectedDayAwakeMin: null,
+        calmDayAwakeThresholdMin: wakingDriverThresholdMin,
+        statusTone: 'neutral',
+        statusNote:
+          wakingDriverThresholdMin !== null
+            ? `Target ${fmtDur(wakingDriverThresholdMin)}+ total day awake before bedtime for calm nights.`
+            : null,
+        contextBadge:
+          latestWithEvents.daySetting === 'daycare'
+            ? 'Daycare day'
+            : latestWithEvents.daySetting === 'home'
+              ? 'Home day'
+              : null,
+      }
+    } else {
+      // Subcase D: General rule of thumb (no live incomplete cycle)
+      const estNight = nightMed !== null ? Math.round(nightMed) : null
+      tonightPlan = {
+        mode: 'general_guide',
+        dateKey: latestWithEvents?.dateKey ?? cycles[cycles.length - 1].dateKey,
+        headline:
+          optimalRoomEntryMin !== null && optimalRoomEntryMax !== null
+            ? `Aim ${fmtDur(optimalRoomEntryMin)}–${fmtDur(optimalRoomEntryMax)} after nap`
+            : wakingDriverThresholdMin !== null
+              ? `Build ${fmtDur(wakingDriverThresholdMin)}+ day awake`
+              : 'Building bedtime guide',
+        subline:
+          floorMedian !== null
+            ? `Usually asleep ~${fmtDur(floorMedian)} after nap${total24hMed !== null ? ` · 24h budget ~${fmtDur(total24hMed)}` : ''}`
+            : total24hMed !== null
+              ? `24h sleep averages ${fmtDur(total24hMed)}`
+              : null,
+        targetRoomStartTs: null,
+        targetRoomEndTs: null,
+        expectedAsleepTs: null,
+        expectedNightSleepMin: estNight,
+        expectedMorningWakeStartTs: null,
+        expectedMorningWakeEndTs: null,
+        todayNapMin: null,
+        todayMorningWakeTs: null,
+        projectedDayAwakeMin: null,
+        calmDayAwakeThresholdMin: wakingDriverThresholdMin,
+        statusTone: 'neutral',
+        statusNote:
+          wakingDriverThresholdMin !== null
+            ? `Calmest nights hit ${fmtDur(wakingDriverThresholdMin)}+ total day awake before bed.`
+            : null,
+        contextBadge: completed.length > 0 ? `${completed.length} nights` : null,
+      }
+    }
+  }
+
+  // Honest inventory of EVERY tracked sleep & day-state factor
+  const trackedFactors: TrackedFactorStatus[] = []
+  if (completed.length >= 5) {
+    const minMinority = completed.length >= 10 ? 3 : 2
+    const bivById = new Map(bivariateTests.map((t) => [t.id, t]))
+    const cmpByVar = new Map(factorComparisons.map((f) => [f.variableKey, f]))
+
+    // 1. Post-nap bedtime window
+    const ww2Lat = bivById.get('ww2_room_to_latency')
+    if (ww2Lat) {
+      trackedFactors.push({
+        id: 'ww2_room_timing',
+        label: 'Post-nap wake window',
+        status: ww2Lat.pValue < 0.05 ? 'strong' : ww2Lat.pValue < 0.15 ? 'promising' : 'steady',
+        badge:
+          ww2Lat.pValue < 0.15
+            ? `${ww2Lat.scaledEffect >= 0 ? '+' : ''}${Math.round(ww2Lat.scaledEffect)}m / +30m`
+            : 'Steady',
+        detail:
+          ww2Lat.pValue < 0.15 && optimalRoomEntryMin !== null && optimalRoomEntryMax !== null
+            ? `Typically falls asleep ~${fmtDur(floorMedian ?? 0)} post-nap. Entering ${fmtDur(optimalRoomEntryMin)}–${fmtDur(optimalRoomEntryMax)} post-nap speeds settling.`
+            : 'Room timing hasn’t strongly shifted bedtime settling speed.',
+      })
+    }
+
+    // 2. Daytime awake hours
+    const daBest =
+      [bivById.get('day_awake_sleep_to_waso'), bivById.get('day_awake_to_waso'), bivById.get('day_awake_to_longest_stretch')]
+        .filter((v): v is BivariateStatResult => v !== undefined)
+        .sort((a, b) => a.pValue - b.pValue)[0] ?? null
+    if (daBest) {
+      trackedFactors.push({
+        id: 'day_awake_total',
+        label: 'Total day awake hours',
+        status: daBest.pValue < 0.05 ? 'strong' : daBest.pValue < 0.15 ? 'promising' : 'steady',
+        badge:
+          daBest.pValue < 0.15
+            ? wakingDriverThresholdMin !== null
+              ? `${fmtDur(wakingDriverThresholdMin)}+ mark`
+              : `${daBest.scaledEffect >= 0 ? '+' : ''}${Math.round(daBest.scaledEffect)}m / +30m`
+            : 'Steady',
+        detail:
+          daBest.pValue < 0.15
+            ? wakingDriverThresholdMin !== null
+              ? `Nights with ≥${fmtDur(wakingDriverThresholdMin)} day awake average far calmer overnight sleep.`
+              : `More daytime awake time tracks with ${daBest.id === 'day_awake_to_longest_stretch' ? 'longer stretches' : 'less night awake time'}.`
+            : 'Daytime awake duration looks balanced across logged nights.',
+      })
+    }
+
+    // 3. Nap length & 24h budget
+    const napBest =
+      [bivById.get('nap_dur_to_night_sleep'), bivById.get('nap_dur_to_waso')]
+        .filter((v): v is BivariateStatResult => v !== undefined)
+        .sort((a, b) => a.pValue - b.pValue)[0] ?? null
+    if (napBest) {
+      trackedFactors.push({
+        id: 'nap_length',
+        label: 'Nap length & 24h budget',
+        status: napBest.pValue < 0.05 ? 'strong' : napBest.pValue < 0.15 ? 'promising' : 'steady',
+        badge:
+          napBest.pValue < 0.15 && total24hMed !== null
+            ? `~${fmtDur(total24hMed)} cap`
+            : 'Steady',
+        detail:
+          napBest.id === 'nap_dur_to_night_sleep' && napBest.pValue < 0.15 && total24hMed !== null
+            ? `Each +30m nap trades for ~${Math.abs(Math.round(napBest.scaledEffect))}m less night sleep around her ${fmtDur(total24hMed)} 24h total.`
+            : napBest.pValue < 0.15
+              ? `Nap duration shifts overnight awake time by ${napBest.scaledEffect >= 0 ? '+' : ''}${Math.round(napBest.scaledEffect)}m per +30m.`
+              : 'Nap duration hasn’t shifted night sleep duration yet.',
+      })
+    }
+
+    // 4. Morning wake time
+    const amBest =
+      [bivById.get('am_wake_to_waso'), bivById.get('am_wake_to_latency'), bivById.get('am_wake_to_24h_sleep')]
+        .filter((v): v is BivariateStatResult => v !== undefined)
+        .sort((a, b) => a.pValue - b.pValue)[0] ?? null
+    if (amBest) {
+      const amWakeMed = median(
+        completed.map((c) => c.morningWakeClockMin).filter((v): v is number => v !== null),
+      )
+      trackedFactors.push({
+        id: 'morning_wake',
+        label: 'Morning wake time',
+        status: amBest.pValue < 0.05 ? 'strong' : amBest.pValue < 0.15 ? 'promising' : 'steady',
+        badge:
+          amBest.pValue < 0.15 && amWakeMed !== null
+            ? `~${fmtMinFromNoonClock(amWakeMed - 12 * 60)}`
+            : 'Steady',
+        detail:
+          amBest.pValue < 0.15
+            ? 'Earlier/consistent morning wake-ups give her room to build enough daytime awake hours.'
+            : 'Morning wake shifts haven’t shown a clear sleep difference yet.',
+      })
+    }
+
+    // 5. Daycare vs. Home
+    const dcCmp = cmpByVar.get('daycare')
+    if (settingComparison) {
+      trackedFactors.push({
+        id: 'daycare',
+        label: 'Daycare vs. Home',
+        status: settingComparison.napExplainsNightGap
+          ? 'confounded'
+          : dcCmp && dcCmp.pValue < 0.05
+            ? 'strong'
+            : dcCmp && dcCmp.pValue < 0.15
+              ? 'promising'
+              : 'steady',
+        badge: settingComparison.napExplainsNightGap
+          ? 'Same 24h total'
+          : dcCmp && dcCmp.pValue < 0.15
+            ? `${dcCmp.lowerIsBetter ? '-' : '+'}${dcCmp.minutesSaved}m`
+            : 'Even',
+        detail: settingComparison.takeaway,
+      })
+    }
+
+    // 6. Active / outdoors day
+    const activeYes = cycles.filter((c) => c.activeDay === true).length
+    const activeNo = cycles.filter((c) => c.activeDay === false).length
+    const activeCmp = cmpByVar.get('active_day')
+    if (activeDayCollinearWithDaycare) {
+      trackedFactors.push({
+        id: 'active_day',
+        label: 'Outdoors / active day',
+        status: 'confounded',
+        badge: 'Matches setting',
+        detail: `Every logged outdoors day was Home and quiet day was Daycare (${activeYes} vs ${activeNo}n) — can’t separate from daycare naps yet.`,
+      })
+    } else if (Math.min(activeYes, activeNo) < minMinority) {
+      trackedFactors.push({
+        id: 'active_day',
+        label: 'Outdoors / active day',
+        status: 'needs_data',
+        badge: `${activeYes}y / ${activeNo}n`,
+        detail: `Need at least ${minMinority} nights of each (${activeYes} active, ${activeNo} quiet logged).`,
+      })
+    } else {
+      trackedFactors.push({
+        id: 'active_day',
+        label: 'Outdoors / active day',
+        status: activeCmp && activeCmp.pValue < 0.05 ? 'strong' : activeCmp && activeCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: activeCmp && activeCmp.pValue < 0.15 ? `${activeCmp.lowerIsBetter ? '-' : '+'}${activeCmp.minutesSaved}m` : 'No link yet',
+        detail: activeCmp && activeCmp.pValue < 0.15
+          ? `${activeCmp.betterGroupLabel}: ${fmtDur(activeCmp.betterGroupLabel === activeCmp.groupALabel ? activeCmp.groupAMean : activeCmp.groupBMean)} ${activeCmp.outcomeLabel}.`
+          : `No consistent difference across ${activeYes} active vs ${activeNo} quiet days.`,
+      })
+    }
+
+    // 7. Dinner intake
+    const dinCounts = {
+      little: cycles.filter((c) => c.dinnerIntake === 'little').length,
+      normal: cycles.filter((c) => c.dinnerIntake === 'normal').length,
+      well: cycles.filter((c) => c.dinnerIntake === 'well').length,
+    }
+    const populatedDinLevels = Object.values(dinCounts).filter((cnt) => cnt >= minMinority).length
+    const dinCmp = cmpByVar.get('dinner_well') ?? cmpByVar.get('dinner_little')
+    if (populatedDinLevels < 2) {
+      trackedFactors.push({
+        id: 'dinner',
+        label: 'Dinner intake',
+        status: 'needs_data',
+        badge: 'Needs variety',
+        detail: `${dinCounts.normal} normal, ${dinCounts.well} ate well, ${dinCounts.little} little — need ${minMinority}+ nights in at least 2 levels.`,
+      })
+    } else {
+      trackedFactors.push({
+        id: 'dinner',
+        label: 'Dinner intake',
+        status: dinCmp && dinCmp.pValue < 0.05 ? 'strong' : dinCmp && dinCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: dinCmp && dinCmp.pValue < 0.15 ? `${dinCmp.lowerIsBetter ? '-' : '+'}${dinCmp.minutesSaved}m` : 'No link yet',
+        detail: dinCmp && dinCmp.pValue < 0.15
+          ? `${dinCmp.betterGroupLabel} averaged ${fmtDur(dinCmp.betterGroupLabel === dinCmp.groupALabel ? dinCmp.groupAMean : dinCmp.groupBMean)} ${dinCmp.outcomeLabel}.`
+          : 'Dinner intake hasn’t separated good vs rough nights yet.',
+      })
+    }
+
+    // 8. Afternoon bath
+    const bathAft = cycles.filter((c) => c.bathTime === 'afternoon').length
+    const bathOther = cycles.filter((c) => c.bathTime === 'morning' || c.bathTime === 'none').length
+    const bathCmp = cmpByVar.get('bath_afternoon')
+    if (Math.min(bathAft, bathOther) < minMinority) {
+      trackedFactors.push({
+        id: 'bath_afternoon',
+        label: 'Afternoon bath',
+        status: 'needs_data',
+        badge: `${bathAft} PM bath${bathAft === 1 ? '' : 's'}`,
+        detail: `Only ${bathAft} afternoon bath${bathAft === 1 ? '' : 's'} logged vs ${bathOther} morning/none — need ${minMinority}+ to test.`,
+      })
+    } else {
+      trackedFactors.push({
+        id: 'bath_afternoon',
+        label: 'Afternoon bath',
+        status: bathCmp && bathCmp.pValue < 0.05 ? 'strong' : bathCmp && bathCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: bathCmp && bathCmp.pValue < 0.15 ? `${bathCmp.lowerIsBetter ? '-' : '+'}${bathCmp.minutesSaved}m` : 'No link yet',
+        detail: bathCmp && bathCmp.pValue < 0.15
+          ? `${bathCmp.betterGroupLabel} shifted ${bathCmp.outcomeLabel} by ${bathCmp.minutesSaved}m.`
+          : 'No clear difference from afternoon baths yet.',
+      })
+    }
+
+    // 9. Solo vs Walked bedtime
+    const soloCycles = cycles.filter((c) => c.firstAsleepCarried === false)
+    const walkedCycles = cycles.filter((c) => c.firstAsleepCarried === true)
+    const soloCmp = cmpByVar.get('bedtime_solo')
+    if (Math.min(soloCycles.length, walkedCycles.length) < minMinority) {
+      const soloLat = soloCycles[0]?.onsetLatencyMin
+      trackedFactors.push({
+        id: 'bedtime_solo',
+        label: 'Solo vs. walked bedtime',
+        status: 'needs_data',
+        badge: `${soloCycles.length} solo`,
+        detail:
+          soloCycles.length === 1 && soloLat !== null && soloLat !== undefined
+            ? `1 solo bedtime logged so far (fell asleep in ${soloLat}m) — need ${minMinority}+ solo nights to compare.`
+            : `${soloCycles.length} solo vs ${walkedCycles.length} walked nights logged — need ${minMinority}+ of each.`,
+      })
+    } else {
+      trackedFactors.push({
+        id: 'bedtime_solo',
+        label: 'Solo vs. walked bedtime',
+        status: soloCmp && soloCmp.pValue < 0.05 ? 'strong' : soloCmp && soloCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: soloCmp && soloCmp.pValue < 0.15 ? `${soloCmp.lowerIsBetter ? '-' : '+'}${soloCmp.minutesSaved}m` : 'No link yet',
+        detail: soloCmp && soloCmp.pValue < 0.15
+          ? `${soloCmp.betterGroupLabel} shifted ${soloCmp.outcomeLabel} by ${soloCmp.minutesSaved}m.`
+          : 'Solo vs walked onset looks similar overnight so far.',
+      })
+    }
+
+    // 10. Sick vs. Healthy
+    const sickCnt = cycles.filter((c) => c.isSick === true).length
+    const healthyCnt = cycles.filter((c) => c.isSick === false).length
+    const sickCmp = cmpByVar.get('sick')
+    if (Math.min(sickCnt, healthyCnt) < minMinority) {
+      trackedFactors.push({
+        id: 'sick',
+        label: 'Sick vs. Healthy',
+        status: 'needs_data',
+        badge: `${sickCnt} sick`,
+        detail:
+          sickCnt === 0
+            ? `All ${healthyCnt} logged nights marked healthy — no sick nights to compare.`
+            : `${sickCnt} sick vs ${healthyCnt} healthy nights — need ${minMinority}+ sick nights to compare.`,
+      })
+    } else {
+      trackedFactors.push({
+        id: 'sick',
+        label: 'Sick vs. Healthy',
+        status: sickCmp && sickCmp.pValue < 0.05 ? 'strong' : sickCmp && sickCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: sickCmp && sickCmp.pValue < 0.15 ? `${sickCmp.lowerIsBetter ? '-' : '+'}${sickCmp.minutesSaved}m` : 'Steady',
+        detail: sickCmp && sickCmp.pValue < 0.15
+          ? `${sickCmp.betterGroupLabel} vs ${sickCmp.worseGroupLabel}: ${sickCmp.minutesSaved}m ${sickCmp.outcomeLabel} difference.`
+          : 'No clear illness shift logged.',
+      })
+    }
+
+    // 11. Bedtime mood
+    const happyMoodCnt = cycles.filter((c) => c.bedtimeMood !== undefined && c.bedtimeMood >= 4).length
+    const fussyMoodCnt = cycles.filter((c) => c.bedtimeMood !== undefined && c.bedtimeMood <= 3).length
+    const moodCmp = cmpByVar.get('bedtime_mood')
+    if (Math.min(happyMoodCnt, fussyMoodCnt) < minMinority) {
+      trackedFactors.push({
+        id: 'bedtime_mood',
+        label: 'Bedtime mood',
+        status: 'needs_data',
+        badge: `${happyMoodCnt} happy (4–5)`,
+        detail: `Only ${happyMoodCnt} happy vs ${fussyMoodCnt} tired/calm bedtimes logged — need ${minMinority}+ of each.`,
+      })
+    } else if (moodCmp?.isTimingConfounded) {
+      trackedFactors.push({
+        id: 'bedtime_mood',
+        label: 'Bedtime mood',
+        status: 'confounded',
+        badge: 'Timing overlap',
+        detail: 'Difference disappeared once post-nap room timing was accounted for.',
+      })
+    } else {
+      trackedFactors.push({
+        id: 'bedtime_mood',
+        label: 'Bedtime mood',
+        status: moodCmp && moodCmp.pValue < 0.05 ? 'strong' : moodCmp && moodCmp.pValue < 0.15 ? 'promising' : 'steady',
+        badge: moodCmp && moodCmp.pValue < 0.15 ? `${moodCmp.lowerIsBetter ? '-' : '+'}${moodCmp.minutesSaved}m` : 'Steady',
+        detail: moodCmp && moodCmp.pValue < 0.15
+          ? `${moodCmp.betterGroupLabel} shifted ${moodCmp.outcomeLabel} by ${moodCmp.minutesSaved}m.`
+          : 'Bedtime mood hasn’t reliably shifted settling or night wakings.',
+      })
+    }
+  }
+
   return {
     completeNights: completed.length,
     totalCycles: cycles.length,
@@ -1124,6 +2058,13 @@ export function analyzeChildSleepTier1(
     factorComparisons,
     recommendations: [],
     insights: [],
+    recentTrend,
+    tonightPlan,
+    napNightBuckets,
+    settingComparison,
+    trackedFactors,
+    wakingDriverThresholdMin,
+    avgWakingsPerNight,
   }
 }
 

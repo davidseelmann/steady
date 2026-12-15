@@ -1,1535 +1,1918 @@
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, Clock, Sparkles } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react'
 import {
   formatMinutesAsDuration,
   formatTimestamp24h,
   type CanonicalSleepCycle,
-  type NightlyEffortPoint,
   type RigorousAnalyticsReport,
-  type SleepFactorComparison,
   type SleepPressurePoint,
   type SleepRecommendation,
+  type TrackedFactorStatus,
   type WakingClockDot,
 } from '../../domain/analytics'
-import { formatFriendlyDate } from '../../domain/dateUtils'
+import { formatFriendlyDate, getRecentDateKeys } from '../../domain/dateUtils'
+import { formatClockMinutes24h, formatNightMinutes24h } from '../../domain/sleepAnalytics'
 
 interface ChildSleepSectionProps {
   report: RigorousAnalyticsReport
   todayKey: string
+  onSelectNight?: (nightDateKey: string) => void
 }
 
-type DriverAxis = 'nap' | 'day_awake' | 'bedtime'
-type LeverTab = 'top' | 'all'
+type DriverTab = 'bedtime' | 'wakings' | 'total_sleep'
+type WakingSubview = 'drivers' | 'clock'
+type WakingMetric = 'day_awake' | 'morning_wake' | 'nap_length'
+type TotalSubview = 'daily_total' | 'schedule'
 
-function fmtDurOrDash(val: number | null): string {
-  return val !== null ? formatMinutesAsDuration(val) : '—'
+interface WakingDriverPoint {
+  dateKey: string
+  xVal: number
+  wasoMin: number
+  wakingCount: number
+  isSplitNight: boolean
 }
 
-function fmtPShort(p: number): string {
-  if (p < 0.001) return 'p<.001'
-  if (p < 0.01) return `p=${p.toFixed(3)}`
-  return `p=${p.toFixed(2)}`
+function formatMaybeDuration(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) return '—'
+  return formatMinutesAsDuration(Math.round(minutes))
 }
 
-function fmtMinFromNoon(m: number): string {
-  const total = (((12 * 60 + Math.round(m)) % 1440) + 1440) % 1440
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+function formatShortHourTick(minutes: number): string {
+  const h = minutes / 60
+  if (Math.abs(h - Math.round(h)) < 0.05) return `${Math.round(h)}h`
+  return `${h.toFixed(1)}h`
 }
 
-export function ChildSleepSection({ report, todayKey }: ChildSleepSectionProps) {
+function formatShortDateTick(dateKey: string): string {
+  const [, monthStr, dayStr] = dateKey.split('-')
+  return `${Number(monthStr)}/${Number(dayStr)}`
+}
+
+function pillarLabel(pillar?: SleepRecommendation['pillar']): string {
+  if (pillar === 'bedtime') return 'Bedtime'
+  if (pillar === 'wakings') return 'Night Wakings'
+  if (pillar === 'total_sleep') return 'Total Sleep'
+  if (pillar === 'routine') return 'Routine'
+  return 'Sleep'
+}
+
+function factorStatusLabel(status: TrackedFactorStatus['status']): string {
+  switch (status) {
+    case 'strong':
+      return 'Strong'
+    case 'promising':
+      return 'Promising'
+    case 'confounded':
+      return 'Overlaps'
+    case 'steady':
+      return 'Steady'
+    case 'needs_data':
+      return 'Need data'
+  }
+}
+
+function computeMedianNum(values: (number | null | undefined)[]): number | null {
+  const valid = values
+    .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v))
+    .sort((a, b) => a - b)
+  if (valid.length === 0) return null
+  const mid = Math.floor(valid.length / 2)
+  return valid.length % 2 === 1 ? valid[mid] : Math.round((valid[mid - 1] + valid[mid]) / 2)
+}
+
+export function ChildSleepSection({ report, todayKey, onSelectNight }: ChildSleepSectionProps) {
   const { childSleep, cycles } = report
   const {
+    tonightPlan,
+    recentTrend,
+    sleepBudget,
     sleepPressure,
     carryingBreakdown,
-    sleepBudget,
-    wakingClock,
-    effortSeries,
-    factorComparisons,
     recommendations,
+    wakingClock,
+    wakingDriverThresholdMin,
+    avgWakingsPerNight,
+    napNightBuckets,
+    settingComparison,
+    trackedFactors,
   } = childSleep
 
-  const [leverTab, setLeverTab] = useState<LeverTab>('top')
-  const [openRecMath, setOpenRecMath] = useState<Record<string, boolean>>({})
-  const [selectedFactorId, setSelectedFactorId] = useState<string | null>(null)
-  const [selectedPoint, setSelectedPoint] = useState<SleepPressurePoint | null>(null)
-  const [selectedWaking, setSelectedWaking] = useState<WakingClockDot | null>(null)
-  const [driverAxis, setDriverAxis] = useState<DriverAxis>('nap')
-  const [selectedDriverKey, setSelectedDriverKey] = useState<string | null>(null)
-  const [selectedEffortKey, setSelectedEffortKey] = useState<string | null>(null)
-  const [selectedCycleKey, setSelectedCycleKey] = useState<string | null>(null)
+  const [openRecIds, setOpenRecIds] = useState<Record<string, boolean>>({})
+  const [activeDriverTab, setActiveDriverTab] = useState<DriverTab>('bedtime')
+  const [wakingSubview, setWakingSubview] = useState<WakingSubview>('drivers')
+  const [wakingMetric, setWakingMetric] = useState<WakingMetric>('day_awake')
+  const [totalSubview, setTotalSubview] = useState<TotalSubview>('daily_total')
+  const [factorsOpen, setFactorsOpen] = useState(false)
 
-  const ww2LatTest = childSleep.bivariateTests.find((t) => t.id === 'ww2_room_to_latency')
-  const napWasoTest = childSleep.bivariateTests.find((t) => t.id === 'nap_dur_to_waso')
-  const dayAwakeWasoTest = childSleep.bivariateTests.find((t) => t.id === 'day_awake_to_waso')
-  const bedtimeWasoTest = childSleep.bivariateTests.find((t) => t.id === 'bedtime_clock_to_waso')
+  const [selectedBedtimeKey, setSelectedBedtimeKey] = useState<string | null>(null)
+  const [selectedWakingDriverKey, setSelectedWakingDriverKey] = useState<string | null>(null)
+  const [selectedClockDotId, setSelectedClockDotId] = useState<string | null>(null)
+  const [selectedDailyKey, setSelectedDailyKey] = useState<string | null>(null)
+  const [selectedScheduleKey, setSelectedScheduleKey] = useState<string | null>(null)
 
-  const toggleRecMath = (id: string) => {
-    setOpenRecMath((prev) => ({ ...prev, [id]: !prev[id] }))
+  const cycleByKey = useMemo(() => {
+    const map = new Map<string, CanonicalSleepCycle>()
+    for (const c of cycles) map.set(c.dateKey, c)
+    return map
+  }, [cycles])
+
+  const recentKeys14 = useMemo(() => getRecentDateKeys(todayKey, 14), [todayKey])
+
+  const recentCycles14 = useMemo(
+    () => recentKeys14.map((dateKey) => ({ dateKey, cycle: cycleByKey.get(dateKey) ?? null })),
+    [recentKeys14, cycleByKey],
+  )
+
+  const toggleRec = (id: string) => {
+    setOpenRecIds((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  // --- 1. Tonight's Game Plan Banner ---
-  const renderTonightPlan = () => {
-    const sp = sleepPressure
-    const target = sp.tonightTarget
-    const optMin = sp.optimalRoomEntryMin
-    const optMax = sp.optimalRoomEntryMax
-    const floorMed = sp.ww2ToSleepSummary.median
-    const topRec = recommendations[0] ?? null
+  const wakingDriverPoints = useMemo<WakingDriverPoint[]>(() => {
+    const complete = cycles.filter(
+      (c): c is CanonicalSleepCycle & { wasoMin: number } =>
+        c.isCompleteNight && c.wasoMin !== null,
+    )
+    const out: WakingDriverPoint[] = []
+    for (const c of complete) {
+      let xVal: number | null = null
+      if (wakingMetric === 'day_awake') {
+        xVal = c.totalDayAwakeMin ?? c.totalDayAwakeToSleepMin
+      } else if (wakingMetric === 'morning_wake') {
+        xVal = c.morningWakeClockMin
+      } else {
+        xVal = c.totalNapMin > 0 ? c.totalNapMin : null
+      }
+      if (xVal === null || !Number.isFinite(xVal)) continue
+      out.push({
+        dateKey: c.dateKey,
+        xVal,
+        wasoMin: c.wasoMin,
+        wakingCount: c.wakingCount ?? 0,
+        isSplitNight: Boolean(c.isSplitNight),
+      })
+    }
+    return out
+  }, [cycles, wakingMetric])
 
-    if (!target && optMin === null && !topRec) return null
+  if (childSleep.totalCycles === 0) {
+    return (
+      <section className="band" aria-label="Sleep analysis overview">
+        <div className="compact-empty-note">
+          Log your first night to unlock personalized sleep targets, patterns, and recommendations.
+        </div>
+      </section>
+    )
+  }
 
-    const hasLiveClock = Boolean(target && !target.alreadyAsleep)
-    const headline = hasLiveClock && target
-      ? `Room ${formatTimestamp24h(target.targetRoomStartTs)}–${formatTimestamp24h(target.targetRoomEndTs)}`
-      : optMin !== null && optMax !== null
-        ? `Aim ${formatMinutesAsDuration(optMin)}–${formatMinutesAsDuration(optMax)} after nap`
-        : topRec
-          ? topRec.action
-          : 'Building tonight’s target'
+  const selectedBedtimePt: SleepPressurePoint | null =
+    sleepPressure.points.find((p) => p.dateKey === selectedBedtimeKey) ?? null
 
-    const subline = hasLiveClock && target
-      ? `Nap ended ${formatTimestamp24h(target.lastNapEndTs)} · Expected asleep ~${formatTimestamp24h(target.predictedSleepFloorTs)}`
-      : floorMed !== null
-        ? `Usually asleep ~${formatMinutesAsDuration(floorMed)} post-nap · ${sleepBudget.splitNightOpportunityThresholdMin !== null ? `Cap 24h bed time <${formatMinutesAsDuration(sleepBudget.splitNightOpportunityThresholdMin)}` : `24h sleep avg ${fmtDurOrDash(sleepBudget.total24hSleepSummary.median)}`}`
+  const selectedWakingDriverPt: WakingDriverPoint | null =
+    wakingDriverPoints.find((p) => p.dateKey === selectedWakingDriverKey) ?? null
+
+  const selectedClockDot: WakingClockDot | null =
+    wakingClock.dots.find(
+      (d, idx) => `${d.dateKey}_${d.wokeMinFromNoon}_${idx}` === selectedClockDotId,
+    ) ?? null
+
+  const selectedDailyCycle = selectedDailyKey ? cycleByKey.get(selectedDailyKey) ?? null : null
+  const selectedScheduleCycle = selectedScheduleKey
+    ? cycleByKey.get(selectedScheduleKey) ?? null
+    : null
+
+  const strongOrPromisingCount = trackedFactors.filter(
+    (f) => f.status === 'strong' || f.status === 'promising',
+  ).length
+
+  // Bedtime scatter scales
+  const renderBedtimeChart = () => {
+    const pts = sleepPressure.points
+    if (pts.length === 0) {
+      return (
+        <div className="compact-empty-note">
+          Log nap end and bedtime room entry to chart how post-nap timing affects settling.
+        </div>
+      )
+    }
+
+    const left = 38
+    const right = 326
+    const top = 20
+    const bottom = 160
+    const plotW = right - left
+    const plotH = bottom - top
+
+    const optMin = sleepPressure.optimalRoomEntryMin
+    const optMax = sleepPressure.optimalRoomEntryMax
+    const floorMed = sleepPressure.ww2ToSleepSummary.median
+
+    const xValues = pts.map((p) => p.ww2ToRoomMin)
+    if (optMin !== null) xValues.push(optMin)
+    if (optMax !== null) xValues.push(optMax)
+    if (floorMed !== null) xValues.push(floorMed)
+
+    let xMin = Math.floor((Math.min(...xValues) - 15) / 30) * 30
+    let xMax = Math.ceil((Math.max(...xValues) + 15) / 30) * 30
+    if (xMax - xMin < 60) {
+      xMin -= 30
+      xMax += 30
+    }
+
+    const rawMaxY = Math.max(30, ...pts.map((p) => p.onsetLatencyMin))
+    const yMax = Math.max(60, Math.ceil((rawMaxY + 10) / 30) * 30)
+
+    const toX = (val: number) => left + ((val - xMin) / (xMax - xMin)) * plotW
+    const toY = (val: number) => bottom - (Math.max(0, Math.min(val, yMax)) / yMax) * plotH
+
+    const xTickStep = xMax - xMin > 150 ? 60 : 30
+    const xTicks: number[] = []
+    const firstTick = Math.ceil(xMin / xTickStep) * xTickStep
+    for (let t = firstTick; t <= xMax; t += xTickStep) xTicks.push(t)
+
+    const yTickStep = yMax <= 90 ? 30 : Math.ceil(yMax / 3 / 30) * 30
+    const yTicks: number[] = []
+    for (let t = 0; t <= yMax; t += yTickStep) yTicks.push(t)
+
+    const zoneX1 = optMin !== null ? Math.max(left, Math.min(right, toX(optMin))) : null
+    const zoneX2 = optMax !== null ? Math.max(left, Math.min(right, toX(optMax))) : null
+    const floorX =
+      floorMed !== null && floorMed >= xMin && floorMed <= xMax ? toX(floorMed) : null
+
+    return (
+      <>
+        <svg
+          className="chart-svg"
+          viewBox="0 0 340 190"
+          role="img"
+          aria-label="Post-nap wake before room versus time to fall asleep"
+        >
+          {zoneX1 !== null && zoneX2 !== null && (
+            <>
+              <rect
+                x={zoneX1}
+                y={top}
+                width={Math.max(2, zoneX2 - zoneX1)}
+                height={plotH}
+                fill="var(--restore-soft)"
+                opacity="0.75"
+                rx="3"
+              />
+              <text
+                x={(zoneX1 + zoneX2) / 2}
+                y={top - 6}
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="700"
+                fill="var(--restore-text)"
+              >
+                Sweet spot
+              </text>
+            </>
+          )}
+
+          {yTicks.map((tick) => {
+            const y = toY(tick)
+            return (
+              <g key={tick}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={right}
+                  y2={y}
+                  stroke={tick === 0 ? 'var(--rule-strong)' : 'var(--rule)'}
+                  strokeWidth="1"
+                />
+                <text
+                  x={left - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {tick}m
+                </text>
+              </g>
+            )
+          })}
+
+          {floorX !== null && (
+            <>
+              <line
+                x1={floorX}
+                y1={top}
+                x2={floorX}
+                y2={bottom}
+                stroke="var(--ink-muted)"
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={floorX > right - 42 ? floorX - 4 : floorX + 4}
+                y={top + 10}
+                textAnchor={floorX > right - 42 ? 'end' : 'start'}
+                fontSize="8.5"
+                fontWeight="600"
+                fill="var(--ink-muted)"
+              >
+                Floor {formatMinutesAsDuration(Math.round(floorMed!))}
+              </text>
+            </>
+          )}
+
+          {xTicks.map((tick) => {
+            const x = toX(tick)
+            return (
+              <g key={tick}>
+                <line x1={x} y1={bottom} x2={x} y2={bottom + 4} stroke="var(--rule-strong)" />
+                <text
+                  x={x}
+                  y={bottom + 15}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {formatShortHourTick(tick)}
+                </text>
+              </g>
+            )
+          })}
+
+          {pts.map((pt) => {
+            const cx = toX(pt.ww2ToRoomMin)
+            const cy = toY(pt.onsetLatencyMin)
+            const selected = selectedBedtimeKey === pt.dateKey
+            const dotColor =
+              pt.onsetLatencyMin <= 30
+                ? 'var(--restore-solid)'
+                : pt.onsetLatencyMin >= 55
+                  ? 'var(--danger-solid)'
+                  : 'var(--sleep-solid)'
+            return (
+              <g
+                key={pt.dateKey}
+                role="button"
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+                aria-label={`${formatFriendlyDate(pt.dateKey, todayKey)}: ${formatMinutesAsDuration(pt.ww2ToRoomMin)} after nap, ${formatMinutesAsDuration(pt.onsetLatencyMin)} to sleep`}
+                onClick={() =>
+                  setSelectedBedtimeKey((prev) => (prev === pt.dateKey ? null : pt.dateKey))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedBedtimeKey((prev) => (prev === pt.dateKey ? null : pt.dateKey))
+                  }
+                }}
+              >
+                {selected && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={8.5}
+                    fill="none"
+                    stroke="var(--ink-primary)"
+                    strokeWidth="2"
+                  />
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={selected ? 6.2 : 5}
+                  fill={dotColor}
+                  opacity={pt.isCompleteNight ? 0.92 : 0.65}
+                  stroke="var(--bg-elevated)"
+                  strokeWidth="1.2"
+                />
+                <circle cx={cx} cy={cy} r={14} fill="transparent" />
+              </g>
+            )
+          })}
+        </svg>
+
+        <div className="heatmap-legend">
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--restore-solid)' }} />
+            Calm (&le;30m)
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--sleep-solid)' }} />
+            31–54m
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--danger-solid)' }} />
+            Long (55m+)
+          </span>
+        </div>
+
+        {selectedBedtimePt && (
+          <div className="inline-callout banner-surface">
+            <div className="inline-callout-main">
+              <strong>{formatFriendlyDate(selectedBedtimePt.dateKey, todayKey)}</strong> · Entered{' '}
+              {formatMinutesAsDuration(selectedBedtimePt.ww2ToRoomMin)} after nap · Settled in{' '}
+              {formatMinutesAsDuration(selectedBedtimePt.onsetLatencyMin)}
+              {selectedBedtimePt.bedtimeCarryMin > 0
+                ? ` (${formatMinutesAsDuration(selectedBedtimePt.bedtimeCarryMin)} walk/carry)`
+                : ' (calm settle)'}
+            </div>
+            {onSelectNight && (
+              <button
+                type="button"
+                className="callout-open-btn"
+                onClick={() => onSelectNight(selectedBedtimePt.dateKey)}
+              >
+                Open <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {carryingBreakdown.bedtimeSampleCount > 0 && (
+          <div className="bedtime-split-strip">
+            <div className="bedtime-split-item">
+              <span className="bedtime-split-lbl">Median settle</span>
+              <span className="bedtime-split-val mono-num">
+                {formatMaybeDuration(carryingBreakdown.bedtimeMedianLatencyMin)}
+              </span>
+            </div>
+            <div className="bedtime-split-item">
+              <span className="bedtime-split-lbl">Wait in bed</span>
+              <span className="bedtime-split-val mono-num">
+                {formatMaybeDuration(carryingBreakdown.bedtimeMedianWaitMin)}
+              </span>
+            </div>
+            <div className="bedtime-split-item">
+              <span className="bedtime-split-lbl">Walk / carry</span>
+              <span className="bedtime-split-val mono-num">
+                {formatMaybeDuration(carryingBreakdown.bedtimeMedianCarryMin)}
+              </span>
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  // Night Wakings — Drivers SVG scatter
+  const renderWakingDriversChart = () => {
+    const pts = wakingDriverPoints
+    if (pts.length === 0) {
+      return (
+        <div className="compact-empty-note">
+          Complete nights with overnight wake tracking will appear here.
+        </div>
+      )
+    }
+
+    const left = 38
+    const right = 326
+    const top = 20
+    const bottom = 160
+    const plotW = right - left
+    const plotH = bottom - top
+
+    const xVals = pts.map((p) => p.xVal)
+    if (wakingMetric === 'day_awake' && wakingDriverThresholdMin !== null) {
+      xVals.push(wakingDriverThresholdMin)
+    }
+
+    const tickStep = wakingMetric === 'morning_wake' ? 30 : 60
+    let xMin = Math.floor((Math.min(...xVals) - 15) / tickStep) * tickStep
+    let xMax = Math.ceil((Math.max(...xVals) + 15) / tickStep) * tickStep
+    if (wakingMetric === 'nap_length') xMin = Math.max(0, xMin)
+    if (xMax - xMin < tickStep) xMax = xMin + tickStep
+
+    const rawMaxY = Math.max(30, ...pts.map((p) => p.wasoMin))
+    const yMax = Math.max(60, Math.ceil((rawMaxY + 10) / 30) * 30)
+
+    const toX = (val: number) => left + ((val - xMin) / (xMax - xMin)) * plotW
+    const toY = (val: number) => bottom - (Math.max(0, Math.min(val, yMax)) / yMax) * plotH
+
+    const xTickStep =
+      xMax - xMin > tickStep * 4
+        ? tickStep * 2
+        : wakingMetric === 'morning_wake' && xMax - xMin > 120
+          ? 60
+          : tickStep
+    const xTicks: number[] = []
+    for (
+      let t = Math.ceil(xMin / xTickStep) * xTickStep;
+      t <= xMax;
+      t += xTickStep
+    ) {
+      xTicks.push(t)
+    }
+
+    const yTickStep = yMax <= 90 ? 30 : Math.ceil(yMax / 3 / 30) * 30
+    const yTicks: number[] = []
+    for (let t = 0; t <= yMax; t += yTickStep) yTicks.push(t)
+
+    const calmStart =
+      wakingMetric === 'day_awake' && wakingDriverThresholdMin !== null
+        ? Math.max(left, Math.min(right, toX(wakingDriverThresholdMin)))
         : null
 
+    const formatXTick = (val: number) => {
+      if (wakingMetric === 'morning_wake') return formatClockMinutes24h(val)
+      return formatShortHourTick(val)
+    }
+
+    const formatXDetail = (val: number) => {
+      if (wakingMetric === 'day_awake') return `${formatMinutesAsDuration(Math.round(val))} day awake`
+      if (wakingMetric === 'morning_wake') return `Woke ${formatClockMinutes24h(val)}`
+      return `${formatMinutesAsDuration(Math.round(val))} nap`
+    }
+
     return (
-      <div className="tonight-plan-card" role="region" aria-label="Tonight's sleep plan">
-        <div className="tonight-plan-top">
-          <span className="tonight-plan-kicker">
-            <Clock size={13} />
-            <span>{hasLiveClock ? 'Tonight’s Window' : 'Bedtime Target'}</span>
-          </span>
-          {topRec && (
-            <span className={`p-chip ${topRec.tier === 'solid' ? 'solid' : 'promising'} mono-num`}>
-              {topRec.impactBadge}
-            </span>
+      <>
+        <svg
+          className="chart-svg"
+          viewBox="0 0 340 190"
+          role="img"
+          aria-label="Daytime sleep driver versus overnight awake minutes"
+        >
+          {calmStart !== null && right > calmStart + 6 && (
+            <>
+              <rect
+                x={calmStart}
+                y={top}
+                width={right - calmStart}
+                height={plotH}
+                fill="var(--restore-soft)"
+                opacity="0.65"
+                rx="3"
+              />
+              <text
+                x={(calmStart + right) / 2}
+                y={top - 6}
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="700"
+                fill="var(--restore-text)"
+              >
+                Calm zone
+              </text>
+            </>
           )}
+
+          {yTicks.map((tick) => {
+            const y = toY(tick)
+            return (
+              <g key={tick}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={right}
+                  y2={y}
+                  stroke={tick === 0 ? 'var(--rule-strong)' : 'var(--rule)'}
+                  strokeWidth="1"
+                />
+                <text
+                  x={left - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {tick}m
+                </text>
+              </g>
+            )
+          })}
+
+          {xTicks.map((tick) => {
+            const x = toX(tick)
+            return (
+              <g key={tick}>
+                <line x1={x} y1={bottom} x2={x} y2={bottom + 4} stroke="var(--rule-strong)" />
+                <text
+                  x={x}
+                  y={bottom + 15}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {formatXTick(tick)}
+                </text>
+              </g>
+            )
+          })}
+
+          {pts.map((pt) => {
+            const cx = toX(pt.xVal)
+            const cy = toY(pt.wasoMin)
+            const selected = selectedWakingDriverKey === pt.dateKey
+            const dotColor = pt.isSplitNight
+              ? 'var(--danger-solid)'
+              : pt.wasoMin <= 15
+                ? 'var(--restore-solid)'
+                : 'var(--sleep-solid)'
+            return (
+              <g
+                key={pt.dateKey}
+                role="button"
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+                aria-label={`${formatFriendlyDate(pt.dateKey, todayKey)}: ${formatXDetail(pt.xVal)}, ${formatMinutesAsDuration(pt.wasoMin)} night awake`}
+                onClick={() =>
+                  setSelectedWakingDriverKey((prev) =>
+                    prev === pt.dateKey ? null : pt.dateKey,
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedWakingDriverKey((prev) =>
+                      prev === pt.dateKey ? null : pt.dateKey,
+                    )
+                  }
+                }}
+              >
+                {selected && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={8.5}
+                    fill="none"
+                    stroke="var(--ink-primary)"
+                    strokeWidth="2"
+                  />
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={selected ? 6.2 : 5}
+                  fill={dotColor}
+                  opacity={0.92}
+                  stroke="var(--bg-elevated)"
+                  strokeWidth="1.2"
+                />
+                <circle cx={cx} cy={cy} r={14} fill="transparent" />
+              </g>
+            )
+          })}
+        </svg>
+
+        <div className="heatmap-legend">
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--restore-solid)' }} />
+            Calm (&le;15m)
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--sleep-solid)' }} />
+            Brief waking
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--danger-solid)' }} />
+            Split night (45m+)
+          </span>
         </div>
-        <div className="tonight-plan-headline mono-num">{headline}</div>
-        {subline && <div className="tonight-plan-sub">{subline}</div>}
-      </div>
+
+        {selectedWakingDriverPt && (
+          <div className="inline-callout banner-surface">
+            <div className="inline-callout-main">
+              <strong>{formatFriendlyDate(selectedWakingDriverPt.dateKey, todayKey)}</strong> ·{' '}
+              {formatXDetail(selectedWakingDriverPt.xVal)} · Night awake{' '}
+              {formatMinutesAsDuration(selectedWakingDriverPt.wasoMin)} (
+              {selectedWakingDriverPt.wakingCount} wake
+              {selectedWakingDriverPt.wakingCount === 1 ? '' : 's'}
+              {selectedWakingDriverPt.isSplitNight ? ', split night' : ''})
+            </div>
+            {onSelectNight && (
+              <button
+                type="button"
+                className="callout-open-btn"
+                onClick={() => onSelectNight(selectedWakingDriverPt.dateKey)}
+              >
+                Open <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </>
     )
   }
 
-  // --- 2. Low-p Recommendations & All Tested Factors Tornado ---
-  const renderLeversSection = () => {
-    if (childSleep.completeNights < 5) return null
+  // Night Wakings — Clock SVG scatter
+  const renderWakingClockChart = () => {
+    const dots = wakingClock.dots
+    if (dots.length === 0) {
+      return (
+        <div className="compact-empty-note">
+          No overnight wakings logged across {wakingClock.completeNights} complete nights.
+        </div>
+      )
+    }
 
-    const maxMinutesSaved = Math.max(
-      25,
-      ...factorComparisons.map((f) => f.minutesSaved),
-    )
+    const left = 38
+    const right = 326
+    const top = 16
+    const bottom = 148
+    const plotW = right - left
+    const plotH = bottom - top
 
-    const activeFactor: SleepFactorComparison | null = selectedFactorId
-      ? factorComparisons.find((f) => f.id === selectedFactorId) ?? null
-      : null
+    const xMin = 480 // 20:00
+    const xMax = 1080 // 06:00
+    const rawMaxY = Math.max(30, ...dots.map((d) => d.wasoMin))
+    const yMax = Math.max(60, Math.ceil((rawMaxY + 10) / 30) * 30)
+
+    const toX = (minFromNoon: number) =>
+      left + ((Math.max(xMin, Math.min(xMax, minFromNoon)) - xMin) / (xMax - xMin)) * plotW
+    const toY = (val: number) => bottom - (Math.max(0, Math.min(val, yMax)) / yMax) * plotH
+
+    const maxBucketWaso = Math.max(1, ...wakingClock.buckets.map((b) => b.totalWasoMin))
+    const xTicks = [480, 600, 720, 840, 960, 1080]
+    const yTickStep = yMax <= 90 ? 30 : Math.ceil(yMax / 3 / 30) * 30
+    const yTicks: number[] = []
+    for (let t = 0; t <= yMax; t += yTickStep) yTicks.push(t)
 
     return (
-      <div className="subpanel-block">
-        <div className="section-header section-header-center">
-          <h3 className="section-kicker">What Actually Moves the Needle</h3>
-          {factorComparisons.length > 0 && (
-            <div className="mini-seg" role="tablist" aria-label="Levers view">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={leverTab === 'top'}
-                className={`mini-seg-btn ${leverTab === 'top' ? 'active' : ''}`}
-                onClick={() => setLeverTab('top')}
+      <>
+        <svg
+          className="chart-svg"
+          viewBox="0 0 340 175"
+          role="img"
+          aria-label="Overnight waking clock distribution from 20:00 to 06:00"
+        >
+          {wakingClock.buckets.map((b) => {
+            const startMin = b.hourFromNoon * 60
+            if (startMin < xMin || startMin >= xMax || b.totalWasoMin === 0) return null
+            const bx1 = toX(startMin)
+            const bx2 = toX(Math.min(xMax, startMin + 60))
+            const barH = Math.max(4, (b.totalWasoMin / maxBucketWaso) * (plotH * 0.45))
+            return (
+              <rect
+                key={b.hourFromNoon}
+                x={bx1 + 1}
+                y={bottom - barH}
+                width={Math.max(4, bx2 - bx1 - 2)}
+                height={barH}
+                fill="var(--sleep-soft)"
+                opacity="0.7"
+                rx="2"
+              />
+            )
+          })}
+
+          {yTicks.map((tick) => {
+            const y = toY(tick)
+            return (
+              <g key={tick}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={right}
+                  y2={y}
+                  stroke={tick === 0 ? 'var(--rule-strong)' : 'var(--rule)'}
+                  strokeWidth="1"
+                />
+                <text
+                  x={left - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {tick}m
+                </text>
+              </g>
+            )
+          })}
+
+          {xTicks.map((tick) => {
+            const x = toX(tick)
+            return (
+              <g key={tick}>
+                <line x1={x} y1={bottom} x2={x} y2={bottom + 4} stroke="var(--rule-strong)" />
+                <text
+                  x={x}
+                  y={bottom + 15}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill="var(--ink-muted)"
+                >
+                  {formatNightMinutes24h(tick)}
+                </text>
+              </g>
+            )
+          })}
+
+          {dots.map((dot, idx) => {
+            const dotId = `${dot.dateKey}_${dot.wokeMinFromNoon}_${idx}`
+            const cx = toX(dot.wokeMinFromNoon)
+            const cy = toY(dot.wasoMin)
+            const selected = selectedClockDotId === dotId
+            const dotColor = dot.isSplit
+              ? 'var(--danger-solid)'
+              : dot.solo
+                ? 'var(--restore-solid)'
+                : 'var(--sleep-solid)'
+            return (
+              <g
+                key={dotId}
+                role="button"
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+                aria-label={`${formatFriendlyDate(dot.dateKey, todayKey)}: woke ${dot.clockLabel}, awake ${formatMinutesAsDuration(dot.wasoMin)}`}
+                onClick={() => setSelectedClockDotId((prev) => (prev === dotId ? null : dotId))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedClockDotId((prev) => (prev === dotId ? null : dotId))
+                  }
+                }}
               >
-                Top ({recommendations.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={leverTab === 'all'}
-                className={`mini-seg-btn ${leverTab === 'all' ? 'active' : ''}`}
-                onClick={() => setLeverTab('all')}
-              >
-                All ({factorComparisons.length})
-              </button>
-            </div>
-          )}
+                {selected && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={8.5}
+                    fill="none"
+                    stroke="var(--ink-primary)"
+                    strokeWidth="2"
+                  />
+                )}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={selected ? 6.2 : 5}
+                  fill={dotColor}
+                  opacity={0.92}
+                  stroke="var(--bg-elevated)"
+                  strokeWidth="1.2"
+                />
+                <circle cx={cx} cy={cy} r={14} fill="transparent" />
+              </g>
+            )
+          })}
+        </svg>
+
+        <div className="heatmap-legend">
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--restore-solid)' }} />
+            Self-settled
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--sleep-solid)' }} />
+            Walk/carried
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--danger-solid)' }} />
+            Split (45m+)
+          </span>
         </div>
 
-        {leverTab === 'top' ? (
-          recommendations.length === 0 ? (
+        {selectedClockDot && (
+          <div className="inline-callout banner-surface">
+            <div className="inline-callout-main">
+              <strong>{formatFriendlyDate(selectedClockDot.dateKey, todayKey)}</strong> · Woke{' '}
+              {selectedClockDot.clockLabel} · Awake{' '}
+              {formatMinutesAsDuration(selectedClockDot.wasoMin)} ·{' '}
+              {selectedClockDot.solo
+                ? 'Self-settled'
+                : `Carry ${formatMinutesAsDuration(selectedClockDot.carryMin)}`}
+            </div>
+            {onSelectNight && (
+              <button
+                type="button"
+                className="callout-open-btn"
+                onClick={() => onSelectNight(selectedClockDot.dateKey)}
+              >
+                Open <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  // Total Sleep — Daily Total 14d Stacked Bar Chart
+  const renderDailyTotalChart = () => {
+    const left = 36
+    const right = 328
+    const top = 16
+    const bottom = 158
+    const plotW = right - left
+    const plotH = bottom - top
+    const colW = plotW / recentCycles14.length
+    const barW = Math.min(14, Math.max(9, colW - 6))
+
+    const budgetMin = sleepBudget.total24hSleepSummary.median
+    const maxDataMin = recentCycles14.reduce((mx, { cycle }) => {
+      if (!cycle) return mx
+      const sum = (cycle.nightSleepMin ?? 0) + cycle.totalNapMin + (cycle.wasoMin ?? 0)
+      return Math.max(mx, sum)
+    }, 0)
+    const yMax = Math.max(
+      780,
+      Math.ceil((Math.max(maxDataMin, budgetMin ?? 0) + 60) / 120) * 120,
+    )
+
+    const toY = (val: number) => bottom - (Math.max(0, Math.min(val, yMax)) / yMax) * plotH
+    const yTicks = [0, 240, 480, 720]
+    if (yMax >= 840) yTicks.push(840)
+
+    const budgetY = budgetMin !== null ? toY(budgetMin) : null
+
+    return (
+      <>
+        <svg
+          className="chart-svg"
+          viewBox="0 0 340 185"
+          role="img"
+          aria-label="14-day daily sleep breakdown showing night sleep, naps, and overnight awake time"
+        >
+          {yTicks.map((tick) => {
+            const y = toY(tick)
+            return (
+              <g key={tick}>
+                <line
+                  x1={left}
+                  y1={y}
+                  x2={right}
+                  y2={y}
+                  stroke={tick === 0 ? 'var(--rule-strong)' : 'var(--rule)'}
+                  strokeWidth="1"
+                />
+                <text
+                  x={left - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9.5"
+                  fill="var(--ink-muted)"
+                >
+                  {Math.round(tick / 60)}h
+                </text>
+              </g>
+            )
+          })}
+
+          {budgetY !== null && (
+            <>
+              <line
+                x1={left}
+                y1={budgetY}
+                x2={right}
+                y2={budgetY}
+                stroke="var(--ink-secondary)"
+                strokeWidth="1.2"
+                strokeDasharray="4 3"
+              />
+              <rect
+                x={right - 84}
+                y={budgetY - 13}
+                width={84}
+                height={12}
+                rx={3}
+                fill="var(--bg-elevated)"
+                opacity="0.92"
+              />
+              <text
+                x={right - 3}
+                y={budgetY - 4}
+                textAnchor="end"
+                fontSize="8.5"
+                fontWeight="600"
+                fill="var(--ink-secondary)"
+              >
+                Budget {formatMinutesAsDuration(Math.round(budgetMin!))}
+              </text>
+            </>
+          )}
+
+          {recentCycles14.map(({ dateKey, cycle }, idx) => {
+            const cx = left + idx * colW + colW / 2
+            const bx = cx - barW / 2
+            const night = cycle?.nightSleepMin ?? 0
+            const nap = cycle?.totalNapMin ?? 0
+            const waso = cycle?.wasoMin ?? 0
+            const hasBar = Boolean(cycle && (night > 0 || nap > 0))
+            const selected = selectedDailyKey === dateKey
+
+            const yNightTop = toY(night)
+            const hNight = bottom - yNightTop
+            const yNapTop = toY(night + nap)
+            const hNap = yNightTop - yNapTop
+            const yWasoTop = toY(night + nap + waso)
+            const hWaso = yNapTop - yWasoTop
+
+            const showDateTick = idx === 0 || idx === 4 || idx === 9 || idx === 13
+
+            return (
+              <g
+                key={dateKey}
+                role="button"
+                tabIndex={0}
+                style={{ cursor: cycle ? 'pointer' : 'default' }}
+                aria-label={`${formatFriendlyDate(dateKey, todayKey)}${cycle ? `: ${formatMinutesAsDuration(night + nap)} sleep` : ': no data'}`}
+                onClick={() => {
+                  if (!cycle) return
+                  setSelectedDailyKey((prev) => (prev === dateKey ? null : dateKey))
+                }}
+                onKeyDown={(e) => {
+                  if (!cycle) return
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedDailyKey((prev) => (prev === dateKey ? null : dateKey))
+                  }
+                }}
+              >
+                {selected && (
+                  <rect
+                    x={bx - 2}
+                    y={top}
+                    width={barW + 4}
+                    height={plotH}
+                    fill="var(--bg-subtle)"
+                    stroke="var(--ink-primary)"
+                    strokeWidth="1"
+                    rx="3"
+                  />
+                )}
+                {hasBar ? (
+                  <>
+                    {night > 0 && (
+                      <rect
+                        x={bx}
+                        y={yNightTop}
+                        width={barW}
+                        height={Math.max(1, hNight)}
+                        fill="var(--sleep-solid)"
+                        rx="2"
+                      />
+                    )}
+                    {nap > 0 && (
+                      <rect
+                        x={bx}
+                        y={yNapTop}
+                        width={barW}
+                        height={Math.max(2, hNap)}
+                        fill="var(--restore-solid)"
+                        rx="2"
+                      />
+                    )}
+                    {waso > 0 && (
+                      <rect
+                        x={bx}
+                        y={yWasoTop}
+                        width={barW}
+                        height={Math.max(1.5, hWaso)}
+                        fill="var(--danger-solid)"
+                        rx="1.5"
+                      />
+                    )}
+                  </>
+                ) : (
+                  <line
+                    x1={bx + 2}
+                    y1={bottom - 3}
+                    x2={bx + barW - 2}
+                    y2={bottom - 3}
+                    stroke="var(--rule-strong)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                )}
+                {showDateTick && (
+                  <text
+                    x={cx}
+                    y={bottom + 15}
+                    textAnchor="middle"
+                    fontSize="9"
+                    fill="var(--ink-muted)"
+                  >
+                    {dateKey === todayKey ? 'Today' : formatShortDateTick(dateKey)}
+                  </text>
+                )}
+                <rect x={left + idx * colW} y={top} width={colW} height={plotH} fill="transparent" />
+              </g>
+            )
+          })}
+        </svg>
+
+        <div className="heatmap-legend">
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--sleep-solid)' }} />
+            Night
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--restore-solid)' }} />
+            Nap
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--danger-solid)' }} />
+            Night awake
+          </span>
+        </div>
+
+        {selectedDailyCycle && (
+          <div className="inline-callout banner-surface">
+            <div className="inline-callout-main">
+              <strong>{formatFriendlyDate(selectedDailyCycle.dateKey, todayKey)}</strong> ·{' '}
+              {selectedDailyCycle.nightSleepMin !== null
+                ? `Total ${formatMinutesAsDuration(selectedDailyCycle.nightSleepMin + selectedDailyCycle.totalNapMin)}`
+                : 'In progress'}{' '}
+              (Night {formatMaybeDuration(selectedDailyCycle.nightSleepMin)} · Nap{' '}
+              {formatMinutesAsDuration(selectedDailyCycle.totalNapMin)} · Awake{' '}
+              {formatMaybeDuration(selectedDailyCycle.wasoMin)})
+              {selectedDailyCycle.daySetting
+                ? ` · ${selectedDailyCycle.daySetting === 'daycare' ? 'Daycare' : 'Home'}`
+                : ''}
+            </div>
+            {onSelectNight && (
+              <button
+                type="button"
+                className="callout-open-btn"
+                onClick={() => onSelectNight(selectedDailyCycle.dateKey)}
+              >
+                Open <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  // Total Sleep — Schedule 14d Vertical Timeline from CanonicalSleepCycle
+  const renderScheduleChart = () => {
+    const left = 40
+    const right = 328
+    const top = 14
+    const bottom = 178
+    const plotW = right - left
+    const plotH = bottom - top
+    const colW = plotW / recentCycles14.length
+    const segW = Math.min(11, Math.max(7, colW - 8))
+
+    const yMin = 390 // 18:30
+    const yMax = 1260 // 09:00
+    const toY = (minFromNoon: number) =>
+      top + ((Math.max(yMin, Math.min(yMax, minFromNoon)) - yMin) / (yMax - yMin)) * plotH
+
+    const yTicks = [480, 600, 720, 840, 960, 1080, 1200]
+    const medAsleep = computeMedianNum(
+      recentCycles14.map((item) =>
+        item.cycle?.isCompleteNight ? item.cycle.firstAsleepMinFromNoon : null,
+      ),
+    )
+    const medWake = computeMedianNum(
+      recentCycles14.map((item) =>
+        item.cycle?.isCompleteNight ? item.cycle.nextMorningWakeMinFromNoon : null,
+      ),
+    )
+
+    return (
+      <>
+        <svg
+          className="chart-svg"
+          viewBox="0 0 340 202"
+          role="img"
+          aria-label="14-day sleep schedule showing room entry, sleep segments, and wake times"
+        >
+          {yTicks.map((tick) => {
+            const y = toY(tick)
+            return (
+              <g key={tick}>
+                <line x1={left} y1={y} x2={right} y2={y} stroke="var(--rule)" strokeWidth="1" />
+                <text
+                  x={left - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fontSize="9"
+                  fill="var(--ink-muted)"
+                >
+                  {formatNightMinutes24h(tick)}
+                </text>
+              </g>
+            )
+          })}
+
+          {medAsleep !== null && (
+            <line
+              x1={left}
+              y1={toY(medAsleep)}
+              x2={right}
+              y2={toY(medAsleep)}
+              stroke="var(--restore-solid)"
+              strokeWidth="1.1"
+              strokeDasharray="3 3"
+              opacity="0.85"
+            />
+          )}
+          {medWake !== null && (
+            <line
+              x1={left}
+              y1={toY(medWake)}
+              x2={right}
+              y2={toY(medWake)}
+              stroke="var(--sleep-solid)"
+              strokeWidth="1.1"
+              strokeDasharray="3 3"
+              opacity="0.85"
+            />
+          )}
+
+          {recentCycles14.map(({ dateKey, cycle }, idx) => {
+            const cx = left + idx * colW + colW / 2
+            const bx = cx - segW / 2
+            const selected = selectedScheduleKey === dateKey
+            const showDateTick = idx === 0 || idx === 4 || idx === 9 || idx === 13
+
+            return (
+              <g
+                key={dateKey}
+                role="button"
+                tabIndex={0}
+                style={{ cursor: cycle ? 'pointer' : 'default' }}
+                aria-label={`${formatFriendlyDate(dateKey, todayKey)} sleep schedule`}
+                onClick={() => {
+                  if (!cycle) return
+                  setSelectedScheduleKey((prev) => (prev === dateKey ? null : dateKey))
+                }}
+                onKeyDown={(e) => {
+                  if (!cycle) return
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setSelectedScheduleKey((prev) => (prev === dateKey ? null : dateKey))
+                  }
+                }}
+              >
+                {selected && (
+                  <rect
+                    x={bx - 2.5}
+                    y={top}
+                    width={segW + 5}
+                    height={plotH}
+                    fill="var(--bg-subtle)"
+                    stroke="var(--ink-primary)"
+                    strokeWidth="1"
+                    rx="3"
+                  />
+                )}
+
+                {cycle?.sleepSegments.map((seg, sIdx) => {
+                  if (
+                    seg.startMinFromNoon === undefined ||
+                    seg.endMinFromNoon === undefined ||
+                    !Number.isFinite(seg.startMinFromNoon) ||
+                    !Number.isFinite(seg.endMinFromNoon)
+                  ) {
+                    return null
+                  }
+                  const sy1 = toY(seg.startMinFromNoon)
+                  const sy2 = toY(seg.endMinFromNoon)
+                  return (
+                    <rect
+                      key={`${seg.startEventId}_${sIdx}`}
+                      x={bx}
+                      y={sy1}
+                      width={segW}
+                      height={Math.max(3, sy2 - sy1)}
+                      fill="var(--sleep-solid)"
+                      opacity={0.9}
+                      rx="3"
+                    />
+                  )
+                })}
+
+                {cycle?.wentToRoomMinFromNoon !== null &&
+                  cycle?.wentToRoomMinFromNoon !== undefined && (
+                    <circle
+                      cx={cx}
+                      cy={toY(cycle.wentToRoomMinFromNoon)}
+                      r={3.2}
+                      fill="var(--bg-elevated)"
+                      stroke="var(--restore-solid)"
+                      strokeWidth="1.8"
+                    />
+                  )}
+
+                {showDateTick && (
+                  <text
+                    x={cx}
+                    y={bottom + 15}
+                    textAnchor="middle"
+                    fontSize="9"
+                    fill="var(--ink-muted)"
+                  >
+                    {dateKey === todayKey ? 'Today' : formatShortDateTick(dateKey)}
+                  </text>
+                )}
+
+                <rect x={left + idx * colW} y={top} width={colW} height={plotH} fill="transparent" />
+              </g>
+            )
+          })}
+        </svg>
+
+        <div className="heatmap-legend">
+          <span className="heatmap-legend-item">
+            <span
+              className="legend-dot"
+              style={{
+                background: 'var(--bg-elevated)',
+                border: '2px solid var(--restore-solid)',
+              }}
+            />
+            Entered room
+          </span>
+          <span className="heatmap-legend-item">
+            <span className="legend-dot" style={{ background: 'var(--sleep-solid)' }} />
+            Asleep window
+          </span>
+        </div>
+
+        {selectedScheduleCycle && (
+          <div className="inline-callout banner-surface">
+            <div className="inline-callout-main">
+              <strong>{formatFriendlyDate(selectedScheduleCycle.dateKey, todayKey)}</strong> · Room{' '}
+              {selectedScheduleCycle.wentToRoomMinFromNoon !== null
+                ? formatNightMinutes24h(selectedScheduleCycle.wentToRoomMinFromNoon)
+                : '—'}{' '}
+              · Asleep{' '}
+              {selectedScheduleCycle.firstAsleepMinFromNoon !== null
+                ? formatNightMinutes24h(selectedScheduleCycle.firstAsleepMinFromNoon)
+                : '—'}{' '}
+              · Wake{' '}
+              {selectedScheduleCycle.nextMorningWakeMinFromNoon !== null &&
+              selectedScheduleCycle.nextMorningWakeMinFromNoon !== undefined
+                ? formatNightMinutes24h(selectedScheduleCycle.nextMorningWakeMinFromNoon)
+                : '—'}{' '}
+              · Night {formatMaybeDuration(selectedScheduleCycle.nightSleepMin)}
+            </div>
+            {onSelectNight && (
+              <button
+                type="button"
+                className="callout-open-btn"
+                onClick={() => onSelectNight(selectedScheduleCycle.dateKey)}
+              >
+                Open <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  return (
+    <div className="insights-stack">
+      {/* Band 1: Tonight's Plan Hero Card */}
+      {tonightPlan && (
+        <section className="band-tight" aria-label="Tonight's sleep plan">
+          <div className="tonight-plan-card">
+            <div className="tonight-plan-top">
+              <span className="tonight-plan-kicker">
+                <Sparkles size={13} aria-hidden="true" />
+                {tonightPlan.mode === 'general_guide' ? 'Bedtime Guide' : "Tonight's Plan"}
+              </span>
+              {tonightPlan.contextBadge && (
+                <span className="tonight-context-pill mono-num">{tonightPlan.contextBadge}</span>
+              )}
+            </div>
+
+            <div className="tonight-plan-headline mono-num">{tonightPlan.headline}</div>
+            {tonightPlan.subline && <div className="tonight-plan-sub">{tonightPlan.subline}</div>}
+
+            {tonightPlan.expectedNightSleepMin !== null &&
+              tonightPlan.expectedAsleepTs !== null && (
+                <div className="tonight-forecast-grid">
+                  <div className="tonight-forecast-cell">
+                    <span className="tonight-forecast-lbl">Asleep ~</span>
+                    <span className="tonight-forecast-val mono-num">
+                      {formatTimestamp24h(tonightPlan.expectedAsleepTs)}
+                    </span>
+                  </div>
+                  <div className="tonight-forecast-cell">
+                    <span className="tonight-forecast-lbl">Night ~</span>
+                    <span className="tonight-forecast-val mono-num">
+                      {formatMinutesAsDuration(tonightPlan.expectedNightSleepMin)}
+                    </span>
+                  </div>
+                  <div className="tonight-forecast-cell">
+                    <span className="tonight-forecast-lbl">Wake ~</span>
+                    <span className="tonight-forecast-val mono-num">
+                      {tonightPlan.expectedMorningWakeStartTs !== null &&
+                      tonightPlan.expectedMorningWakeEndTs !== null
+                        ? `${formatTimestamp24h(tonightPlan.expectedMorningWakeStartTs)}–${formatTimestamp24h(tonightPlan.expectedMorningWakeEndTs)}`
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+            {tonightPlan.statusNote && (
+              <div className={`tonight-status-row tone-${tonightPlan.statusTone}`}>
+                {tonightPlan.statusTone === 'good' && (
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                )}
+                {tonightPlan.statusTone === 'caution' && (
+                  <AlertTriangle size={14} aria-hidden="true" />
+                )}
+                {tonightPlan.statusTone === 'neutral' && (
+                  <span className="tonight-status-dot" aria-hidden="true" />
+                )}
+                <span>{tonightPlan.statusNote}</span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Band 2: Your Baseline (2x2 Grid) */}
+      <section className="band" aria-label="Sleep baseline">
+        <div className="section-header section-header-wrap">
+          <h2 className="section-kicker">Your Baseline</h2>
+          <span className="section-meta mono-num">
+            {childSleep.completeNights}n
+            {recentTrend ? ` · ${recentTrend.recentLabel} vs ${recentTrend.priorLabel}` : ''}
+          </span>
+        </div>
+
+        <div className="baseline-grid">
+          <div className="baseline-cell">
+            <span className="baseline-lbl">Total / 24h</span>
+            <div className="baseline-val-row">
+              <span className="baseline-val mono-num">
+                {formatMaybeDuration(sleepBudget.total24hSleepSummary.median)}
+              </span>
+            </div>
+            <span className="baseline-sub">
+              Night {formatMaybeDuration(sleepBudget.nightSleepSummary.median)} · Nap{' '}
+              {formatMaybeDuration(sleepBudget.napSummary.median)}
+            </span>
+          </div>
+
+          <div className="baseline-cell">
+            <span className="baseline-lbl">Time to sleep</span>
+            <div className="baseline-val-row">
+              <span className="baseline-val mono-num">
+                {formatMaybeDuration(sleepPressure.onsetLatencySummary.median)}
+              </span>
+              {recentTrend &&
+                recentTrend.latencyDeltaMin !== null &&
+                Math.abs(recentTrend.latencyDeltaMin) >= 5 && (
+                  <span
+                    className={`trend-pill mono-num ${recentTrend.latencyDeltaMin < 0 ? 'good' : 'warn'}`}
+                  >
+                    {recentTrend.latencyDeltaMin > 0 ? '+' : ''}
+                    {Math.round(recentTrend.latencyDeltaMin)}m
+                  </span>
+                )}
+            </div>
+            <span className="baseline-sub">
+              {carryingBreakdown.bedtimeMedianCarryMin !== null
+                ? `Walk/carry ${formatMinutesAsDuration(Math.round(carryingBreakdown.bedtimeMedianCarryMin))}`
+                : 'No carry logged'}
+            </span>
+          </div>
+
+          <div className="baseline-cell">
+            <span className="baseline-lbl">Night awake</span>
+            <div className="baseline-val-row">
+              <span className="baseline-val mono-num">
+                {formatMaybeDuration(sleepBudget.wasoSummary.median)}
+              </span>
+              {recentTrend &&
+                recentTrend.wasoDeltaMin !== null &&
+                Math.abs(recentTrend.wasoDeltaMin) >= 5 && (
+                  <span
+                    className={`trend-pill mono-num ${recentTrend.wasoDeltaMin < 0 ? 'good' : 'warn'}`}
+                  >
+                    {recentTrend.wasoDeltaMin > 0 ? '+' : ''}
+                    {Math.round(recentTrend.wasoDeltaMin)}m
+                  </span>
+                )}
+            </div>
+            <span className="baseline-sub">
+              {avgWakingsPerNight !== null ? `${avgWakingsPerNight.toFixed(1)} wakes/n` : '—'} ·{' '}
+              {carryingBreakdown.splitNightCount} split
+              {carryingBreakdown.splitNightCount === 1 ? '' : 's'}
+              {recentTrend &&
+              carryingBreakdown.splitNightCount > 0 &&
+              recentTrend.recentSplitCount === 0
+                ? ' (0 recent)'
+                : ''}
+            </span>
+          </div>
+
+          <div className="baseline-cell">
+            <span className="baseline-lbl">Longest stretch</span>
+            <div className="baseline-val-row">
+              <span className="baseline-val mono-num">
+                {formatMaybeDuration(sleepBudget.longestStretchSummary.median)}
+              </span>
+            </div>
+            <span className="baseline-sub">
+              1st stretch {formatMaybeDuration(sleepBudget.firstStretchSummary.median)}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Band 3: What to Do */}
+      {childSleep.completeNights >= 5 && (
+        <section className="band" aria-label="Actionable recommendations">
+          <div className="section-header">
+            <h2 className="section-kicker">What to Do</h2>
+            <span className="section-meta mono-num">
+              {recommendations.length > 0
+                ? `Top ${recommendations.length} lever${recommendations.length === 1 ? '' : 's'}`
+                : 'Steady'}
+            </span>
+          </div>
+
+          {recommendations.length === 0 ? (
             <div className="compact-empty-note">
-              No single factor beats random chance yet (p &lt; 0.15) across {childSleep.completeNights} nights. Switch to <strong>All</strong> to see every variable tested, or inspect the charts below.
+              Her sleep has been steady across these nights — no single adjustment stands out yet.
+              Keep logging to uncover new levers.
             </div>
           ) : (
             <div className="rec-stack">
-              {recommendations.map((rec: SleepRecommendation) => {
-                const isOpen = Boolean(openRecMath[rec.id])
+              {recommendations.map((rec) => {
+                const mathOpen = Boolean(openRecIds[rec.id])
                 return (
                   <article key={rec.id} className={`rec-card tier-${rec.tier}`}>
                     <div className="rec-card-top">
+                      <span className="rec-pillar-tag">{pillarLabel(rec.pillar)}</span>
                       <div className="rec-badges">
-                        <span className={`p-chip ${rec.tier} mono-num`}>
-                          {rec.tier === 'solid' ? <Sparkles size={11} /> : null}
-                          {fmtPShort(rec.pValue)}
-                        </span>
-                        <span className="insight-sample-pill mono-num">{rec.sampleLabel}</span>
-                        {!rec.controllable && (
-                          <span className="rec-context-tag">Context</span>
+                        {rec.tier === 'promising' && (
+                          <span className="rec-early-tag">Early signal</span>
                         )}
+                        <span className={`p-chip ${rec.tier} mono-num`}>{rec.impactBadge}</span>
                       </div>
-                      <span className={`delta-readout ${rec.tone} mono-num`}>
-                        {rec.impactBadge}
-                      </span>
                     </div>
 
                     <div className="rec-action">{rec.action}</div>
+                    <p className="rec-why">{rec.whyText ?? rec.proofLine}</p>
 
                     <div className="rec-bottom">
-                      <span className="rec-proof mono-num">{rec.proofLine}</span>
+                      <span className="rec-proof">{rec.proofLine}</span>
                       <button
                         type="button"
                         className="rec-stats-btn"
-                        aria-expanded={isOpen}
-                        onClick={() => toggleRecMath(rec.id)}
+                        aria-expanded={mathOpen}
+                        onClick={() => toggleRec(rec.id)}
                       >
-                        <span>Stats</span>
-                        {isOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        {mathOpen ? 'Hide' : 'Details'}{' '}
+                        {mathOpen ? (
+                          <ChevronUp size={12} aria-hidden="true" />
+                        ) : (
+                          <ChevronDown size={12} aria-hidden="true" />
+                        )}
                       </button>
                     </div>
 
-                    {isOpen && (
-                      <div className="math-drawer" style={{ marginTop: 4 }}>
+                    {mathOpen && (
+                      <div className="math-drawer">
+                        <div className="math-row">
+                          <span className="math-key">Sample</span>
+                          <span className="math-val">{rec.sampleLabel}</span>
+                        </div>
                         <div className="math-row">
                           <span className="math-key">Test</span>
                           <span className="math-val">{rec.math.testName}</span>
                         </div>
                         <div className="math-row">
-                          <span className="math-key">Stat</span>
-                          <span className="math-val mono-num">{rec.math.statisticLabel}</span>
+                          <span className="math-key">Result</span>
+                          <span className="math-val mono-num">
+                            {rec.math.statisticLabel} · p ={' '}
+                            {rec.pValue < 0.001 ? '<0.001' : rec.pValue.toFixed(4)} (
+                            {rec.pMethod === 'exact' ? 'exact' : 'permutation'})
+                          </span>
                         </div>
                         <div className="math-row">
-                          <span className="math-key">CI</span>
+                          <span className="math-key">95% CI</span>
                           <span className="math-val mono-num">{rec.math.ciLabel}</span>
                         </div>
-                        <div className="math-row">
-                          <span className="math-key">Effect</span>
-                          <span className="math-val">{rec.math.effectFormula}</span>
-                        </div>
+                        {rec.math.caveat && <p className="math-caveat">{rec.math.caveat}</p>}
                       </div>
                     )}
                   </article>
                 )
               })}
             </div>
-          )
-        ) : (
-          <div className="factor-tornado-list">
-            <p className="chart-caption">
-              Ranked by lowest p-value. Green = solid (p &lt; 0.05), blue = promising (p &lt; 0.15), gray = noise so far. Tap any row.
-            </p>
-            {factorComparisons.map((fc) => {
-              const barPct = Math.max(4, Math.min(100, (fc.minutesSaved / maxMinutesSaved) * 100))
-              const tier = fc.pValue < 0.05 ? 'solid' : fc.pValue < 0.15 ? 'promising' : 'noise'
-              const isSel = activeFactor?.id === fc.id
-              const sign = fc.lowerIsBetter ? '-' : '+'
-              return (
-                <button
-                  key={fc.id}
-                  type="button"
-                  className={`tornado-row ${isSel ? 'selected' : ''}`}
-                  onClick={() => setSelectedFactorId(isSel ? null : fc.id)}
-                >
-                  <div className="tornado-row-head">
-                    <span className="tornado-lbl">
-                      {fc.label}
-                      <span className="tornado-winner"> · {fc.betterGroupLabel}</span>
-                    </span>
-                    <span className={`tornado-val mono-num tier-${tier}`}>
-                      {sign}
-                      {fc.minutesSaved}m {fc.outcomeLabel}
-                    </span>
-                  </div>
-                  <div className="tornado-bar-line">
-                    <div className="tornado-track">
-                      <div
-                        className={`tornado-fill tier-${tier}`}
-                        style={{ width: `${barPct}%` }}
-                      />
-                    </div>
-                    <span className={`tornado-p mono-num tier-${tier}`}>
-                      {fmtPShort(fc.pValue)}
-                    </span>
-                  </div>
-                  {isSel && (
-                    <div className="tornado-detail mono-num">
-                      {fc.groupALabel}: {formatMinutesAsDuration(fc.groupAMean)} ({fc.groupACount}n) vs{' '}
-                      {fc.groupBLabel}: {formatMinutesAsDuration(fc.groupBMean)} ({fc.groupBCount}n) ·{' '}
-                      {fc.actionHint}
-                    </div>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    )
-  }
+          )}
+        </section>
+      )}
 
-  // --- 3. Chart 1 (LOVED — Enhanced): Bedtime Sweet Spot Scatter ---
-  const renderSleepPressureScatter = () => {
-    const pts = sleepPressure.points
-    if (pts.length < 3) return null
-
-    const width = 360
-    const height = 166
-    const padL = 38
-    const padR = 16
-    const padT = 16
-    const padB = 28
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-
-    const xValues = pts.map((p) => p.ww2ToRoomMin)
-    if (sleepPressure.optimalRoomEntryMax !== null) {
-      xValues.push(sleepPressure.optimalRoomEntryMax + 10)
-    }
-    if (sleepPressure.ww2ToSleepSummary.median !== null) {
-      xValues.push(sleepPressure.ww2ToSleepSummary.median + 5)
-    }
-
-    const minX = Math.floor((Math.min(...xValues) - 15) / 30) * 30
-    const maxX = Math.ceil((Math.max(...xValues) + 10) / 30) * 30
-    const spanX = Math.max(60, maxX - minX)
-
-    const maxY = Math.max(
-      40,
-      Math.ceil((Math.max(...pts.map((p) => p.onsetLatencyMin)) + 10) / 15) * 15,
-    )
-
-    const toX = (m: number) => padL + ((m - minX) / spanX) * plotW
-    const toY = (m: number) => padT + ((maxY - m) / maxY) * plotH
-
-    const optMin = sleepPressure.optimalRoomEntryMin
-    const optMax = sleepPressure.optimalRoomEntryMax
-    const floorMin = sleepPressure.ww2ToSleepSummary.median
-
-    const xTicks: number[] = []
-    for (let x = minX; x <= maxX; x += Math.max(30, Math.round(spanX / 4 / 15) * 15)) {
-      xTicks.push(x)
-    }
-
-    const activePt = selectedPoint ?? pts[pts.length - 1]
-
-    return (
-      <div className="subpanel-block">
+      {/* Band 4: Sleep Drivers Explorer */}
+      <section className="band" aria-label="Sleep drivers explorer">
         <div className="section-header">
-          <h3 className="section-kicker">Bedtime Sweet Spot</h3>
-          {optMin !== null && optMax !== null && (
-            <span className="delta-readout positive mono-num">
-              Aim {formatMinutesAsDuration(optMin)}–{formatMinutesAsDuration(optMax)}
-            </span>
-          )}
-        </div>
-        <p className="chart-caption">
-          Hours awake after nap (bottom) vs. minutes to fall asleep (left). Shaded = sweet spot.
-        </p>
-
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
-          role="img"
-          aria-label="Room entry wake window versus bedtime latency"
-        >
-          {optMin !== null && optMax !== null && (
-            <rect
-              x={Math.max(padL, toX(optMin))}
-              y={padT}
-              width={Math.max(
-                6,
-                Math.min(width - padR, toX(optMax)) - Math.max(padL, toX(optMin)),
-              )}
-              height={plotH}
-              fill="var(--restore-soft)"
-              rx="4"
-            />
-          )}
-
-          {floorMin !== null && (
-            <g>
-              <line
-                x1={toX(floorMin)}
-                y1={padT}
-                x2={toX(floorMin)}
-                y2={padT + plotH}
-                stroke="var(--restore-solid)"
-                strokeWidth="1.2"
-                strokeDasharray="3 3"
-              />
-              <text
-                x={
-                  toX(floorMin) < padL + 84
-                    ? toX(floorMin) + 5
-                    : Math.min(width - padR - 2, toX(floorMin) - 6)
-                }
-                y={padT + 9}
-                textAnchor={toX(floorMin) < padL + 84 ? 'start' : 'end'}
-                fontSize="8.5"
-                fill="var(--restore-text)"
-                fontFamily="var(--font-mono)"
-              >
-                Asleep ~{formatMinutesAsDuration(floorMin)}
-              </text>
-            </g>
-          )}
-
-          {[0, Math.round(maxY / 2), maxY].map((lat) => {
-            const y = toY(lat)
-            return (
-              <g key={lat}>
-                <line
-                  x1={padL}
-                  y1={y}
-                  x2={width - padR}
-                  y2={y}
-                  stroke="var(--rule-strong)"
-                  strokeDasharray="3 3"
-                />
-                <text
-                  x={4}
-                  y={y + 3.5}
-                  fontSize="9.5"
-                  fill="var(--ink-muted)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {lat}m
-                </text>
-              </g>
-            )
-          })}
-
-          {ww2LatTest && Math.abs(ww2LatTest.rho) >= 0.4 && ww2LatTest.pValue < 0.15 && (
-            <line
-              x1={toX(Math.min(...pts.map((p) => p.ww2ToRoomMin)))}
-              y1={toY(
-                Math.max(
-                  0,
-                  Math.min(
-                    maxY,
-                    ww2LatTest.theilSenIntercept +
-                      ww2LatTest.theilSenSlope * Math.min(...pts.map((p) => p.ww2ToRoomMin)),
-                  ),
-                ),
-              )}
-              x2={toX(Math.max(...pts.map((p) => p.ww2ToRoomMin)))}
-              y2={toY(
-                Math.max(
-                  0,
-                  Math.min(
-                    maxY,
-                    ww2LatTest.theilSenIntercept +
-                      ww2LatTest.theilSenSlope * Math.max(...pts.map((p) => p.ww2ToRoomMin)),
-                  ),
-                ),
-              )}
-              stroke="var(--sleep-solid)"
-              strokeWidth="1.6"
-              strokeDasharray="4 3"
-              opacity="0.75"
-            />
-          )}
-
-          {xTicks.map((xMin, idx) => (
-            <text
-              key={`${xMin}_${idx}`}
-              x={toX(xMin)}
-              y={height - 6}
-              textAnchor={idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'}
-              fontSize="9.5"
-              fill="var(--ink-muted)"
-              fontFamily="var(--font-mono)"
-            >
-              {(xMin / 60).toFixed(1)}h
-            </text>
-          ))}
-
-          {pts.map((p) => {
-            const cx = toX(p.ww2ToRoomMin)
-            const cy = toY(p.onsetLatencyMin)
-            const isSel = activePt?.dateKey === p.dateKey
-            const fill = !p.isCompleteNight
-              ? 'var(--bg-canvas)'
-              : p.isSplitNight
-                ? 'var(--move-solid)'
-                : (p.wasoMin ?? 0) <= 15
-                  ? 'var(--restore-solid)'
-                  : 'var(--sleep-solid)'
-            const stroke = !p.isCompleteNight ? 'var(--ink-secondary)' : 'var(--bg-canvas)'
-            return (
-              <g
-                key={p.dateKey}
-                style={{ cursor: 'pointer' }}
-                onClick={() => setSelectedPoint(p)}
-              >
-                <circle cx={cx} cy={cy} r="13" fill="transparent" />
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={isSel ? '5.4' : '4.2'}
-                  fill={fill}
-                  stroke={stroke}
-                  strokeWidth={isSel ? '2' : '1.4'}
-                />
-              </g>
-            )
-          })}
-        </svg>
-
-        <div className="heatmap-legend" style={{ marginTop: 6 }}>
-          <span className="legend-swatch">
-            <span
-              className="swatch-box"
-              style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
-            />
-            Calm (&le;15m)
-          </span>
-          <span className="legend-swatch">
-            <span
-              className="swatch-box"
-              style={{ background: 'var(--sleep-solid)', borderRadius: '50%' }}
-            />
-            Waking (16–44m)
-          </span>
-          <span className="legend-swatch">
-            <span
-              className="swatch-box"
-              style={{ background: 'var(--move-solid)', borderRadius: '50%' }}
-            />
-            Split (45m+)
-          </span>
-          <span className="legend-swatch">
-            <span
-              className="swatch-box"
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1.5px solid var(--ink-secondary)',
-                borderRadius: '50%',
-              }}
-            />
-            Tonight
-          </span>
+          <h2 className="section-kicker">Sleep Drivers</h2>
         </div>
 
-        {activePt && (
-          <div className="inline-callout banner-surface">
-            <div className="timeline-body">
-              <span className="timeline-title mono-num">
-                {formatFriendlyDate(activePt.dateKey, todayKey)} · Room{' '}
-                {formatMinutesAsDuration(activePt.ww2ToRoomMin)} after nap
-              </span>
-              <span className="timeline-meta mono-num">
-                {activePt.onsetLatencyMin}m to sleep (
-                {activePt.waitBeforeCarryMin !== null ? `${activePt.waitBeforeCarryMin}m wait + ` : ''}
-                {activePt.bedtimeCarryMin}m carry) ·{' '}
-                {activePt.isCompleteNight
-                  ? `Night awake ${activePt.wasoMin ?? 0}m`
-                  : 'In progress'}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // --- 4. Chart 2 (NEW!): Night Waking "Danger Zones" Clock ---
-  const renderWakingClockChart = () => {
-    if (wakingClock.completeNights < 2) return null
-
-    const width = 360
-    const height = 164
-    const padL = 34
-    const padR = 12
-    const padT = 16
-    const padB = 26
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-
-    // Range: 20:00 (480 min from noon) to 07:00 (1140 min from noon)
-    const minM = 480
-    const maxM = 1140
-    const spanM = maxM - minM
-    const toX = (m: number) => padL + (Math.max(0, Math.min(spanM, m - minM)) / spanM) * plotW
-
-    const maxWasoDot = Math.max(
-      60,
-      Math.ceil((Math.max(0, ...wakingClock.dots.map((d) => d.wasoMin)) + 10) / 15) * 15,
-    )
-    const toY = (w: number) => padT + ((maxWasoDot - w) / maxWasoDot) * plotH
-
-    const maxBucketCount = Math.max(1, ...wakingClock.buckets.map((b) => b.count))
-    const colW = plotW / wakingClock.buckets.length
-
-    const activeDot =
-      selectedWaking ??
-      (wakingClock.dots.length > 0
-        ? wakingClock.dots.reduce((mx, d) => (d.wasoMin > mx.wasoMin ? d : mx), wakingClock.dots[0])
-        : null)
-
-    return (
-      <div className="subpanel-block">
-        <div className="section-header">
-          <h3 className="section-kicker">Night Waking Danger Zones</h3>
-          <span className={`section-meta mono-num ${wakingClock.peakWindowLabel ? '' : 'positive'}`}>
-            {wakingClock.peakWindowLabel
-              ? `Peak ${wakingClock.peakWindowLabel} (${wakingClock.peakWindowSharePct}%)`
-              : `${wakingClock.zeroWakingNights}/${wakingClock.completeNights} straight through`}
-          </span>
-        </div>
-        <p className="chart-caption">
-          When she wakes (clock time) and how long each waking lasts. Dashed line = 45m split night.
-        </p>
-
-        {wakingClock.totalWakings === 0 ? (
-          <div className="compact-empty-note">
-            Zero night wakings logged across {wakingClock.completeNights} complete nights.
-          </div>
-        ) : (
-          <>
-            <svg
-              viewBox={`0 0 ${width} ${height}`}
-              style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
-              role="img"
-              aria-label="Night waking clock distribution and durations"
-            >
-              {/* Soft background frequency bars per hour */}
-              {wakingClock.buckets.map((b, idx) => {
-                if (b.count === 0) return null
-                const barH = (b.count / maxBucketCount) * (plotH * 0.85)
-                const bx = padL + idx * colW + 2
-                return (
-                  <rect
-                    key={b.hourLabel}
-                    x={bx}
-                    y={padT + plotH - barH}
-                    width={Math.max(4, colW - 4)}
-                    height={barH}
-                    rx="3"
-                    fill={b.splitCount > 0 ? 'var(--move-soft)' : 'var(--sleep-soft)'}
-                  />
-                )
-              })}
-
-              {/* Y-axis gridlines */}
-              {[0, Math.round(maxWasoDot / 2), maxWasoDot].map((v) => {
-                const y = toY(v)
-                return (
-                  <g key={v}>
-                    <line
-                      x1={padL}
-                      y1={y}
-                      x2={width - padR}
-                      y2={y}
-                      stroke="var(--rule-strong)"
-                      strokeDasharray="3 3"
-                    />
-                    <text
-                      x={4}
-                      y={y + 3.5}
-                      fontSize="9"
-                      fill="var(--ink-muted)"
-                      fontFamily="var(--font-mono)"
-                    >
-                      {v}m
-                    </text>
-                  </g>
-                )
-              })}
-
-              {/* 45m split-night threshold line */}
-              {maxWasoDot >= 45 && (
-                <line
-                  x1={padL}
-                  y1={toY(45)}
-                  x2={width - padR}
-                  y2={toY(45)}
-                  stroke="var(--move-solid)"
-                  strokeWidth="1.2"
-                  strokeDasharray="4 3"
-                  opacity="0.7"
-                />
-              )}
-
-              {/* X-axis clock ticks */}
-              {[
-                { m: 480, lbl: '20:00' },
-                { m: 600, lbl: '22:00' },
-                { m: 720, lbl: '00:00' },
-                { m: 840, lbl: '02:00' },
-                { m: 960, lbl: '04:00' },
-                { m: 1080, lbl: '06:00' },
-              ].map((tick, idx, arr) => (
-                <text
-                  key={tick.lbl}
-                  x={toX(tick.m)}
-                  y={height - 6}
-                  textAnchor={idx === 0 ? 'start' : idx === arr.length - 1 ? 'end' : 'middle'}
-                  fontSize="9"
-                  fill="var(--ink-muted)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {tick.lbl}
-                </text>
-              ))}
-
-              {/* Individual waking dots */}
-              {wakingClock.dots.map((d, idx) => {
-                const cx = toX(d.wokeMinFromNoon)
-                const cy = toY(d.wasoMin)
-                const isSel =
-                  activeDot?.dateKey === d.dateKey &&
-                  activeDot?.wokeMinFromNoon === d.wokeMinFromNoon
-                const fill = d.isSplit
-                  ? 'var(--move-solid)'
-                  : d.solo
-                    ? 'var(--restore-solid)'
-                    : 'var(--reflect-solid)'
-                return (
-                  <g
-                    key={`${d.dateKey}_${d.wokeMinFromNoon}_${idx}`}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setSelectedWaking(d)}
-                  >
-                    <circle cx={cx} cy={cy} r="13" fill="transparent" />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isSel ? '5.6' : d.isSplit ? '4.8' : '4'}
-                      fill={fill}
-                      stroke="var(--bg-canvas)"
-                      strokeWidth={isSel ? '2' : '1.3'}
-                    />
-                  </g>
-                )
-              })}
-            </svg>
-
-            <div className="heatmap-legend" style={{ marginTop: 6 }}>
-              <span className="legend-swatch">
-                <span
-                  className="swatch-box"
-                  style={{ background: 'var(--move-solid)', borderRadius: '50%' }}
-                />
-                Split (45m+)
-              </span>
-              <span className="legend-swatch">
-                <span
-                  className="swatch-box"
-                  style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
-                />
-                Walked (&lt;45m)
-              </span>
-              <span className="legend-swatch">
-                <span
-                  className="swatch-box"
-                  style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
-                />
-                Solo resettle
-              </span>
-            </div>
-
-            {activeDot && (
-              <div className="inline-callout banner-surface">
-                <div className="timeline-body">
-                  <span className="timeline-title mono-num">
-                    {formatFriendlyDate(activeDot.dateKey, todayKey)} · Woke {activeDot.clockLabel} ·{' '}
-                    {formatMinutesAsDuration(activeDot.wasoMin)} awake
-                  </span>
-                  <span className="timeline-meta mono-num">
-                    {activeDot.solo
-                      ? 'Settled back solo'
-                      : `${formatMinutesAsDuration(activeDot.carryMin)} carried`}
-                    {' · '}
-                    {wakingClock.zeroWakingNights} of {wakingClock.completeNights} nights slept straight through
-                  </span>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    )
-  }
-
-  // --- 5. Chart 3 (NEW!): What Drives Night Wakings (3-Axis Explorer) ---
-  const driverData = useMemo(() => {
-    const complete = cycles.filter((c) => c.isCompleteNight && c.wasoMin !== null)
-    const pts = complete
-      .map((c) => {
-        const x =
-          driverAxis === 'nap'
-            ? c.napCount > 0
-              ? c.totalNapMin
-              : null
-            : driverAxis === 'day_awake'
-              ? c.totalDayAwakeMin
-              : c.firstAsleepMinFromNoon
-        if (x === null) return null
-        return {
-          cycle: c,
-          x,
-          y: c.wasoMin!,
-        }
-      })
-      .filter((v): v is { cycle: CanonicalSleepCycle; x: number; y: number } => v !== null)
-
-    const stat =
-      driverAxis === 'nap'
-        ? napWasoTest
-        : driverAxis === 'day_awake'
-          ? dayAwakeWasoTest
-          : bedtimeWasoTest
-
-    return { pts, stat }
-  }, [cycles, driverAxis, napWasoTest, dayAwakeWasoTest, bedtimeWasoTest])
-
-  const renderNightWakingDriversChart = () => {
-    const { pts, stat } = driverData
-    const hasAnyAxisData =
-      cycles.filter((c) => c.isCompleteNight && c.wasoMin !== null).length >= 3
-    if (!hasAnyAxisData) return null
-
-    const width = 360
-    const height = 164
-    const padL = 36
-    const padR = 14
-    const padT = 16
-    const padB = 28
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-
-    const xs = pts.map((p) => p.x)
-    const stepX = driverAxis === 'nap' ? 30 : 60
-    const rawMinX = xs.length > 0 ? Math.min(...xs) : 0
-    const rawMaxX = xs.length > 0 ? Math.max(...xs) : 120
-    const minX = Math.floor((rawMinX - 10) / stepX) * stepX
-    const maxX = Math.ceil((rawMaxX + 10) / stepX) * stepX
-    const spanX = Math.max(stepX, maxX - minX)
-
-    const maxY = Math.max(
-      60,
-      Math.ceil((Math.max(0, ...pts.map((p) => p.y)) + 10) / 15) * 15,
-    )
-
-    const toX = (x: number) => padL + ((x - minX) / spanX) * plotW
-    const toY = (y: number) => padT + ((maxY - y) / maxY) * plotH
-
-    const formatTickX = (v: number) => {
-      if (driverAxis === 'nap') return `${Math.round(v)}m`
-      if (driverAxis === 'day_awake') return `${(v / 60).toFixed(1)}h`
-      return fmtMinFromNoon(v)
-    }
-
-    const xTicks: number[] = []
-    const tickStride = Math.max(stepX, Math.round(spanX / 4 / 30) * 30)
-    for (let t = minX; t <= maxX; t += tickStride) xTicks.push(t)
-
-    const activeEntry =
-      (selectedDriverKey ? pts.find((p) => p.cycle.dateKey === selectedDriverKey) : null) ??
-      pts[pts.length - 1] ??
-      null
-
-    const statLabel = stat
-      ? `${stat.rho >= 0 ? '+' : ''}${stat.rho.toFixed(2)} · ${fmtPShort(stat.pValue)}`
-      : `${pts.length} nights`
-
-    return (
-      <div className="subpanel-block">
-        <div className="section-header section-header-center">
-          <h3 className="section-kicker">What Triggers Night Wakings</h3>
-          <span
-            className={`section-meta mono-num ${
-              stat && stat.pValue < 0.05 ? 'positive' : ''
-            }`}
+        <div className="seg-control" role="tablist" aria-label="Sleep driver topic">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDriverTab === 'bedtime'}
+            className={`seg-btn ${activeDriverTab === 'bedtime' ? 'active' : ''}`}
+            onClick={() => setActiveDriverTab('bedtime')}
           >
-            {statLabel}
-          </span>
+            Bedtime
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDriverTab === 'wakings'}
+            className={`seg-btn ${activeDriverTab === 'wakings' ? 'active' : ''}`}
+            onClick={() => setActiveDriverTab('wakings')}
+          >
+            Night Wakings
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeDriverTab === 'total_sleep'}
+            className={`seg-btn ${activeDriverTab === 'total_sleep' ? 'active' : ''}`}
+            onClick={() => setActiveDriverTab('total_sleep')}
+          >
+            Total Sleep
+          </button>
         </div>
 
-        <div className="seg-track cols-3" role="tablist" aria-label="Night waking driver axis" style={{ marginBottom: 10 }}>
-          {(
-            [
-              { id: 'nap', label: 'Nap Length' },
-              { id: 'day_awake', label: 'Day Awake' },
-              { id: 'bedtime', label: 'Asleep Time' },
-            ] as { id: DriverAxis; label: string }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={driverAxis === tab.id}
-              className={`seg-btn ${driverAxis === tab.id ? 'active' : ''}`}
-              onClick={() => {
-                setDriverAxis(tab.id)
-                setSelectedDriverKey(null)
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {pts.length < 3 ? (
-          <div className="compact-empty-note">
-            Need at least 3 complete nights with {driverAxis === 'nap' ? 'naps' : driverAxis === 'day_awake' ? 'morning wakes' : 'bedtimes'} logged to plot this view.
+        {activeDriverTab === 'bedtime' && (
+          <div className="subpanel-block" role="tabpanel" aria-label="Bedtime settling drivers">
+            <p className="driver-takeaway">
+              {sleepPressure.optimalRoomEntryMin !== null &&
+              sleepPressure.optimalRoomEntryMax !== null &&
+              sleepPressure.ww2ToSleepSummary.median !== null
+                ? `She typically falls asleep around ${formatMinutesAsDuration(Math.round(sleepPressure.ww2ToSleepSummary.median))} after nap. Entering the room at ${formatMinutesAsDuration(Math.round(sleepPressure.optimalRoomEntryMin))}–${formatMinutesAsDuration(Math.round(sleepPressure.optimalRoomEntryMax))} cuts bedtime battles.`
+                : 'Tap any night to inspect post-nap room timing versus settling time.'}
+            </p>
+            {renderBedtimeChart()}
           </div>
-        ) : (
-          <>
-            <svg
-              viewBox={`0 0 ${width} ${height}`}
-              style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
-              role="img"
-              aria-label={`Night awake time versus ${driverAxis}`}
-            >
-              {[0, Math.round(maxY / 2), maxY].map((v) => {
-                const y = toY(v)
-                return (
-                  <g key={v}>
-                    <line
-                      x1={padL}
-                      y1={y}
-                      x2={width - padR}
-                      y2={y}
-                      stroke="var(--rule-strong)"
-                      strokeDasharray="3 3"
-                    />
-                    <text
-                      x={4}
-                      y={y + 3.5}
-                      fontSize="9"
-                      fill="var(--ink-muted)"
-                      fontFamily="var(--font-mono)"
-                    >
-                      {v}m
-                    </text>
-                  </g>
-                )
-              })}
+        )}
 
-              {maxY >= 45 && (
-                <line
-                  x1={padL}
-                  y1={toY(45)}
-                  x2={width - padR}
-                  y2={toY(45)}
-                  stroke="var(--move-solid)"
-                  strokeWidth="1.1"
-                  strokeDasharray="3 3"
-                  opacity="0.65"
-                />
-              )}
+        {activeDriverTab === 'wakings' && (
+          <div className="subpanel-block" role="tabpanel" aria-label="Night waking drivers">
+            <div className="driver-header-row">
+              <p className="driver-takeaway">
+                {wakingSubview === 'drivers'
+                  ? wakingMetric === 'day_awake'
+                    ? wakingDriverThresholdMin !== null
+                      ? `Nights with ≥${formatMinutesAsDuration(wakingDriverThresholdMin)} daytime awake before bed have far calmer overnight sleep.`
+                      : 'How total daytime awake hours before bed relate to overnight waking.'
+                    : wakingMetric === 'morning_wake'
+                      ? 'Earlier morning wakes give her more runway to build daytime sleep pressure.'
+                      : 'Compare total nap duration against overnight awake minutes.'
+                  : wakingClock.peakWindowLabel
+                    ? `${wakingClock.totalWakings} wakings across ${wakingClock.completeNights} nights (${wakingClock.zeroWakingNights} calm). Peak window: ${wakingClock.peakWindowLabel} (${wakingClock.peakWindowSharePct}%).`
+                    : `${wakingClock.zeroWakingNights} calm nights across ${wakingClock.completeNights} complete nights.`}
+              </p>
 
-              {stat && Math.abs(stat.rho) >= 0.35 && stat.pValue < 0.2 && (
-                <line
-                  x1={toX(rawMinX)}
-                  y1={toY(
-                    Math.max(
-                      0,
-                      Math.min(maxY, stat.theilSenIntercept + stat.theilSenSlope * rawMinX),
-                    ),
-                  )}
-                  x2={toX(rawMaxX)}
-                  y2={toY(
-                    Math.max(
-                      0,
-                      Math.min(maxY, stat.theilSenIntercept + stat.theilSenSlope * rawMaxX),
-                    ),
-                  )}
-                  stroke="var(--sleep-solid)"
-                  strokeWidth="1.6"
-                  strokeDasharray="4 3"
-                  opacity="0.75"
-                />
-              )}
-
-              {xTicks.map((t, idx) => (
-                <text
-                  key={`${t}_${idx}`}
-                  x={toX(t)}
-                  y={height - 6}
-                  textAnchor={idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'}
-                  fontSize="9"
-                  fill="var(--ink-muted)"
-                  fontFamily="var(--font-mono)"
+              <div className="mini-seg" role="group" aria-label="Night wakings view">
+                <button
+                  type="button"
+                  className={`mini-seg-btn ${wakingSubview === 'drivers' ? 'active' : ''}`}
+                  onClick={() => setWakingSubview('drivers')}
                 >
-                  {formatTickX(t)}
-                </text>
-              ))}
+                  Drivers
+                </button>
+                <button
+                  type="button"
+                  className={`mini-seg-btn ${wakingSubview === 'clock' ? 'active' : ''}`}
+                  onClick={() => setWakingSubview('clock')}
+                >
+                  Clock
+                </button>
+              </div>
+            </div>
 
-              {pts.map((p) => {
-                const cx = toX(p.x)
-                const cy = toY(p.y)
-                const isSel = activeEntry?.cycle.dateKey === p.cycle.dateKey
-                const fill = p.cycle.isSplitNight
-                  ? 'var(--move-solid)'
-                  : p.y === 0
-                    ? 'var(--restore-solid)'
-                    : 'var(--sleep-solid)'
-                return (
-                  <g
-                    key={p.cycle.dateKey}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setSelectedDriverKey(p.cycle.dateKey)}
+            {wakingSubview === 'drivers' ? (
+              <>
+                <div className="driver-pill-row" role="group" aria-label="Daytime waking driver">
+                  <button
+                    type="button"
+                    className={`driver-pill ${wakingMetric === 'day_awake' ? 'active' : ''}`}
+                    onClick={() => {
+                      setWakingMetric('day_awake')
+                      setSelectedWakingDriverKey(null)
+                    }}
                   >
-                    <circle cx={cx} cy={cy} r="13" fill="transparent" />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isSel ? '5.4' : '4.3'}
-                      fill={fill}
-                      stroke="var(--bg-canvas)"
-                      strokeWidth={isSel ? '2' : '1.4'}
-                    />
-                  </g>
-                )
-              })}
-            </svg>
-
-            {activeEntry && (
-              <div className="inline-callout banner-surface">
-                <div className="timeline-body">
-                  <span className="timeline-title mono-num">
-                    {formatFriendlyDate(activeEntry.cycle.dateKey, todayKey)} ·{' '}
-                    {driverAxis === 'nap'
-                      ? `Nap ${formatMinutesAsDuration(activeEntry.x)}`
-                      : driverAxis === 'day_awake'
-                        ? `Day awake ${formatMinutesAsDuration(activeEntry.x)}`
-                        : `Asleep ${fmtMinFromNoon(activeEntry.x)}`}
-                  </span>
-                  <span className="timeline-meta mono-num">
-                    Night awake {formatMinutesAsDuration(activeEntry.y)} (
-                    {activeEntry.cycle.wakingCount ?? 0}x) · Night sleep{' '}
-                    {fmtDurOrDash(activeEntry.cycle.nightSleepMin)}
-                    {activeEntry.cycle.isSick ? ' · Sick' : ''}
-                    {activeEntry.cycle.daySetting ? ` · ${activeEntry.cycle.daySetting}` : ''}
-                  </span>
+                    Day Awake
+                  </button>
+                  <button
+                    type="button"
+                    className={`driver-pill ${wakingMetric === 'morning_wake' ? 'active' : ''}`}
+                    onClick={() => {
+                      setWakingMetric('morning_wake')
+                      setSelectedWakingDriverKey(null)
+                    }}
+                  >
+                    Morning Wake
+                  </button>
+                  <button
+                    type="button"
+                    className={`driver-pill ${wakingMetric === 'nap_length' ? 'active' : ''}`}
+                    onClick={() => {
+                      setWakingMetric('nap_length')
+                      setSelectedWakingDriverKey(null)
+                    }}
+                  >
+                    Nap Length
+                  </button>
                 </div>
+                {renderWakingDriversChart()}
+              </>
+            ) : (
+              renderWakingClockChart()
+            )}
+          </div>
+        )}
+
+        {activeDriverTab === 'total_sleep' && (
+          <div className="subpanel-block" role="tabpanel" aria-label="Total sleep and schedule">
+            <div className="driver-header-row">
+              <p className="driver-takeaway">
+                {sleepBudget.total24hSleepSummary.median !== null
+                  ? `Her 24h sleep averages ${formatMinutesAsDuration(Math.round(sleepBudget.total24hSleepSummary.median))} — longer naps trade into shorter nights.`
+                  : '14-day sleep totals and overnight sleep windows.'}
+              </p>
+
+              <div className="mini-seg" role="group" aria-label="Total sleep view">
+                <button
+                  type="button"
+                  className={`mini-seg-btn ${totalSubview === 'daily_total' ? 'active' : ''}`}
+                  onClick={() => setTotalSubview('daily_total')}
+                >
+                  Daily Total
+                </button>
+                <button
+                  type="button"
+                  className={`mini-seg-btn ${totalSubview === 'schedule' ? 'active' : ''}`}
+                  onClick={() => setTotalSubview('schedule')}
+                >
+                  Schedule
+                </button>
+              </div>
+            </div>
+
+            {totalSubview === 'daily_total' ? renderDailyTotalChart() : renderScheduleChart()}
+
+            {napNightBuckets.length >= 2 && (
+              <div className="driver-subblock">
+                <div className="driver-subblock-head">
+                  <h3 className="driver-subblock-title">Nap &harr; Night Balance</h3>
+                  <span className="section-meta">24h trade-off</span>
+                </div>
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th>Nap</th>
+                      <th>Nights</th>
+                      <th>Night</th>
+                      <th>24h</th>
+                      <th>Awake</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {napNightBuckets.map((bucket) => (
+                      <tr key={bucket.id}>
+                        <td>{bucket.label}</td>
+                        <td className="mono-num">{bucket.count}</td>
+                        <td className="mono-num">
+                          {formatMinutesAsDuration(bucket.medianNightSleepMin)}
+                        </td>
+                        <td className="mono-num">
+                          {formatMinutesAsDuration(bucket.median24hSleepMin)}
+                        </td>
+                        <td className="mono-num">
+                          {formatMinutesAsDuration(bucket.medianWasoMin)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-          </>
-        )}
-      </div>
-    )
-  }
 
-  // --- 6. Chart 4 (NEW!): Your Nightly Battle (Room & Hallway Time) ---
-  const renderNightlyEffortChart = () => {
-    const plotPts: NightlyEffortPoint[] = effortSeries.slice(-12)
-    if (plotPts.length < 2) return null
+            {settingComparison && (
+              <div className="setting-compare-card">
+                <div className="setting-compare-head">
+                  <h3 className="driver-subblock-title">Daycare vs. Home</h3>
+                  {settingComparison.napExplainsNightGap && (
+                    <span className="setting-explain-pill">Same 24h budget</span>
+                  )}
+                </div>
 
-    const width = 360
-    const height = 164
-    const padL = 36
-    const padR = 10
-    const padT = 14
-    const padB = 28
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-    const colStep = plotW / plotPts.length
-    const barW = Math.max(12, Math.min(24, colStep * 0.6))
+                <div className="setting-compare-grid">
+                  <div className="setting-compare-row setting-compare-hdr">
+                    <span>Metric</span>
+                    <span className="mono-num">Daycare ({settingComparison.daycare.count}n)</span>
+                    <span className="mono-num">Home ({settingComparison.home.count}n)</span>
+                  </div>
+                  <div className="setting-compare-row">
+                    <span>Nap</span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.daycare.medianNapMin)}
+                    </span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.home.medianNapMin)}
+                    </span>
+                  </div>
+                  <div className="setting-compare-row">
+                    <span>Night sleep</span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.daycare.medianNightSleepMin)}
+                    </span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.home.medianNightSleepMin)}
+                    </span>
+                  </div>
+                  <div className="setting-compare-row">
+                    <span>Total / 24h</span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.daycare.median24hSleepMin)}
+                    </span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.home.median24hSleepMin)}
+                    </span>
+                  </div>
+                  <div className="setting-compare-row">
+                    <span>Night awake</span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.daycare.medianWasoMin)}
+                    </span>
+                    <span className="mono-num">
+                      {formatMaybeDuration(settingComparison.home.medianWasoMin)}
+                    </span>
+                  </div>
+                  <div className="setting-compare-row">
+                    <span>Fell asleep</span>
+                    <span className="mono-num">
+                      {settingComparison.daycare.medianAsleepMinFromNoon !== null
+                        ? formatNightMinutes24h(settingComparison.daycare.medianAsleepMinFromNoon)
+                        : '—'}
+                    </span>
+                    <span className="mono-num">
+                      {settingComparison.home.medianAsleepMinFromNoon !== null
+                        ? formatNightMinutes24h(settingComparison.home.medianAsleepMinFromNoon)
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
 
-    const maxMin = Math.max(
-      60,
-      Math.ceil((Math.max(...plotPts.map((p) => p.totalEffortMin)) + 15) / 30) * 30,
-    )
-    const yForMin = (m: number) => padT + ((maxMin - m) / maxMin) * plotH
-    const medEffort = sleepBudget.totalParentEffortSummary.median
-
-    const activePt =
-      (selectedEffortKey ? plotPts.find((p) => p.dateKey === selectedEffortKey) : null) ??
-      plotPts[plotPts.length - 1]
-
-    const waitShare = carryingBreakdown.bedtimeWaitSharePct ?? 0
-    const nightCarryShare = carryingBreakdown.overnightCarrySharePct ?? 0
-
-    return (
-      <div className="subpanel-block">
-        <div className="section-header">
-          <h3 className="section-kicker">Your Nightly Battle (Room + Night)</h3>
-          {medEffort !== null && (
-            <span className="section-meta mono-num">
-              Typical {formatMinutesAsDuration(medEffort)}
-            </span>
-          )}
-        </div>
-        <p className="chart-caption">
-          Total minutes you spent settling bedtime and handling night wakings — lower is better.
-        </p>
-
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
-          role="img"
-          aria-label="Nightly parent effort broken down into bedtime waiting, bedtime carrying, and overnight awake time"
-        >
-          {[0, Math.round(maxMin / 2), maxMin].map((m) => {
-            const y = yForMin(m)
-            return (
-              <g key={m}>
-                <line
-                  x1={padL}
-                  y1={y}
-                  x2={width - padR}
-                  y2={y}
-                  stroke="var(--rule-strong)"
-                  strokeDasharray="3 3"
-                />
-                <text
-                  x={4}
-                  y={y + 3.5}
-                  fontSize="9"
-                  fill="var(--ink-muted)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {m >= 60 ? `${(m / 60).toFixed(m % 60 === 0 ? 0 : 1)}h` : `${m}m`}
-                </text>
-              </g>
-            )
-          })}
-
-          {medEffort !== null && (
-            <line
-              x1={padL}
-              y1={yForMin(medEffort)}
-              x2={width - padR}
-              y2={yForMin(medEffort)}
-              stroke="var(--ink-primary)"
-              strokeWidth="1.2"
-              strokeDasharray="4 3"
-              opacity="0.55"
-            />
-          )}
-
-          {plotPts.map((p, idx) => {
-            const cx = padL + idx * colStep + colStep / 2
-            const isSel = activePt?.dateKey === p.dateKey
-            const waitM = p.bedtimeWaitMin + p.bedtimeOtherMin
-            const carryBedM = p.bedtimeCarryMin
-            const nightM = p.overnightAwakeMin
-
-            const yBase = yForMin(0)
-            const yWaitTop = yForMin(waitM)
-            const yCarryTop = yForMin(waitM + carryBedM)
-            const yNightTop = yForMin(waitM + carryBedM + nightM)
-
-            return (
-              <g
-                key={p.dateKey}
-                style={{ cursor: 'pointer' }}
-                onClick={() => setSelectedEffortKey(p.dateKey)}
-              >
-                <rect
-                  x={padL + idx * colStep}
-                  y={padT}
-                  width={colStep}
-                  height={plotH}
-                  fill={isSel ? 'var(--sleep-soft)' : 'transparent'}
-                  rx="4"
-                />
-                {waitM > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yWaitTop}
-                    width={barW}
-                    height={Math.max(2, yBase - yWaitTop)}
-                    fill="var(--reflect-solid)"
-                    rx="2"
-                  />
-                )}
-                {carryBedM > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yCarryTop}
-                    width={barW}
-                    height={Math.max(2, yWaitTop - yCarryTop)}
-                    fill="var(--move-solid)"
-                    rx="2"
-                  />
-                )}
-                {nightM > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yNightTop}
-                    width={barW}
-                    height={Math.max(2, yCarryTop - yNightTop)}
-                    fill={p.isSplitNight ? 'var(--danger-solid)' : 'var(--sleep-solid)'}
-                    rx="2"
-                  />
-                )}
-                {(idx === 0 ||
-                  idx === plotPts.length - 1 ||
-                  (idx % 2 === 0 && idx < plotPts.length - 2)) && (
-                  <text
-                    x={cx}
-                    y={height - 6}
-                    textAnchor="middle"
-                    fontSize="8.5"
-                    fill="var(--ink-muted)"
-                    fontFamily="var(--font-mono)"
-                  >
-                    {p.dateKey.slice(5)}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-
-        <div className="heatmap-legend" style={{ marginTop: 6 }}>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
-            Room wait
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-            Bed carry
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-            Night awake
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--danger-solid)' }} />
-            Split (45m+)
-          </span>
-        </div>
-
-        {activePt && (
-          <div className="inline-callout banner-surface">
-            <div className="timeline-body">
-              <span className="timeline-title mono-num">
-                {formatFriendlyDate(activePt.dateKey, todayKey)} ·{' '}
-                {formatMinutesAsDuration(activePt.totalEffortMin)} total effort
-              </span>
-              <span className="timeline-meta mono-num">
-                Wait {activePt.bedtimeWaitMin + activePt.bedtimeOtherMin}m · Bed carry{' '}
-                {activePt.bedtimeCarryMin}m · Night awake {activePt.overnightAwakeMin}m (
-                {activePt.overnightCarryMin}m carried)
-              </span>
-            </div>
-          </div>
-        )}
-
-        {(carryingBreakdown.bedtimeSampleCount > 0 || carryingBreakdown.overnightSampleCount > 0) && (
-          <div className="carry-mini-strip mono-num">
-            {carryingBreakdown.bedtimeSampleCount > 0 && (
-              <span>
-                Bedtime: <strong>{waitShare}%</strong> waiting ·{' '}
-                <strong>{Math.max(0, 100 - waitShare)}%</strong> carrying
-              </span>
-            )}
-            {carryingBreakdown.overnightSampleCount > 0 && (
-              <span>
-                Overnight: <strong>{nightCarryShare}%</strong> carried ·{' '}
-                <strong>{carryingBreakdown.splitNightCount}</strong> split
-                {carryingBreakdown.splitNightCount === 1 ? '' : 's'}
-              </span>
+                <p className="setting-compare-takeaway">{settingComparison.takeaway}</p>
+              </div>
             )}
           </div>
         )}
-      </div>
-    )
-  }
+      </section>
 
-  // --- 7. Chart 5 (LOVED): Daily Sleep Total (Nap + Night + Awake) ---
-  const renderSleepBudgetTimeline = () => {
-    const plotCycles = cycles.slice(-12)
-    if (plotCycles.length === 0) return null
-
-    const width = 360
-    const height = 166
-    const padL = 32
-    const padR = 10
-    const padT = 14
-    const padB = 28
-    const plotW = width - padL - padR
-    const plotH = height - padT - padB
-    const colStep = plotW / plotCycles.length
-    const barW = Math.max(12, Math.min(24, colStep * 0.62))
-
-    const maxHrs = Math.max(
-      13,
-      ...plotCycles.map(
-        (c) => (c.totalNapMin + (c.nightSleepMin ?? 0) + (c.wasoMin ?? 0)) / 60 + 0.5,
-      ),
-    )
-    const yForMin = (min: number) => padT + ((maxHrs - min / 60) / maxHrs) * plotH
-
-    const activeCycle =
-      (selectedCycleKey ? plotCycles.find((c) => c.dateKey === selectedCycleKey) : null) ??
-      plotCycles[plotCycles.length - 1]
-
-    return (
-      <div className="subpanel-block">
-        <div className="section-header">
-          <h3 className="section-kicker">Daily Sleep Total (Nap + Night)</h3>
-          {sleepBudget.total24hSleepSummary.median !== null && (
-            <span className="section-meta mono-num">
-              Typical {formatMinutesAsDuration(sleepBudget.total24hSleepSummary.median)}
+      {/* Footer: Collapsed All Tracked Factors Drawer */}
+      {trackedFactors.length > 0 && (
+        <section className="band-tight" aria-label="All tracked sleep factors">
+          <button
+            type="button"
+            className="factors-drawer-btn"
+            aria-expanded={factorsOpen}
+            onClick={() => setFactorsOpen((prev) => !prev)}
+          >
+            <span className="factors-drawer-left">
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>All Tracked Factors ({trackedFactors.length})</span>
             </span>
-          )}
-        </div>
-        <p className="chart-caption">
-          24h sleep budget. Dashed line = her typical total; red dashed = split-night ceiling.
-        </p>
+            <span className="factors-drawer-right mono-num">
+              <span>{strongOrPromisingCount} active</span>
+              {factorsOpen ? (
+                <ChevronUp size={15} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={15} aria-hidden="true" />
+              )}
+            </span>
+          </button>
 
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', height: 'auto', display: 'block', touchAction: 'manipulation' }}
-          role="img"
-          aria-label="24-hour sleep budget and overnight WASO timeline"
-        >
-          {[4, 8, 12].map((hr) => {
-            if (hr > maxHrs) return null
-            const y = yForMin(hr * 60)
-            return (
-              <g key={hr}>
-                <line
-                  x1={padL}
-                  y1={y}
-                  x2={width - padR}
-                  y2={y}
-                  stroke="var(--rule-strong)"
-                  strokeDasharray="3 3"
-                />
-                <text
-                  x={4}
-                  y={y + 3.5}
-                  fontSize="9.5"
-                  fill="var(--ink-muted)"
-                  fontFamily="var(--font-mono)"
-                >
-                  {hr}h
-                </text>
-              </g>
-            )
-          })}
-
-          {sleepBudget.total24hSleepSummary.median !== null && (
-            <line
-              x1={padL}
-              y1={yForMin(sleepBudget.total24hSleepSummary.median)}
-              x2={width - padR}
-              y2={yForMin(sleepBudget.total24hSleepSummary.median)}
-              stroke="var(--ink-primary)"
-              strokeWidth="1.2"
-              strokeDasharray="4 3"
-              opacity="0.55"
-            />
-          )}
-
-          {sleepBudget.splitNightOpportunityThresholdMin !== null && (
-            <line
-              x1={padL}
-              y1={yForMin(sleepBudget.splitNightOpportunityThresholdMin)}
-              x2={width - padR}
-              y2={yForMin(sleepBudget.splitNightOpportunityThresholdMin)}
-              stroke="var(--move-solid)"
-              strokeWidth="1.1"
-              strokeDasharray="2 3"
-              opacity="0.7"
-            />
-          )}
-
-          {plotCycles.map((c, idx) => {
-            const cx = padL + idx * colStep + colStep / 2
-            const nightMin = c.nightSleepMin ?? 0
-            const napMin = c.totalNapMin
-            const wasoMin = c.wasoMin ?? 0
-            const isSel = activeCycle?.dateKey === c.dateKey
-
-            const yBase = yForMin(0)
-            const yNightTop = yForMin(nightMin)
-            const yNapTop = yForMin(nightMin + napMin)
-            const yWasoTop = yForMin(nightMin + napMin + wasoMin)
-
-            const shortDate = c.dateKey.slice(5)
-
-            return (
-              <g
-                key={c.dateKey}
-                style={{ cursor: 'pointer' }}
-                onClick={() => setSelectedCycleKey(c.dateKey)}
-              >
-                <rect
-                  x={padL + idx * colStep}
-                  y={padT}
-                  width={colStep}
-                  height={plotH}
-                  fill={isSel ? 'var(--sleep-soft)' : 'transparent'}
-                  rx="4"
-                />
-                {nightMin > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yNightTop}
-                    width={barW}
-                    height={Math.max(2, yBase - yNightTop)}
-                    fill="var(--sleep-solid)"
-                    rx="2"
-                  />
-                )}
-                {napMin > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yNapTop}
-                    width={barW}
-                    height={Math.max(2, yNightTop - yNapTop)}
-                    fill="var(--restore-solid)"
-                    rx="2"
-                  />
-                )}
-                {wasoMin > 0 && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yWasoTop}
-                    width={barW}
-                    height={Math.max(2, yNapTop - yWasoTop)}
-                    fill={c.isSplitNight ? 'var(--move-solid)' : 'var(--reflect-solid)'}
-                    rx="2"
-                  />
-                )}
-                {!c.isCompleteNight && (
-                  <rect
-                    x={cx - barW / 2}
-                    y={yForMin(napMin + 45)}
-                    width={barW}
-                    height={Math.max(6, yNapTop - yForMin(napMin + 45))}
-                    fill="none"
-                    stroke="var(--ink-muted)"
-                    strokeDasharray="2 2"
-                    rx="2"
-                  />
-                )}
-                {(idx === 0 ||
-                  idx === plotCycles.length - 1 ||
-                  (idx % 2 === 0 && idx < plotCycles.length - 2)) && (
-                  <text
-                    x={cx}
-                    y={height - 6}
-                    textAnchor="middle"
-                    fontSize="8.5"
-                    fill="var(--ink-muted)"
-                    fontFamily="var(--font-mono)"
-                  >
-                    {shortDate}
-                  </text>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-
-        <div className="heatmap-legend" style={{ marginTop: 6 }}>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-            Night
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
-            Nap
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--reflect-solid)' }} />
-            Waking
-          </span>
-          <span className="legend-swatch">
-            <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
-            Split (45m+)
-          </span>
-        </div>
-
-        {activeCycle && (
-          <div className="inline-callout banner-surface">
-            <div className="timeline-body">
-              <span className="timeline-title mono-num">
-                {formatFriendlyDate(activeCycle.dateKey, todayKey)} ·{' '}
-                {activeCycle.isCompleteNight
-                  ? activeCycle.total24hSleepMin !== null
-                    ? `${formatMinutesAsDuration(activeCycle.total24hSleepMin)} total`
-                    : `Night ${formatMinutesAsDuration(activeCycle.nightSleepMin ?? 0)}`
-                  : 'In progress'}
-              </span>
-              <span className="timeline-meta mono-num">
-                Nap {activeCycle.napCount > 0 ? formatMinutesAsDuration(activeCycle.totalNapMin) : '—'}
-                {activeCycle.isCompleteNight
-                  ? ` · Night ${formatMinutesAsDuration(activeCycle.nightSleepMin ?? 0)} · Awake ${activeCycle.wasoMin ?? 0}m (${activeCycle.wakingCount ?? 0}x)${activeCycle.firstStretchMin ? ` · 1st stretch ${formatMinutesAsDuration(activeCycle.firstStretchMin)}` : ''}`
-                  : activeCycle.onsetLatencyMin !== null
-                    ? ` · Settling ${activeCycle.onsetLatencyMin}m (tonight)`
-                    : ' · Waiting for morning wake'}
-              </span>
+          {factorsOpen && (
+            <div className="tracked-factor-list">
+              {trackedFactors.map((factor) => (
+                <div key={factor.id} className="tracked-factor-row">
+                  <div className="tracked-factor-top">
+                    <span className="tracked-factor-lbl">{factor.label}</span>
+                    <div className="tracked-factor-meta">
+                      <span className="tracked-factor-badge mono-num">{factor.badge}</span>
+                      <span className={`factor-status-badge status-${factor.status}`}>
+                        {factorStatusLabel(factor.status)}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="tracked-factor-detail">{factor.detail}</p>
+                </div>
+              ))}
             </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <section className="band" aria-label="Sleep summary and bedtime timing">
-      <div className="section-header">
-        <h2 className="section-kicker">Sleep Overview</h2>
-        <span className="section-meta tnum">
-          {childSleep.completeNights} nights
-          {childSleep.inProgressNightDateKey ? ' + tonight' : ''}
-        </span>
-      </div>
-
-      {renderTonightPlan()}
-
-      <div className="metric-rail cols-3 grid-2row">
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepBudget.firstStretchSummary.median)}</span>
-          <span className="metric-lbl">1st stretch</span>
-          {sleepBudget.longestStretchSummary.median !== null && (
-            <span className="metric-sub mono-num">
-              best {formatMinutesAsDuration(sleepBudget.longestStretchSummary.median)}
-            </span>
           )}
-        </div>
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepPressure.onsetLatencySummary.median)}</span>
-          <span className="metric-lbl">Time to sleep</span>
-        </div>
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepBudget.wasoSummary.median)}</span>
-          <span className="metric-lbl">Night awake</span>
-          {carryingBreakdown.splitNightCount > 0 && (
-            <span className="metric-sub mono-num">
-              {carryingBreakdown.splitNightCount} split
-              {carryingBreakdown.splitNightCount === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepBudget.napSummary.median)}</span>
-          <span className="metric-lbl">Day nap</span>
-        </div>
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepPressure.ww2ToSleepSummary.median)}</span>
-          <span className="metric-lbl">Nap &rarr; asleep</span>
-        </div>
-        <div className="metric-cell">
-          <span className="metric-val">{fmtDurOrDash(sleepBudget.total24hSleepSummary.median)}</span>
-          <span className="metric-lbl">24h sleep</span>
-        </div>
-      </div>
-
-      {renderLeversSection()}
-      {renderSleepPressureScatter()}
-      {renderWakingClockChart()}
-      {renderNightWakingDriversChart()}
-      {renderNightlyEffortChart()}
-      {renderSleepBudgetTimeline()}
-    </section>
+        </section>
+      )}
+    </div>
   )
 }

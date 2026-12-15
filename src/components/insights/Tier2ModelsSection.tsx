@@ -4,7 +4,7 @@ import type { Tier2Report } from '../../domain/analytics'
 
 interface Tier2ModelsSectionProps {
   tier2: Tier2Report
-  scope?: 'all' | 'sleep'
+  scope?: 'all' | 'sleep' | 'adult'
 }
 
 function formatPredictorEffect(beta: number, lowerIsBetter: boolean): {
@@ -34,10 +34,13 @@ export function Tier2ModelsSection({ tier2, scope = 'all' }: Tier2ModelsSectionP
   const scopedModels =
     scope === 'sleep'
       ? tier2.models.filter((m) => m.id.startsWith('child_'))
-      : tier2.models
+      : scope === 'adult'
+        ? tier2.models.filter((m) => m.id.startsWith('adult_'))
+        : tier2.models
+  const scopedSweetSpots = scope === 'adult' ? [] : tier2.sweetSpots
 
   const activeModels = scopedModels.filter((m) => m.unlocked && m.predictors.length > 0)
-  const hasAnything = activeModels.length > 0 || tier2.sweetSpots.length > 0
+  const hasAnything = activeModels.length > 0 || scopedSweetSpots.length > 0
 
   if (!hasAnything) {
     if (tier2.completeCycles === 0) return null
@@ -68,7 +71,7 @@ export function Tier2ModelsSection({ tier2, scope = 'all' }: Tier2ModelsSectionP
 
       <div className="insights-stack">
         {/* Visual Sweet-Spot Charts first — super scannable! */}
-        {tier2.sweetSpots.map((sp) => {
+        {scopedSweetSpots.map((sp) => {
           const mathOpen = Boolean(openMathIds[sp.id])
           const maxBinY = Math.max(1, ...sp.bins.map((b) => Math.max(b.medianY, b.meanY)))
 

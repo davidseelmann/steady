@@ -38,6 +38,8 @@ export interface ReconstructedSleepSegment {
   endEventId: string
   startTs: number
   endTs: number
+  startMinFromNoon?: number
+  endMinFromNoon?: number
   durationMin: number
   carried: boolean
 }
@@ -96,10 +98,12 @@ export interface CanonicalSleepCycle {
   totalCarryMin: number | null // Bedtime carry + overnight carry (completed nights)
   totalParentEffortMin: number | null // Bedtime settling + overnight awake time (completed nights)
   totalDayAwakeMin: number | null // Total daytime awake minutes before went_to_room (or first_asleep)
+  totalDayAwakeToSleepMin: number | null // Total daytime awake minutes from morningWake to firstAsleep minus naps
   total24hSleepMin: number | null // totalNapMin + nightSleepMin (when complete & nap logged)
   total24hOpportunityMin: number | null // totalNapMin + nightSleepMin + wasoMin
   nextMorningWakeTs: number | null // Morning wake closing Night D (morning of D+1)
   nextMorningWakeClockMin: number | null // Minutes from 00:00 on D+1
+  nextMorningWakeMinFromNoon?: number | null // Minutes from noon on D for schedule plotting
   isCompleteNight: boolean
   hasBedtimeOnset: boolean
   incompleteReason: IncompleteNightReason | null
@@ -349,12 +353,18 @@ export interface SleepFactorComparison {
   worseGroupLabel: string
   minutesSaved: number // positive = betterGroup saves this many min (or gains this many min sleep/stretch)
   actionHint: string
+  isTimingConfounded?: boolean
+  isCollinearConfounded?: boolean
 }
+
+export type SleepRecommendationPillar = 'bedtime' | 'wakings' | 'total_sleep' | 'routine'
 
 export interface SleepRecommendation {
   id: string
   variableKey: string
+  pillar?: SleepRecommendationPillar
   action: string // Short dad-friendly imperative (5-9 words)
+  whyText?: string // Plain-English explanation grounded in her real data
   impactBadge: string // e.g. "-42m settling", "-38m night awake", "+55m stretch"
   proofLine: string // Single concise data comparison line
   outcomeLabel: string
@@ -368,6 +378,85 @@ export interface SleepRecommendation {
   sampleLabel: string
   minutesImpact: number
   math: MathDetail
+}
+
+export interface ChildSleepTrend {
+  recentCount: number
+  priorCount: number
+  recentLabel: string
+  priorLabel: string
+  recentLatencyMin: number | null
+  priorLatencyMin: number | null
+  latencyDeltaMin: number | null
+  recentWasoMin: number | null
+  priorWasoMin: number | null
+  wasoDeltaMin: number | null
+  recentBedtimeCarryMin: number | null
+  priorBedtimeCarryMin: number | null
+  bedtimeCarryDeltaMin: number | null
+  recent24hSleepMin: number | null
+  prior24hSleepMin: number | null
+  total24hDeltaMin: number | null
+  recentNightSleepMin: number | null
+  priorNightSleepMin: number | null
+  nightSleepDeltaMin: number | null
+  recentSplitCount: number
+  priorSplitCount: number
+  recentAvgWakings: number | null
+}
+
+export interface TonightSleepPlan {
+  mode: 'live_post_nap' | 'live_no_nap_yet' | 'already_asleep' | 'general_guide'
+  dateKey: string
+  headline: string
+  subline: string | null
+  targetRoomStartTs: number | null
+  targetRoomEndTs: number | null
+  expectedAsleepTs: number | null
+  expectedNightSleepMin: number | null
+  expectedMorningWakeStartTs: number | null
+  expectedMorningWakeEndTs: number | null
+  todayNapMin: number | null
+  todayMorningWakeTs: number | null
+  projectedDayAwakeMin: number | null
+  calmDayAwakeThresholdMin: number | null
+  statusTone: 'good' | 'caution' | 'neutral'
+  statusNote: string | null
+  contextBadge: string | null
+}
+
+export interface NapNightBucket {
+  id: string
+  label: string
+  count: number
+  medianNapMin: number
+  medianNightSleepMin: number
+  median24hSleepMin: number
+  medianWasoMin: number
+}
+
+export interface SettingComparisonSide {
+  count: number
+  medianNapMin: number | null
+  medianNightSleepMin: number | null
+  median24hSleepMin: number | null
+  medianWasoMin: number | null
+  medianAsleepMinFromNoon: number | null
+}
+
+export interface SettingComparisonSummary {
+  daycare: SettingComparisonSide
+  home: SettingComparisonSide
+  napExplainsNightGap: boolean
+  takeaway: string
+}
+
+export interface TrackedFactorStatus {
+  id: string
+  label: string
+  status: 'strong' | 'promising' | 'confounded' | 'steady' | 'needs_data'
+  badge: string
+  detail: string
 }
 
 export interface WakingClockDot {
@@ -410,6 +499,7 @@ export interface NightlyEffortPoint {
   totalEffortMin: number
   totalNapMin: number
   totalDayAwakeMin: number | null
+  totalDayAwakeToSleepMin: number | null
   nightSleepMin: number | null
   firstStretchMin: number | null
   longestStretchMin: number | null
@@ -604,6 +694,13 @@ export interface ChildSleepAnalysis {
   factorComparisons: SleepFactorComparison[]
   recommendations: SleepRecommendation[]
   insights: InsightCard[]
+  recentTrend: ChildSleepTrend | null
+  tonightPlan: TonightSleepPlan | null
+  napNightBuckets: NapNightBucket[]
+  settingComparison: SettingComparisonSummary | null
+  trackedFactors: TrackedFactorStatus[]
+  wakingDriverThresholdMin: number | null
+  avgWakingsPerNight: number | null
 }
 
 export interface AdultMoodAnalysis {

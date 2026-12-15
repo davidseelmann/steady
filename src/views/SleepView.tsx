@@ -52,14 +52,12 @@ import {
   SleepBlockSheet,
   type TimelineBlockSelection,
 } from '../components/sleep/SleepBlockSheet'
-import { SleepCharts } from '../components/sleep/SleepCharts'
 import {
   DayNightRibbon,
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
 import { ChildSleepSection } from '../components/insights/ChildSleepSection'
-import { Tier2ModelsSection } from '../components/insights/Tier2ModelsSection'
 
 interface SleepViewProps {
   todayKey: string
@@ -236,6 +234,11 @@ export function SleepView({
 
   const liveTargetChip = useMemo(() => {
     if (rigorousAnalytics.tier === 0) return null
+    const plan = rigorousAnalytics.childSleep.tonightPlan
+    if (plan) {
+      if (plan.mode === 'already_asleep') return null
+      return plan.headline
+    }
     const sp = rigorousAnalytics.childSleep.sleepPressure
     if (sp.tonightTarget && !sp.tonightTarget.alreadyAsleep) {
       return `Room ${formatTimestamp24h(sp.tonightTarget.targetRoomStartTs)}–${formatTimestamp24h(sp.tonightTarget.targetRoomEndTs)}`
@@ -735,22 +738,17 @@ export function SleepView({
                         </span>
                       </div>
                       <p className="tier0-banner-text">
-                        Charts and averages are live below. Low-p levers activate at 5 nights.
+                        Charts and averages are live below. Personalized recommendations activate at 5 nights.
                       </p>
                     </div>
                   </section>
                 )}
 
-                <ChildSleepSection report={rigorousAnalytics} todayKey={todayKey} />
-
-                <SleepCharts
-                  analytics={analytics}
-                  cycles={rigorousAnalytics.cycles}
+                <ChildSleepSection
+                  report={rigorousAnalytics}
                   todayKey={todayKey}
                   onSelectNight={handleOpenNightFromChart}
                 />
-
-                <Tier2ModelsSection tier2={rigorousAnalytics.tier2} scope="sleep" />
               </>
             )}
           </>

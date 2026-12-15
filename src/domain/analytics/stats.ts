@@ -684,6 +684,9 @@ export function fitStandardizedRidge(
   }
 
   const yCentered = y.map((v) => v - yMean)
+  let ySq = 0
+  for (let i = 0; i < n; i++) ySq += yCentered[i] * yCentered[i]
+  const yStd = Math.sqrt(ySq / n)
   const Z = filled.map((row) => activeIndices.map((j) => (row[j] - colMeans[j]) / colStds[j]))
 
   const XtX: number[][] = Array.from({ length: m }, () => zeros(m))
@@ -718,7 +721,7 @@ export function fitStandardizedRidge(
   const rawBetas = zeros(p)
   for (let a = 0; a < m; a++) {
     const j = activeIndices[a]
-    standardizedBetas[j] = w[a]
+    standardizedBetas[j] = yStd > 1e-8 ? w[a] / yStd : 0
     rawBetas[j] = w[a] / colStds[j]
   }
 

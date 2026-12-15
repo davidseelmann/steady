@@ -43,7 +43,7 @@ export function runAnalyticsEngine(
   )
   const pairs = buildCrossStreamPairs(cycles, adultDays, options?.nowMs, tz)
 
-  const childSleep = analyzeChildSleepTier1(cycles, { nowMs: options?.nowMs, seed })
+  const childSleep = analyzeChildSleepTier1(cycles, { nowMs: options?.nowMs, seed, timezone: tz })
   const adultMood = analyzeAdultMoodTier1(adultDays, residuals, moodsByDay, { seed })
   const crossImpact = analyzeCrossStreamTier1(pairs, { seed })
 

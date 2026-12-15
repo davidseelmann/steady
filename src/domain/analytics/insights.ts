@@ -11,6 +11,7 @@ import type {
   ExperimentRecommendation,
   InsightCard,
   SleepRecommendation,
+  SleepRecommendationPillar,
   Tier2Report,
 } from './types'
 
@@ -83,12 +84,59 @@ function cardFromBivariate(
   }
 }
 
+function pillarForVariable(variableKey: string): SleepRecommendationPillar {
+  if (
+    variableKey === 'ww2_room_timing' ||
+    variableKey === 'bedtime_clock' ||
+    variableKey === 'nap_end_clock' ||
+    variableKey === 'bedtime_mood' ||
+    variableKey === 'bedtime_struggle'
+  ) {
+    return 'bedtime'
+  }
+  if (variableKey === 'nap_length') {
+    return 'total_sleep'
+  }
+  if (
+    variableKey === 'day_awake_total' ||
+    variableKey === 'morning_wake' ||
+    variableKey === 'bedtime_solo'
+  ) {
+    return 'wakings'
+  }
+  return 'routine'
+}
+
 function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRecommendation[] {
   const sp = childSleep.sleepPressure
   const budget = childSleep.sleepBudget
   const candidates: SleepRecommendation[] = []
+  const minMinority = childSleep.completeNights >= 10 ? 3 : 2
 
-  // 1. Convert low-p group comparisons (p < 0.15) into razor-sharp recommendations
+  const optMinStr =
+    sp.optimalRoomEntryMin !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMin) : null
+  const optMaxStr =
+    sp.optimalRoomEntryMax !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMax) : null
+  const floorStr =
+    sp.ww2ToSleepSummary.median !== null
+      ? formatMinutesAsDuration(sp.ww2ToSleepSummary.median)
+      : null
+  const medNapStr =
+    budget.napSummary.median !== null ? formatMinutesAsDuration(budget.napSummary.median) : null
+  const med24hStr =
+    budget.total24hSleepSummary.median !== null
+      ? formatMinutesAsDuration(budget.total24hSleepSummary.median)
+      : null
+  const wakingThreshStr =
+    childSleep.wakingDriverThresholdMin !== null
+      ? formatMinutesAsDuration(childSleep.wakingDriverThresholdMin)
+      : null
+  const medDayAwakeStr =
+    budget.totalDayAwakeSummary.median !== null
+      ? formatMinutesAsDuration(budget.totalDayAwakeSummary.median)
+      : null
+
+  // 1. Convert low-p group comparisons (p < 0.15) into grounded, confounder-filtered recommendations
   for (const fc of childSleep.factorComparisons) {
     const minImpact =
       fc.outcomeId === 'night_sleep' || fc.outcomeId === 'stretch'
@@ -97,6 +145,15 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
           ? 12
           : 8
     if (fc.pValue >= 0.15 || fc.minutesSaved < minImpact) continue
+    if (Math.min(fc.groupACount, fc.groupBCount) < minMinority) continue
+    if (fc.isTimingConfounded || fc.isCollinearConfounded) continue
+    if (
+      fc.variableKey === 'daycare' &&
+      fc.outcomeId === 'night_sleep' &&
+      childSleep.settingComparison?.napExplainsNightGap
+    ) {
+      continue
+    }
 
     const aIsBetter = fc.betterGroupLabel === fc.groupALabel
     const betterVal = Math.round(aIsBetter ? fc.groupAMean : fc.groupBMean)
@@ -106,10 +163,21 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
     const proofLine = `${fc.betterGroupLabel}: ${formatMinutesAsDuration(betterVal)} vs ${fc.worseGroupLabel}: ${formatMinutesAsDuration(worseVal)}`
     const ciStr = `[${fc.ciLow >= 0 ? '+' : ''}${fc.ciLow.toFixed(1)}, ${fc.ciHigh >= 0 ? '+' : ''}${fc.ciHigh.toFixed(1)}]`
 
+    let whyText = `${fc.betterGroupLabel} averaged ${formatMinutesAsDuration(betterVal)} ${fc.outcomeLabel} vs ${formatMinutesAsDuration(worseVal)} (${fc.worseGroupLabel}).`
+    if (fc.variableKey === 'ww2_room_timing' && floorStr) {
+      whyText = `She rarely falls asleep before ${floorStr} post-nap. Going in ${fc.betterGroupLabel.toLowerCase()} cut ${fc.outcomeLabel} from ${formatMinutesAsDuration(worseVal)} to ${formatMinutesAsDuration(betterVal)}.`
+    } else if (fc.variableKey === 'day_awake_total') {
+      whyText = `Nights with ${fc.betterGroupLabel.toLowerCase()} averaged ${formatMinutesAsDuration(betterVal)} ${fc.outcomeLabel} vs ${formatMinutesAsDuration(worseVal)} when ${fc.worseGroupLabel.toLowerCase()}.`
+    } else if (fc.variableKey === 'nap_length' && med24hStr) {
+      whyText = `Around her ${med24hStr} 24h budget, ${fc.betterGroupLabel.toLowerCase()} nights averaged ${formatMinutesAsDuration(betterVal)} ${fc.outcomeLabel} vs ${formatMinutesAsDuration(worseVal)}.`
+    }
+
     candidates.push({
       id: `rec_${fc.id}`,
       variableKey: fc.variableKey,
+      pillar: pillarForVariable(fc.variableKey),
       action: fc.actionHint,
+      whyText,
       impactBadge,
       proofLine,
       outcomeLabel: fc.outcomeLabel,
@@ -140,46 +208,83 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
     })
   }
 
-  // 2. Convert low-p continuous bivariate tests (p < 0.15) into concrete actions
-  const optMinStr =
-    sp.optimalRoomEntryMin !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMin) : null
-  const optMaxStr =
-    sp.optimalRoomEntryMax !== null ? formatMinutesAsDuration(sp.optimalRoomEntryMax) : null
-  const medNapStr =
-    budget.napSummary.median !== null ? formatMinutesAsDuration(budget.napSummary.median) : null
-  const medDayAwakeStr =
-    budget.totalDayAwakeSummary.median !== null
-      ? formatMinutesAsDuration(budget.totalDayAwakeSummary.median)
-      : null
+  // 2. Convert low-p continuous bivariate tests (p < 0.15) into plain-English actions
+  const settingExplain =
+    childSleep.settingComparison?.napExplainsNightGap &&
+    childSleep.settingComparison.daycare.medianNapMin !== null &&
+    childSleep.settingComparison.home.medianNapMin !== null
+      ? ` (${formatMinutesAsDuration(childSleep.settingComparison.daycare.medianNapMin)} daycare vs ${formatMinutesAsDuration(childSleep.settingComparison.home.medianNapMin)} home naps)`
+      : ''
 
   interface BivActionMap {
     variableKey: string
+    pillar: SleepRecommendationPillar
     outcomeLabel: string
     lowerIsBetter: boolean
     controllable: boolean
     minImpact: number
     buildAction: (b: BivariateStatResult) => string
+    buildWhy: (b: BivariateStatResult) => string
     buildProof: (b: BivariateStatResult) => string
+    buildBadge?: (b: BivariateStatResult) => string
   }
 
   const bivMap: Record<string, BivActionMap> = {
     ww2_room_to_latency: {
       variableKey: 'ww2_room_timing',
+      pillar: 'bedtime',
       outcomeLabel: 'settling',
       lowerIsBetter: true,
       controllable: true,
       minImpact: 8,
       buildAction: (b) =>
         b.rho < 0 && optMinStr && optMaxStr
-          ? `Start bedtime ${optMinStr}–${optMaxStr} after nap`
+          ? `Wait until ${optMinStr}–${optMaxStr} after nap`
           : b.rho < 0
             ? 'Push bedtime slightly later after her nap'
             : 'Start bedtime slightly earlier after her nap',
+      buildWhy: (b) =>
+        floorStr
+          ? `She typically falls asleep around ${floorStr} post-nap; every +30m later room entry trims ~${Math.abs(Math.round(b.scaledEffect))}m of settling.`
+          : `Each +30m shift in room entry moves settling by ${Math.round(b.scaledEffect)}m.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m later room entry`,
     },
+    ww2_room_to_wait: {
+      variableKey: 'ww2_room_timing',
+      pillar: 'bedtime',
+      outcomeLabel: 'waiting',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho < 0 && optMinStr && optMaxStr
+          ? `Wait until ${optMinStr}–${optMaxStr} post-nap to cut room wait`
+          : 'Wait closer to peak sleepiness before going to the room',
+      buildWhy: (b) =>
+        `Entering earlier adds awake time in the room (${Math.abs(Math.round(b.scaledEffect))}m saved per +30m later entry).`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m wait per +30m later room entry`,
+    },
+    ww2_room_to_bed_carry: {
+      variableKey: 'ww2_room_timing',
+      pillar: 'bedtime',
+      outcomeLabel: 'bedtime carry',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 5,
+      buildAction: (b) =>
+        b.rho < 0 && optMinStr && optMaxStr
+          ? `Enter room ${optMinStr}–${optMaxStr} post-nap to cut carrying`
+          : 'Time bedtime closer to peak sleep pressure',
+      buildWhy: (b) =>
+        `Later room entry trims bedtime carrying by ~${Math.abs(Math.round(b.scaledEffect))}m per +30m.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m bedtime carry per +30m later room entry`,
+    },
     ww2_room_to_carry: {
       variableKey: 'ww2_room_timing',
+      pillar: 'bedtime',
       outcomeLabel: 'carrying',
       lowerIsBetter: true,
       controllable: true,
@@ -188,11 +293,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho < 0 && optMinStr && optMaxStr
           ? `Wait until ${optMinStr}–${optMaxStr} post-nap to cut carrying`
           : 'Watch post-nap room timing to reduce carrying',
+      buildWhy: (b) =>
+        `Total carrying drops ~${Math.abs(Math.round(b.scaledEffect))}m for every +30m later room entry.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m carrying per +30m later room entry`,
     },
     ww2_room_to_waso: {
       variableKey: 'ww2_room_timing',
+      pillar: 'bedtime',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: true,
@@ -201,11 +309,114 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho < 0
           ? 'Longer post-nap wake window cuts night wakings'
           : 'Don’t stretch post-nap wake window too late',
+      buildWhy: (b) =>
+        `Night awake time shifts ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m later room entry.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later room entry`,
     },
+    day_awake_sleep_to_waso: {
+      variableKey: 'day_awake_total',
+      pillar: 'wakings',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 10,
+      buildAction: (b) =>
+        b.rho < 0
+          ? wakingThreshStr
+            ? `Build at least ${wakingThreshStr} total day awake`
+            : medDayAwakeStr
+              ? `Aim for ${medDayAwakeStr}+ total day awake before bed`
+              : 'Build enough total daytime awake hours'
+          : 'Avoid over-stretching total daytime awake hours',
+      buildWhy: (b) =>
+        wakingThreshStr
+          ? `Days clearing ${wakingThreshStr} awake before bedtime average far calmer nights (~${Math.abs(Math.round(b.scaledEffect))}m less awake per +30m day awake).`
+          : `Each +30m of total daytime awake time shifts night awake by ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m day awake`,
+    },
+    day_awake_to_waso: {
+      variableKey: 'day_awake_total',
+      pillar: 'wakings',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 12,
+      buildAction: (b) =>
+        b.rho < 0
+          ? wakingThreshStr
+            ? `Build at least ${wakingThreshStr} total day awake`
+            : medDayAwakeStr
+              ? `Build at least ${medDayAwakeStr} total awake time`
+              : 'More total daytime awake time cuts night wakings'
+          : 'Avoid over-stretching total daytime awake hours',
+      buildWhy: (b) =>
+        `Total daytime awake hours drive sleep pressure overnight (~${Math.abs(Math.round(b.scaledEffect))}m less night awake per +30m).`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m day awake`,
+    },
+    day_awake_to_longest_stretch: {
+      variableKey: 'day_awake_total',
+      pillar: 'wakings',
+      outcomeLabel: 'longest stretch',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 15,
+      buildAction: () =>
+        wakingThreshStr
+          ? `Build ${wakingThreshStr}+ day awake for longer stretches`
+          : 'More daytime awake time lengthens sleep stretches',
+      buildWhy: (b) =>
+        `Every +30m of daytime awake time adds ~${Math.abs(Math.round(b.scaledEffect))}m to her longest uninterrupted night stretch.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m longest stretch per +30m day awake`,
+    },
+    day_awake_to_latency: {
+      variableKey: 'day_awake_total',
+      pillar: 'bedtime',
+      outcomeLabel: 'settling',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'More total daytime awake hours speeds up bedtime'
+          : 'Too much daytime awake time slows down settling',
+      buildWhy: (b) =>
+        `Bedtime settling shifts by ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m of total daytime awake time.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m day awake`,
+    },
+    nap_dur_to_night_sleep: {
+      variableKey: 'nap_length',
+      pillar: 'total_sleep',
+      outcomeLabel: 'night sleep',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 15,
+      buildAction: (b) =>
+        b.rho < 0
+          ? med24hStr
+            ? `Balance naps inside her ${med24hStr} 24h sleep budget`
+            : medNapStr
+              ? `Trim naps past ${medNapStr} for longer nights`
+              : 'Shorter naps trade into longer night sleep'
+          : 'Longer daytime naps pair with longer night sleep',
+      buildWhy: (b) =>
+        b.rho < 0 && med24hStr
+          ? `Her 24h sleep averages ${med24hStr}${settingExplain}. Every +30m nap trims ~${Math.abs(Math.round(b.scaledEffect))}m from night sleep, so shift bedtime later on big-nap days.`
+          : `Night sleep changes by ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m nap.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night sleep per +30m nap`,
+      buildBadge: (b) =>
+        b.rho < 0
+          ? `${Math.round(b.scaledEffect)}m night / +30m nap`
+          : `+${Math.round(b.scaledEffect)}m night / +30m nap`,
+    },
     nap_dur_to_waso: {
       variableKey: 'nap_length',
+      pillar: 'wakings',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: true,
@@ -216,26 +427,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
             ? `Cap afternoon nap near ${medNapStr} for calmer nights`
             : 'Keep afternoon nap shorter to cut night wakings'
           : 'Protect a longer daytime nap to reduce night wakings',
+      buildWhy: (b) =>
+        `Night awake time shifts by ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m change in nap length.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m nap`,
     },
-    nap_dur_to_night_sleep: {
-      variableKey: 'nap_length',
-      outcomeLabel: 'night sleep',
-      lowerIsBetter: false,
-      controllable: true,
-      minImpact: 15,
-      buildAction: (b) =>
-        b.rho < 0
-          ? medNapStr
-            ? `Trim naps past ${medNapStr} to protect night sleep`
-            : 'Shorter naps trade into longer night sleep'
-          : 'Longer daytime naps pair with longer night sleep',
-      buildProof: (b) =>
-        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night sleep per +30m nap`,
-    },
     nap_dur_to_stretch: {
       variableKey: 'nap_length',
+      pillar: 'wakings',
       outcomeLabel: 'longest stretch',
       lowerIsBetter: false,
       controllable: true,
@@ -244,11 +443,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho < 0
           ? 'Keep nap tighter for a longer uninterrupted stretch'
           : 'A fuller nap builds a longer uninterrupted night stretch',
+      buildWhy: (b) =>
+        `Longest stretch changes by ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m nap.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m stretch per +30m nap`,
     },
     nap_end_to_latency: {
       variableKey: 'nap_end_clock',
+      pillar: 'bedtime',
       outcomeLabel: 'settling',
       lowerIsBetter: true,
       controllable: true,
@@ -257,11 +459,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho > 0
           ? 'Wake her from nap earlier (or shift bedtime later)'
           : 'Later nap wake-ups settled faster',
+      buildWhy: (b) =>
+        `Settling shifts ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m later nap end.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m later nap wake`,
     },
     nap_end_to_waso: {
       variableKey: 'nap_end_clock',
+      pillar: 'wakings',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: true,
@@ -270,67 +475,62 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho > 0
           ? 'End afternoon nap earlier to cut night wakings'
           : 'Later nap wake-ups linked to calmer nights',
+      buildWhy: (b) =>
+        `Night awake time shifts ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m later nap wake.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later nap wake`,
     },
-    day_awake_to_waso: {
-      variableKey: 'day_awake_total',
-      outcomeLabel: 'night awake',
-      lowerIsBetter: true,
-      controllable: true,
-      minImpact: 12,
-      buildAction: (b) =>
-        b.rho < 0
-          ? medDayAwakeStr
-            ? `Build at least ${medDayAwakeStr} total awake time before bed`
-            : 'More total daytime awake time cuts night wakings'
-          : 'Avoid over-stretching total daytime awake hours',
-      buildProof: (b) =>
-        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m day awake`,
-    },
-    day_awake_to_latency: {
-      variableKey: 'day_awake_total',
-      outcomeLabel: 'settling',
-      lowerIsBetter: true,
-      controllable: true,
-      minImpact: 8,
-      buildAction: (b) =>
-        b.rho < 0
-          ? 'More total daytime awake hours speeds up bedtime'
-          : 'Too much daytime awake time slows down settling',
-      buildProof: (b) =>
-        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m day awake`,
-    },
-    opp24h_to_waso: {
-      variableKey: 'sleep_budget',
-      outcomeLabel: 'night awake',
-      lowerIsBetter: true,
-      controllable: true,
-      minImpact: 12,
-      buildAction: (b) =>
-        b.rho > 0 && budget.splitNightOpportunityThresholdMin !== null
-          ? `Keep 24h time in bed under ${formatMinutesAsDuration(budget.splitNightOpportunityThresholdMin)}`
-          : b.rho > 0
-            ? 'Don’t ask for too much total sleep in 24h'
-            : 'More 24h sleep opportunity paired with calmer nights',
-      buildProof: (b) =>
-        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m time in bed`,
-    },
     am_wake_to_waso: {
       variableKey: 'morning_wake',
+      pillar: 'wakings',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: true,
       minImpact: 12,
       buildAction: (b) =>
         b.rho > 0
-          ? 'Keep morning wake-up earlier to build night sleep pressure'
+          ? 'Keep morning wake consistent & earlier'
           : 'Later morning wake-ups paired with calmer nights',
+      buildWhy: (b) =>
+        `Sleeping in leaves less room for daytime awake time (${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later wake).`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later wake`,
     },
+    am_wake_to_latency: {
+      variableKey: 'morning_wake',
+      pillar: 'wakings',
+      outcomeLabel: 'settling',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 8,
+      buildAction: (b) =>
+        b.rho > 0
+          ? 'Keep morning wake steady (earlier starts smooth out bedtime)'
+          : 'Later mornings settled faster at bedtime',
+      buildWhy: (b) =>
+        `Earlier mornings build stronger sleep pressure before bed (~${Math.abs(Math.round(b.scaledEffect))}m settling difference per +30m wake shift).`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m settling per +30m later wake`,
+    },
+    ww1_to_waso: {
+      variableKey: 'morning_wake',
+      pillar: 'wakings',
+      outcomeLabel: 'night awake',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 10,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Avoid oversleeping past morning wake time'
+          : 'Keep first wake window gentle before nap',
+      buildWhy: (b) =>
+        `Longer morning wake windows before nap add to total daytime sleep pressure (~${Math.abs(Math.round(b.scaledEffect))}m less night awake per +30m).`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m morning wake window`,
+    },
     bedtime_clock_to_waso: {
       variableKey: 'bedtime_clock',
+      pillar: 'bedtime',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: true,
@@ -339,11 +539,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho < 0
           ? 'Slightly later bedtime sleep cuts overnight awake time'
           : 'Earlier bedtime sleep cuts overnight awake time',
+      buildWhy: (b) =>
+        `Night awake time shifts ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m later sleep onset.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +30m later sleep`,
     },
     bedtime_clock_to_stretch: {
       variableKey: 'bedtime_clock',
+      pillar: 'bedtime',
       outcomeLabel: 'first stretch',
       lowerIsBetter: false,
       controllable: true,
@@ -352,11 +555,14 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho > 0
           ? 'Later sleep onset gives a longer first stretch'
           : 'Earlier sleep onset gives a longer first stretch',
+      buildWhy: (b) =>
+        `First stretch shifts ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m per +30m later sleep onset.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m first stretch per +30m later sleep`,
     },
     latency_to_waso: {
       variableKey: 'bedtime_struggle',
+      pillar: 'bedtime',
       outcomeLabel: 'night awake',
       lowerIsBetter: true,
       controllable: false,
@@ -365,6 +571,8 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
         b.rho > 0
           ? 'Long bedtime battles warn of rougher night wakings'
           : 'Longer bedtimes didn’t worsen overnight wakings',
+      buildWhy: (b) =>
+        `Each +15m of bedtime struggle tracks with ${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m overnight awake time.`,
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +15m settling`,
     },
@@ -378,12 +586,16 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
 
     const ciStr = `[${b.ciLow >= 0 ? '+' : ''}${b.ciLow.toFixed(2)}, ${b.ciHigh >= 0 ? '+' : ''}${b.ciHigh.toFixed(2)}]`
     const sign = spec.lowerIsBetter ? '-' : '+'
-    const impactBadge = `${sign}${absEff}m ${spec.outcomeLabel}`
+    const impactBadge = spec.buildBadge
+      ? spec.buildBadge(b)
+      : `${sign}${absEff}m ${spec.outcomeLabel}`
 
     candidates.push({
       id: `rec_biv_${b.id}`,
       variableKey: spec.variableKey,
+      pillar: spec.pillar,
       action: spec.buildAction(b),
+      whyText: spec.buildWhy(b),
       impactBadge,
       proofLine: spec.buildProof(b),
       outcomeLabel: spec.outcomeLabel,
@@ -427,10 +639,10 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
 
   return Array.from(bestByVar.values())
     .sort((a, b) => {
-      if (Math.abs(a.pValue - b.pValue) > 0.008) return a.pValue - b.pValue
+      if (Math.abs(a.pValue - b.pValue) > 0.002) return a.pValue - b.pValue
       return b.minutesImpact - a.minutesImpact
     })
-    .slice(0, 5)
+    .slice(0, 4)
 }
 
 export function buildInsightsAndExecutive(params: {
@@ -549,7 +761,10 @@ export function buildInsightsAndExecutive(params: {
       )
     }
 
-    const dayAwakeWaso = bMap.get('day_awake_to_waso')
+    const dayAwakeWaso =
+      [bMap.get('day_awake_sleep_to_waso'), bMap.get('day_awake_to_waso')]
+        .filter((v): v is BivariateStatResult => v !== undefined)
+        .sort((a, b) => a.pValue - b.pValue)[0]
     if (dayAwakeWaso && Math.abs(dayAwakeWaso.rho) >= 0.45 && dayAwakeWaso.pValue < 0.15) {
       childInsights.push(
         cardFromBivariate(
@@ -598,14 +813,21 @@ export function buildInsightsAndExecutive(params: {
       )
     }
 
-    // Surface top low-p group comparisons (Daycare, Active day, Sick, Dinner, Bath, Solo) if p < 0.1
+    // Surface top low-p group comparisons (Daycare, Active day, Sick, Dinner, Bath, Solo) if p < 0.1 and unconfounded
+    const minCardMinority = childSleep.completeNights >= 10 ? 3 : 2
     for (const fc of childSleep.factorComparisons) {
       if (
         fc.pValue >= 0.1 ||
         fc.variableKey === 'ww2_room_timing' ||
         fc.variableKey === 'nap_length' ||
         fc.variableKey === 'day_awake_total' ||
-        fc.minutesSaved < 10
+        fc.minutesSaved < 10 ||
+        Math.min(fc.groupACount, fc.groupBCount) < minCardMinority ||
+        fc.isTimingConfounded ||
+        fc.isCollinearConfounded ||
+        (fc.variableKey === 'daycare' &&
+          fc.outcomeId === 'night_sleep' &&
+          childSleep.settingComparison?.napExplainsNightGap)
       ) {
         continue
       }
