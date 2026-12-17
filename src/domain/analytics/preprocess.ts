@@ -4,6 +4,8 @@ import type {
   AnalyticsTimezone,
   CanonicalSleepCycle,
   CrossStreamPair,
+  NightScoreBreakdown,
+  NightScoreTier,
   NormalizedAdultDay,
   ReconstructedNap,
   ReconstructedSleepSegment,
@@ -125,6 +127,83 @@ function resolveBathTime(night: SleepNightLog | undefined): SleepNightLog['bathT
   if (night.bathBeforeBed === true) return 'afternoon'
   if (night.bathBeforeBed === false) return 'none'
   return undefined
+}
+
+export const NIGHT_SCORE_SCALE_MIN = 240
+export const WALKED_WAKING_BASE_PENALTY_MIN = 30
+export const FALLBACK_BEDTIME_WALK_MIN = 10
+
+export function nightScoreTierFor(score: number): NightScoreTier {
+  if (score >= 85) return 'great'
+  if (score >= 65) return 'good'
+  if (score >= 45) return 'fair'
+  return 'rough'
+}
+
+export function computeCycleNightScore(input: {
+  isCompleteNight: boolean
+  wakings: Pick<ReconstructedWaking, 'wasoMin' | 'solo'>[]
+  bedtimeCarryMin: number
+  firstAsleepCarried: boolean | null
+  onsetLatencyMin: number | null
+  bedtimeWaitBeforeCarryMin: number | null
+}): NightScoreBreakdown | null {
+  if (!input.isCompleteNight) return null
+
+  const walkedWakings = input.wakings.filter((w) => !w.solo)
+  const walkedWakingCount = walkedWakings.length
+  const soloWakingCount = input.wakings.length - walkedWakingCount
+  const walkedWakeAwakeMin = walkedWakings.reduce((sum, w) => sum + Math.max(0, w.wasoMin), 0)
+  const walkedWakeTaxMin = walkedWakingCount * WALKED_WAKING_BASE_PENALTY_MIN
+  const walkedWakePenaltyMin = walkedWakeAwakeMin + walkedWakeTaxMin
+
+  let bedtimeWalkMin = 0
+  let bedtimeWalkEstimated = false
+  if (input.bedtimeCarryMin > 0) {
+    bedtimeWalkMin = input.bedtimeCarryMin
+  } else if (input.firstAsleepCarried === true) {
+    bedtimeWalkEstimated = true
+    bedtimeWalkMin =
+      input.onsetLatencyMin !== null && input.onsetLatencyMin > 0
+        ? Math.min(FALLBACK_BEDTIME_WALK_MIN, input.onsetLatencyMin)
+        : FALLBACK_BEDTIME_WALK_MIN
+  }
+
+  const bedtimePreWalkWaitMin =
+    input.bedtimeWaitBeforeCarryMin !== null
+      ? Math.max(0, input.bedtimeWaitBeforeCarryMin)
+      : bedtimeWalkMin === 0 && input.onsetLatencyMin !== null
+        ? Math.max(0, input.onsetLatencyMin)
+        : input.onsetLatencyMin !== null
+          ? Math.max(0, input.onsetLatencyMin - bedtimeWalkMin)
+          : 0
+
+  const totalPenaltyMin = walkedWakePenaltyMin + bedtimeWalkMin
+  const rawScore = 100 * (1 - totalPenaltyMin / NIGHT_SCORE_SCALE_MIN)
+  const score = Math.round(Math.max(0, Math.min(100, rawScore)))
+  const tier = nightScoreTierFor(score)
+
+  const walkedWakePtsLost =
+    Math.round((walkedWakePenaltyMin / NIGHT_SCORE_SCALE_MIN) * 100 * 10) / 10
+  const bedtimeWalkPtsLost =
+    Math.round((bedtimeWalkMin / NIGHT_SCORE_SCALE_MIN) * 100 * 10) / 10
+
+  return {
+    score,
+    tier,
+    scaleMin: NIGHT_SCORE_SCALE_MIN,
+    walkedWakingCount,
+    soloWakingCount,
+    walkedWakeAwakeMin,
+    walkedWakeTaxMin,
+    walkedWakePenaltyMin,
+    walkedWakePtsLost,
+    bedtimeWalkMin,
+    bedtimeWalkEstimated,
+    bedtimePreWalkWaitMin,
+    bedtimeWalkPtsLost,
+    totalPenaltyMin,
+  }
 }
 
 interface InternalWaking {
@@ -691,6 +770,15 @@ export function reconstructSleepCycles(
         }))
       : []
 
+    const nightScoreBreakdown = computeCycleNightScore({
+      isCompleteNight,
+      wakings: isCompleteNight ? reconstructedWakings : [],
+      bedtimeCarryMin,
+      firstAsleepCarried: acc.firstAsleepCarried,
+      onsetLatencyMin,
+      bedtimeWaitBeforeCarryMin,
+    })
+
     cycles.push({
       dateKey: dk,
       morningWakeTs: acc.morningWakeTs,
@@ -744,6 +832,9 @@ export function reconstructSleepCycles(
       isCompleteNight,
       hasBedtimeOnset,
       incompleteReason,
+      nightScore: nightScoreBreakdown?.score ?? null,
+      nightScoreTier: nightScoreBreakdown?.tier ?? null,
+      nightScoreBreakdown,
       daySetting: meta?.daySetting,
       activeDay: meta?.activeDay,
       dinnerIntake: meta?.dinnerIntake,

@@ -249,6 +249,21 @@ export function SleepView({
     return null
   }, [rigorousAnalytics])
 
+  const cycleByDateKey = useMemo(() => {
+    const map = new Map<string, (typeof rigorousAnalytics.cycles)[number]>()
+    for (const c of rigorousAnalytics.cycles) {
+      map.set(c.dateKey, c)
+    }
+    return map
+  }, [rigorousAnalytics.cycles])
+
+  const latestScoredNight = rigorousAnalytics.childSleep.nightScore.latestNight
+
+  const openAnalysisTab = () => {
+    setActiveTab('analysis')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
   useEffect(() => {
     setNoteDraft(currentStateDay?.note || '')
@@ -474,6 +489,7 @@ export function SleepView({
               allSortedEvents={allSortedEvents}
               flow={continuousFlow}
               analytics={analytics}
+              cycles={rigorousAnalytics.cycles}
               windowHours={windowHours}
               onChangeWindowHours={setWindowHours}
               shiftHours={shiftHours}
@@ -481,6 +497,7 @@ export function SleepView({
               nowMs={nowMs}
               onSelectBlock={setSelectedBlock}
               onSelectPointEvent={handleEditEvent}
+              onOpenAnalysis={openAnalysisTab}
               onLoadSampleSleep={onLoadSampleSleep}
               dayStateSlot={dayStateRow}
             />
@@ -491,6 +508,35 @@ export function SleepView({
           <>
             {liveNurseryStrip}
             {dayStateRow}
+            {latestScoredNight && (
+              <section className="band-tight" aria-label="Latest night score">
+                <button
+                  id="sleep-log-score-banner"
+                  type="button"
+                  className="log-score-banner"
+                  onClick={openAnalysisTab}
+                >
+                  <span className="log-score-banner-left">
+                    <span className={`divider-score-pill tier-${latestScoredNight.tier} mono-num`}>
+                      {latestScoredNight.score}/100
+                    </span>
+                    <span className="log-score-banner-copy">
+                      <span className="log-score-banner-title">
+                        Last night · {formatFriendlyDate(latestScoredNight.dateKey, todayKey)}
+                      </span>
+                      <span className="log-score-banner-sub">
+                        {latestScoredNight.breakdown.bedtimeWalkMin}m bed walk ·{' '}
+                        {latestScoredNight.breakdown.walkedWakingCount} walked wake
+                        {latestScoredNight.breakdown.walkedWakingCount === 1 ? '' : 's'}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="log-score-banner-cta">
+                    Maximize <ChevronRight size={14} aria-hidden="true" />
+                  </span>
+                </button>
+              </section>
+            )}
             <section className="band" aria-label="Sleep log feed">
               {allSortedEvents.length > 0 && (
                 <div className="seg-track cols-3" style={{ marginBottom: 10 }}>
@@ -540,6 +586,9 @@ export function SleepView({
                         ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
                         : null
                     const showDateDivider = evDateKey !== prevShownDateKey
+                    const dividerCycle = showDateDivider
+                      ? cycleByDateKey.get(evDateKey)
+                      : undefined
 
                     const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
                     const tone = getEventToneClass(ev.type)
@@ -561,7 +610,19 @@ export function SleepView({
                       <div key={ev.id}>
                         {showDateDivider && (
                           <div className="flow-date-divider">
-                            {formatDividerDate(evDateKey, todayKey)}
+                            <span>{formatDividerDate(evDateKey, todayKey)}</span>
+                            {dividerCycle?.nightScore !== null &&
+                              dividerCycle?.nightScore !== undefined &&
+                              dividerCycle.nightScoreTier && (
+                                <button
+                                  type="button"
+                                  className={`divider-score-pill tier-${dividerCycle.nightScoreTier} mono-num`}
+                                  onClick={openAnalysisTab}
+                                  aria-label={`Night Score ${dividerCycle.nightScore} out of 100`}
+                                >
+                                  Night {dividerCycle.nightScore}
+                                </button>
+                              )}
                           </div>
                         )}
 

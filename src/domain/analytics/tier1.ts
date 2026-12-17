@@ -1,5 +1,5 @@
 import type { MoodEntry } from '../../types/wellness'
-import { addDaysToKey, diffMinutesTruncated, getDateParts } from './preprocess'
+import { addDaysToKey, diffMinutesTruncated, getClockMinutes, getDateParts } from './preprocess'
 import {
   bootstrapGroupDiffCI,
   bootstrapSpearmanCI,
@@ -9,6 +9,7 @@ import {
   permutationGroupDiffP,
   permutationSpearmanP,
   quantile,
+  sampleStd,
   spearman,
   summarizeNumeric,
   theilSenSlope,
@@ -32,10 +33,19 @@ import type {
   CrossStreamPair,
   NapNightBucket,
   NightlyEffortPoint,
+  NightScoreAnalysis,
+  NightScoreBlueprint,
+  NightScoreBlueprintRow,
+  NightScoreMaximizer,
+  NightScorePoint,
+  NightScoreSimulatorFactor,
   NormalizedAdultDay,
+  ScheduleStabilityAnchor,
   SettingComparisonSide,
   SettingComparisonSummary,
   SleepBudgetSummary,
+  SleepCoachingSummary,
+  SleepExperimentCard,
   SleepFactorComparison,
   SleepPressurePoint,
   SleepPressureSummary,
@@ -1682,6 +1692,44 @@ export function analyzeChildSleepTier1(
     ) {
       // Subcase C: Morning wake logged today, nap not finished yet
       const estNight = nightMed !== null ? Math.round(nightMed) : null
+      const dayAwakeTarget = wakingDriverThresholdMin ?? sleepBudget.totalDayAwakeSummary.median
+      const medRoomFromNoon = median(
+        completed
+          .map(
+            (c) =>
+              c.wentToRoomMinFromNoon ??
+              (c.firstAsleepMinFromNoon !== null ? c.firstAsleepMinFromNoon - 15 : null),
+          )
+          .filter((v): v is number => v !== null),
+      )
+      const medRoomClockMin = medRoomFromNoon !== null ? 12 * 60 + medRoomFromNoon : null
+      let openNapStartTs: number | null = null
+      for (const ev of latestWithEvents.events) {
+        if (ev.type === 'nap_start') openNapStartTs = ev.timestamp
+        else if (ev.type === 'nap_end') openNapStartTs = null
+      }
+
+      let recommendedNapCapMin: number | null = null
+      let recommendedNapWakeByTs: number | null = null
+      let napCapGuidance: string | null = null
+
+      if (
+        dayAwakeTarget !== null &&
+        medRoomClockMin !== null &&
+        latestWithEvents.morningWakeClockMin !== null
+      ) {
+        const rawCap =
+          medRoomClockMin - latestWithEvents.morningWakeClockMin - dayAwakeTarget
+        const clampedCap = Math.max(45, Math.min(150, Math.round(rawCap / 5) * 5))
+        recommendedNapCapMin = clampedCap
+        if (openNapStartTs !== null) {
+          recommendedNapWakeByTs = openNapStartTs + clampedCap * 60_000
+          napCapGuidance = `Nap running — wake by ${fmtClockTs(recommendedNapWakeByTs)} (~${fmtDur(clampedCap)} cap) to hit ${fmtDur(dayAwakeTarget)}+ day awake`
+        } else {
+          napCapGuidance = `Aim for ≤${fmtDur(clampedCap)} nap today so she clears ${fmtDur(dayAwakeTarget)}+ awake before bed`
+        }
+      }
+
       tonightPlan = {
         mode: 'live_no_nap_yet',
         dateKey: latestWithEvents.dateKey,
@@ -1715,6 +1763,9 @@ export function analyzeChildSleepTier1(
             : latestWithEvents.daySetting === 'home'
               ? 'Home day'
               : null,
+        napCapGuidance,
+        recommendedNapCapMin,
+        recommendedNapWakeByTs,
       }
     } else {
       // Subcase D: General rule of thumb (no live incomplete cycle)
@@ -2045,6 +2096,942 @@ export function analyzeChildSleepTier1(
     }
   }
 
+  // ========================================================================
+  // Night Score (0-100), How to Maximize It & Sleep Improvement Coaching
+  // ========================================================================
+  type ScoredCycle = CanonicalSleepCycle & {
+    nightScore: number
+    nightScoreTier: NonNullable<CanonicalSleepCycle['nightScoreTier']>
+    nightScoreBreakdown: NonNullable<CanonicalSleepCycle['nightScoreBreakdown']>
+  }
+  const scoredCycles = completed.filter(
+    (c): c is ScoredCycle =>
+      c.nightScore !== null && c.nightScoreTier !== null && c.nightScoreBreakdown !== null,
+  )
+
+  const fmtClockMin = (m: number) => {
+    const tot = ((Math.round(m) % 1440) + 1440) % 1440
+    return `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`
+  }
+
+  const scoreSeries: NightScorePoint[] = scoredCycles.map((c) => ({
+    dateKey: c.dateKey,
+    score: c.nightScore,
+    tier: c.nightScoreTier,
+    breakdown: c.nightScoreBreakdown,
+    totalNapMin: c.totalNapMin,
+    totalDayAwakeMin: c.totalDayAwakeMin,
+    ww2ToRoomMin: c.ww2ToRoomMin,
+    morningWakeClockMin: c.morningWakeClockMin,
+    daySetting: c.daySetting,
+    isSick: c.isSick,
+  }))
+
+  const scoredNightsCount = scoredCycles.length
+  const latestScoreNight = scoreSeries[scoreSeries.length - 1] ?? null
+  const avgScore =
+    scoredNightsCount > 0 ? Math.round(mean(scoredCycles.map((c) => c.nightScore))!) : null
+  const medianScore =
+    scoredNightsCount > 0 ? Math.round(median(scoredCycles.map((c) => c.nightScore))!) : null
+  const bestScore =
+    scoredNightsCount > 0 ? Math.max(...scoredCycles.map((c) => c.nightScore)) : null
+  const greatNightCount = scoredCycles.filter((c) => c.nightScore >= 85).length
+  const straightThroughCount = scoredCycles.filter(
+    (c) => c.nightScoreBreakdown.walkedWakingCount === 0,
+  ).length
+
+  let recent7dAvg: number | null = null
+  let priorAvg: number | null = null
+  let trendDelta: number | null = null
+  if (scoredNightsCount >= 2) {
+    recent7dAvg = Math.round(
+      mean(scoredCycles.slice(-Math.min(7, scoredNightsCount)).map((c) => c.nightScore))!,
+    )
+  }
+  if (scoredNightsCount >= 8) {
+    const recentCount = scoredNightsCount >= 10 ? 7 : 5
+    const recentSlice = scoredCycles.slice(-recentCount)
+    const priorSlice = scoredCycles.slice(0, -recentCount)
+    const recentTrendAvg = Math.round(mean(recentSlice.map((c) => c.nightScore))!)
+    priorAvg = Math.round(mean(priorSlice.map((c) => c.nightScore))!)
+    trendDelta = recentTrendAvg - priorAvg
+  }
+
+  const avgBedtimePtsLost =
+    scoredNightsCount > 0
+      ? Math.round(
+          mean(scoredCycles.map((c) => c.nightScoreBreakdown.bedtimeWalkPtsLost))! * 10,
+        ) / 10
+      : null
+  const avgWakingPtsLost =
+    scoredNightsCount > 0
+      ? Math.round(
+          mean(scoredCycles.map((c) => c.nightScoreBreakdown.walkedWakePtsLost))! * 10,
+        ) / 10
+      : null
+
+  let wakingLeakSharePct: number | null = null
+  let bedtimeLeakSharePct: number | null = null
+  let biggestPointLeak: NightScoreAnalysis['biggestPointLeak'] = null
+  if (avgBedtimePtsLost !== null && avgWakingPtsLost !== null) {
+    const totalLost = avgBedtimePtsLost + avgWakingPtsLost
+    if (totalLost > 0.05) {
+      wakingLeakSharePct = Math.round((avgWakingPtsLost / totalLost) * 100)
+      bedtimeLeakSharePct = Math.max(0, 100 - wakingLeakSharePct)
+      biggestPointLeak =
+        wakingLeakSharePct >= 60 ? 'wakings' : bedtimeLeakSharePct >= 60 ? 'bedtime' : 'balanced'
+    } else {
+      wakingLeakSharePct = 0
+      bedtimeLeakSharePct = 0
+      biggestPointLeak = 'balanced'
+    }
+  }
+
+  const baselineWalkedWakes =
+    scoredNightsCount > 0
+      ? Math.round(
+          mean(scoredCycles.map((c) => c.nightScoreBreakdown.walkedWakingCount))! * 10,
+        ) / 10
+      : null
+  const baselineBedtimeWalkMin =
+    scoredNightsCount > 0
+      ? Math.round(mean(scoredCycles.map((c) => c.nightScoreBreakdown.bedtimeWalkMin))!)
+      : null
+
+  // Best-vs-Rough Blueprint (>= 4 scored nights)
+  let blueprint: NightScoreBlueprint | null = null
+  if (scoredNightsCount >= 4) {
+    const byScoreDesc = [...scoredCycles].sort(
+      (a, b) =>
+        b.nightScore - a.nightScore ||
+        a.nightScoreBreakdown.walkedWakingCount - b.nightScoreBreakdown.walkedWakingCount ||
+        a.nightScoreBreakdown.bedtimeWalkMin - b.nightScoreBreakdown.bedtimeWalkMin,
+    )
+    const k = Math.max(
+      2,
+      Math.min(Math.floor(scoredNightsCount / 2), Math.round(scoredNightsCount * 0.35)),
+    )
+    const bestGroup = byScoreDesc.slice(0, k)
+    const roughGroup = byScoreDesc.slice(-k)
+    const bestAvgScore = Math.round(mean(bestGroup.map((c) => c.nightScore))!)
+    const roughAvgScore = Math.round(mean(roughGroup.map((c) => c.nightScore))!)
+
+    const rows: NightScoreBlueprintRow[] = []
+    const medOf = (arr: ScoredCycle[], fn: (c: ScoredCycle) => number | null): number | null => {
+      const clean = arr.map(fn).filter((v): v is number => v !== null && Number.isFinite(v))
+      return clean.length > 0 ? Math.round(median(clean)!) : null
+    }
+    const pushBpRow = (
+      id: string,
+      label: string,
+      extract: (c: ScoredCycle) => number | null,
+      formatVal: (v: number) => string,
+      minDeltaForHint: number,
+      formatDelta: (diff: number) => string,
+    ) => {
+      const bVal = medOf(bestGroup, extract)
+      const rVal = medOf(roughGroup, extract)
+      if (bVal === null || rVal === null) return
+      const diff = bVal - rVal
+      rows.push({
+        id,
+        label,
+        bestValue: formatVal(bVal),
+        roughValue: formatVal(rVal),
+        deltaHint: Math.abs(diff) >= minDeltaForHint ? formatDelta(diff) : null,
+      })
+    }
+
+    pushBpRow(
+      'bp_day_awake',
+      'Total daytime awake',
+      (c) => c.totalDayAwakeMin,
+      (v) => fmtDur(v),
+      15,
+      (d) => `${d >= 0 ? '+' : '-'}${fmtDur(Math.abs(d))}`,
+    )
+    pushBpRow(
+      'bp_ww2_room',
+      'Post-nap room window',
+      (c) => c.ww2ToRoomMin,
+      (v) => fmtDur(v),
+      10,
+      (d) => `${d >= 0 ? '+' : '-'}${fmtDur(Math.abs(d))}`,
+    )
+    pushBpRow(
+      'bp_am_wake',
+      'Morning wake-up',
+      (c) => c.morningWakeClockMin,
+      (v) => fmtClockMin(v),
+      10,
+      (d) => `${d >= 0 ? '+' : '-'}${Math.abs(d)}m`,
+    )
+    pushBpRow(
+      'bp_nap_dur',
+      'Daytime nap',
+      (c) => (c.napCount > 0 ? c.totalNapMin : null),
+      (v) => fmtDur(v),
+      10,
+      (d) => `${d >= 0 ? '+' : '-'}${fmtDur(Math.abs(d))}`,
+    )
+    pushBpRow(
+      'bp_nap_end',
+      'Last nap ends',
+      (c) => c.lastNapEndClockMin,
+      (v) => fmtClockMin(v),
+      10,
+      (d) => `${d >= 0 ? '+' : '-'}${Math.abs(d)}m`,
+    )
+    pushBpRow(
+      'bp_bed_walk',
+      'Bedtime walking',
+      (c) => c.nightScoreBreakdown.bedtimeWalkMin,
+      (v) => (v === 0 ? '0m (solo)' : fmtDur(v)),
+      5,
+      (d) => `${d >= 0 ? '+' : '-'}${fmtDur(Math.abs(d))}`,
+    )
+
+    blueprint = {
+      bestAvgScore,
+      roughAvgScore,
+      bestCount: bestGroup.length,
+      roughCount: roughGroup.length,
+      rows,
+    }
+  }
+
+  // Live today state for pre-populating the What-If Tonight Simulator
+  const lastLatestEvTs =
+    latestWithEvents && latestWithEvents.events.length > 0
+      ? latestWithEvents.events[latestWithEvents.events.length - 1].timestamp
+      : latestWithEvents?.firstAsleepTs ??
+        latestWithEvents?.lastNapEndTs ??
+        latestWithEvents?.morningWakeTs ??
+        null
+  const liveTodayCycle =
+    latestWithEvents &&
+    !latestWithEvents.isCompleteNight &&
+    (options?.nowMs === undefined ||
+      lastLatestEvTs === null ||
+      (options.nowMs - lastLatestEvTs) / 3_600_000 <= 20)
+      ? latestWithEvents
+      : null
+
+  const maximizerCandidates: NightScoreMaximizer[] = []
+  const simulatorCandidates: NightScoreSimulatorFactor[] = []
+
+  if (scoredNightsCount >= 4) {
+    const minContSide = scoredNightsCount >= 6 ? 2 : 1
+    const minCatSide = scoredNightsCount >= 10 ? 3 : 2
+    let leverSeedIdx = 0
+
+    const registerNightScoreSplit = (opts: {
+      id: string
+      variableKey: string
+      label: string
+      winGroup: ScoredCycle[]
+      loseGroup: ScoredCycle[]
+      winningLabel: string
+      losingLabel: string
+      action: string
+      whyText: string
+      proofFormula: string
+      todayObservedState: boolean | null
+      todayNote: string | null
+    }) => {
+      const winScores = opts.winGroup.map((c) => c.nightScore)
+      const loseScores = opts.loseGroup.map((c) => c.nightScore)
+      const winAvg = mean(winScores)!
+      const loseAvg = mean(loseScores)!
+      const scoreLiftPts = Math.round(winAvg) - Math.round(loseAvg)
+      if (scoreLiftPts < 3) return
+
+      const winWakes = mean(opts.winGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0
+      const loseWakes = mean(opts.loseGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0
+      const wakingsSaved = Math.round((loseWakes - winWakes) * 10) / 10
+
+      const winWalk = mean(opts.winGroup.map((c) => c.nightScoreBreakdown.bedtimeWalkMin)) ?? 0
+      const loseWalk = mean(opts.loseGroup.map((c) => c.nightScoreBreakdown.bedtimeWalkMin)) ?? 0
+      const bedtimeWalkSavedMin = Math.round(loseWalk - winWalk)
+
+      const seedOffset = leverSeedIdx * 3
+      leverSeedIdx++
+      const perm = permutationGroupDiffP(winScores, loseScores, {
+        seed: seedBase + 500 + seedOffset,
+      })
+      const ci = bootstrapGroupDiffCI(winScores, loseScores, {
+        seed: seedBase + 500 + seedOffset + 1,
+      })
+
+      const tier: NightScoreMaximizer['tier'] =
+        perm.pValue < 0.05 && scoredNightsCount >= 5
+          ? 'solid'
+          : perm.pValue < 0.15 && scoredNightsCount >= 5
+            ? 'promising'
+            : 'directional'
+
+      if (scoreLiftPts >= 4) {
+        const ciStr = `[${ci.low >= 0 ? '+' : ''}${ci.low.toFixed(1)}, ${ci.high >= 0 ? '+' : ''}${ci.high.toFixed(1)}]`
+        maximizerCandidates.push({
+          id: opts.id,
+          variableKey: opts.variableKey,
+          label: opts.label,
+          action: opts.action,
+          whyText: opts.whyText,
+          scoreLiftPts,
+          winningLabel: opts.winningLabel,
+          losingLabel: opts.losingLabel,
+          winningAvgScore: Math.round(winAvg),
+          losingAvgScore: Math.round(loseAvg),
+          wakingsSaved,
+          bedtimeWalkSavedMin,
+          controllable: true,
+          tier,
+          pValue: perm.pValue,
+          pMethod: perm.pMethod,
+          sampleSize: opts.winGroup.length + opts.loseGroup.length,
+          sampleLabel: `${opts.winGroup.length} vs ${opts.loseGroup.length}n`,
+          math: {
+            testName:
+              perm.pMethod === 'exact'
+                ? 'Two-group score diff + Exact permutation'
+                : 'Two-group score diff + MC permutation',
+            statisticLabel: `Mean diff = +${(winAvg - loseAvg).toFixed(1)} pts`,
+            pValue: perm.pValue,
+            pMethod: perm.pMethod,
+            ciLabel: `95% boot CI: ${ciStr} pts`,
+            effectFormula: opts.proofFormula,
+            caveat: 'Observational comparison across completed nights.',
+          },
+        })
+      }
+
+      const shrunkLift = Math.max(
+        2,
+        Math.round(scoreLiftPts * (scoredNightsCount / (scoredNightsCount + 4)) * 0.65),
+      )
+      const optimalShare = Math.max(
+        0.25,
+        Math.min(0.75, opts.winGroup.length / (opts.winGroup.length + opts.loseGroup.length)),
+      )
+      simulatorCandidates.push({
+        id: `sim_${opts.id}`,
+        variableKey: opts.variableKey,
+        label: opts.label,
+        optimalLabel: opts.winningLabel,
+        offTargetLabel: opts.losingLabel,
+        scoreLiftPts: shrunkLift,
+        optimalShare,
+        wakingsDelta: Math.round(-wakingsSaved * 0.65 * 10) / 10,
+        bedtimeWalkDeltaMin: Math.round(-bedtimeWalkSavedMin * 0.65),
+        todayObservedState: opts.todayObservedState,
+        todayNote: opts.todayNote,
+      })
+    }
+
+    const buildContinuousNightLever = (opts: {
+      id: string
+      variableKey: string
+      label: string
+      getValue: (c: CanonicalSleepCycle) => number | null
+      getTodayValue?: (c: CanonicalSleepCycle) => number | null
+      preferredCut?: number | null
+      roundStep?: number
+      minSpread?: number
+      formatLow: (cut: number) => string
+      formatHigh: (cut: number) => string
+      formatTodayVal: (v: number) => string
+      buildCopy: (ctx: {
+        winnerIsHigh: boolean
+        cut: number
+        winAvg: number
+        loseAvg: number
+        winGroup: ScoredCycle[]
+        loseGroup: ScoredCycle[]
+        wakingsSaved: number
+        walkSavedMin: number
+      }) => { action: string; whyText: string }
+    }) => {
+      const pairs = scoredCycles
+        .map((c) => ({ c, v: opts.getValue(c) }))
+        .filter((x): x is { c: ScoredCycle; v: number } => x.v !== null && Number.isFinite(x.v))
+      if (pairs.length < Math.max(3, minContSide * 2)) return
+      const vals = pairs.map((p) => p.v).sort((a, b) => a - b)
+      if (vals[vals.length - 1] - vals[0] < (opts.minSpread ?? 10)) return
+
+      let cut: number | null = null
+      let highIsStrict = false // default >= cut vs < cut
+      let highGrp: ScoredCycle[] = []
+      let lowGrp: ScoredCycle[] = []
+
+      if (opts.preferredCut !== null && opts.preferredCut !== undefined) {
+        const gte = pairs.filter((p) => p.v >= opts.preferredCut!).map((p) => p.c)
+        const lt = pairs.filter((p) => p.v < opts.preferredCut!).map((p) => p.c)
+        if (gte.length >= minContSide && lt.length >= minContSide) {
+          cut = opts.preferredCut
+          highGrp = gte
+          lowGrp = lt
+          highIsStrict = false
+        }
+      }
+
+      if (cut === null) {
+        const med = median(vals)!
+        const step = opts.roundStep ?? 5
+        const roundedMed = Math.round(med / step) * step
+        const trySplits: { cVal: number; strict: boolean }[] = [
+          { cVal: roundedMed, strict: true },
+          { cVal: roundedMed, strict: false },
+          { cVal: med, strict: true },
+          { cVal: med, strict: false },
+          { cVal: Math.round(((vals[0] + vals[vals.length - 1]) / 2) / step) * step, strict: true },
+        ]
+        for (const cand of trySplits) {
+          const h = pairs.filter((p) => (cand.strict ? p.v > cand.cVal : p.v >= cand.cVal)).map((p) => p.c)
+          const l = pairs.filter((p) => (cand.strict ? p.v <= cand.cVal : p.v < cand.cVal)).map((p) => p.c)
+          if (h.length >= minContSide && l.length >= minContSide) {
+            cut = cand.cVal
+            highIsStrict = cand.strict
+            highGrp = h
+            lowGrp = l
+            break
+          }
+        }
+      }
+
+      if (cut === null) return
+
+      const highAvg = mean(highGrp.map((c) => c.nightScore))!
+      const lowAvg = mean(lowGrp.map((c) => c.nightScore))!
+      const winnerIsHigh = highAvg >= lowAvg
+      const winGroup = winnerIsHigh ? highGrp : lowGrp
+      const loseGroup = winnerIsHigh ? lowGrp : highGrp
+
+      const wakingsSaved =
+        Math.round(
+          ((mean(loseGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0) -
+            (mean(winGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0)) *
+            10,
+        ) / 10
+      const walkSavedMin = Math.round(
+        (mean(loseGroup.map((c) => c.nightScoreBreakdown.bedtimeWalkMin)) ?? 0) -
+          (mean(winGroup.map((c) => c.nightScoreBreakdown.bedtimeWalkMin)) ?? 0),
+      )
+
+      const copy = opts.buildCopy({
+        winnerIsHigh,
+        cut,
+        winAvg: Math.round(winnerIsHigh ? highAvg : lowAvg),
+        loseAvg: Math.round(winnerIsHigh ? lowAvg : highAvg),
+        winGroup,
+        loseGroup,
+        wakingsSaved,
+        walkSavedMin,
+      })
+
+      let todayObservedState: boolean | null = null
+      let todayNote: string | null = null
+      if (liveTodayCycle) {
+        const tv = opts.getTodayValue ? opts.getTodayValue(liveTodayCycle) : opts.getValue(liveTodayCycle)
+        if (tv !== null && Number.isFinite(tv)) {
+          const isHigh = highIsStrict ? tv > cut : tv >= cut
+          todayObservedState = winnerIsHigh ? isHigh : !isHigh
+          todayNote = `Today: ${opts.formatTodayVal(tv)}`
+        }
+      }
+
+      const winningLabel = winnerIsHigh ? opts.formatHigh(cut) : opts.formatLow(cut)
+      const losingLabel = winnerIsHigh ? opts.formatLow(cut) : opts.formatHigh(cut)
+
+      registerNightScoreSplit({
+        id: opts.id,
+        variableKey: opts.variableKey,
+        label: opts.label,
+        winGroup,
+        loseGroup,
+        winningLabel,
+        losingLabel,
+        action: copy.action,
+        whyText: copy.whyText,
+        proofFormula: `${winningLabel} (avg ${Math.round(winnerIsHigh ? highAvg : lowAvg)}/100, n=${winGroup.length}) vs ${losingLabel} (avg ${Math.round(winnerIsHigh ? lowAvg : highAvg)}/100, n=${loseGroup.length})`,
+        todayObservedState,
+        todayNote,
+      })
+    }
+
+    // 1. Total daytime awake hours
+    buildContinuousNightLever({
+      id: 'ns_day_awake',
+      variableKey: 'day_awake_total',
+      label: 'Total daytime awake',
+      getValue: (c) => c.totalDayAwakeMin,
+      getTodayValue: (c) => c.totalDayAwakeMin ?? tonightPlan?.projectedDayAwakeMin ?? null,
+      preferredCut: wakingDriverThresholdMin,
+      roundStep: 15,
+      minSpread: 20,
+      formatLow: (cut) => `< ${fmtDur(cut)}`,
+      formatHigh: (cut) => `≥ ${fmtDur(cut)}`,
+      formatTodayVal: (v) => fmtDur(v),
+      buildCopy: ({ winnerIsHigh, cut, winAvg, loseAvg, wakingsSaved }) => ({
+        action: winnerIsHigh
+          ? `Build ${fmtDur(cut)}+ daytime awake before bed`
+          : `Keep daytime awake under ${fmtDur(cut)}`,
+        whyText: `${winnerIsHigh ? `≥${fmtDur(cut)}` : `<${fmtDur(cut)}`} day awake nights average ${winAvg}/100 vs ${loseAvg}/100${wakingsSaved >= 0.3 ? ` (${wakingsSaved.toFixed(1)} fewer walked wakes/night)` : ''}.`,
+      }),
+    })
+
+    // 2. Post-nap bedtime window
+    buildContinuousNightLever({
+      id: 'ns_ww2_room',
+      variableKey: 'ww2_room_timing',
+      label: 'Post-nap bedtime window',
+      getValue: (c) => c.ww2ToRoomMin,
+      preferredCut: sleepPressure.earlyVsLateRoomSplit?.thresholdMin ?? sleepPressure.ww2ToRoomSummary.median,
+      roundStep: 5,
+      minSpread: 15,
+      formatLow: (cut) => `< ${fmtDur(cut)}`,
+      formatHigh: (cut) => `≥ ${fmtDur(cut)}`,
+      formatTodayVal: (v) => fmtDur(v),
+      buildCopy: ({ winnerIsHigh, cut, winAvg, loseAvg, walkSavedMin }) => {
+        const optMin = sleepPressure.optimalRoomEntryMin
+        const optMax = sleepPressure.optimalRoomEntryMax
+        return {
+          action:
+            winnerIsHigh && optMin !== null && optMax !== null
+              ? `Enter room ${fmtDur(optMin)}–${fmtDur(optMax)} after nap`
+              : winnerIsHigh
+                ? `Wait ≥${fmtDur(cut)} after nap before room`
+                : `Start bedtime under ${fmtDur(cut)} after nap`,
+          whyText: `${winnerIsHigh ? `≥${fmtDur(cut)}` : `<${fmtDur(cut)}`} post-nap entries score ${winAvg}/100 vs ${loseAvg}/100${walkSavedMin >= 5 ? ` and save ~${walkSavedMin}m bedtime walking` : ''}.`,
+        }
+      },
+    })
+
+    // 3. Morning wake time
+    buildContinuousNightLever({
+      id: 'ns_morning_wake',
+      variableKey: 'morning_wake',
+      label: 'Morning wake time',
+      getValue: (c) => c.morningWakeClockMin,
+      roundStep: 5,
+      minSpread: 15,
+      formatLow: (cut) => `≤ ${fmtClockMin(cut)}`,
+      formatHigh: (cut) => `> ${fmtClockMin(cut)}`,
+      formatTodayVal: (v) => fmtClockMin(v),
+      buildCopy: ({ winnerIsHigh, cut, winGroup, winAvg, loseAvg }) => {
+        const target = Math.round(median(winGroup.map((c) => c.morningWakeClockMin!)) ?? cut)
+        return {
+          action: winnerIsHigh
+            ? `Let mornings land around ${fmtClockMin(target)}+`
+            : `Anchor morning wake by ~${fmtClockMin(target)}`,
+          whyText: `${winnerIsHigh ? `After ${fmtClockMin(cut)}` : `By ${fmtClockMin(cut)}`} wake-ups score ${winAvg}/100 vs ${loseAvg}/100.`,
+        }
+      },
+    })
+
+    // 4. Daytime nap length
+    buildContinuousNightLever({
+      id: 'ns_nap_length',
+      variableKey: 'nap_length',
+      label: 'Daytime nap length',
+      getValue: (c) => (c.napCount > 0 ? c.totalNapMin : null),
+      getTodayValue: (c) => (c.napCount > 0 ? c.totalNapMin : null),
+      roundStep: 10,
+      minSpread: 15,
+      formatLow: (cut) => `≤ ${fmtDur(cut)}`,
+      formatHigh: (cut) => `> ${fmtDur(cut)}`,
+      formatTodayVal: (v) => fmtDur(v),
+      buildCopy: ({ winnerIsHigh, cut, winGroup, winAvg, loseAvg }) => {
+        const target = Math.round(median(winGroup.map((c) => c.totalNapMin)) ?? cut)
+        return {
+          action: winnerIsHigh
+            ? `Protect a ~${fmtDur(target)} daytime nap`
+            : `Cap daytime nap near ${fmtDur(target)}`,
+          whyText: `${winnerIsHigh ? `>${fmtDur(cut)}` : `≤${fmtDur(cut)}`} nap days average ${winAvg}/100 vs ${loseAvg}/100.`,
+        }
+      },
+    })
+
+    // 5. Last nap end clock
+    buildContinuousNightLever({
+      id: 'ns_nap_end',
+      variableKey: 'nap_end_clock',
+      label: 'Last nap end time',
+      getValue: (c) => c.lastNapEndClockMin,
+      roundStep: 10,
+      minSpread: 15,
+      formatLow: (cut) => `By ${fmtClockMin(cut)}`,
+      formatHigh: (cut) => `After ${fmtClockMin(cut)}`,
+      formatTodayVal: (v) => fmtClockMin(v),
+      buildCopy: ({ winnerIsHigh, cut, winAvg, loseAvg }) => ({
+        action: winnerIsHigh
+          ? `Let afternoon nap run past ${fmtClockMin(cut)}`
+          : `End last nap by ${fmtClockMin(cut)}`,
+        whyText: `Ending nap ${winnerIsHigh ? `after ${fmtClockMin(cut)}` : `by ${fmtClockMin(cut)}`} scores ${winAvg}/100 vs ${loseAvg}/100.`,
+      }),
+    })
+
+    // 6. Direct bedtime walking vs solo settling (only when not strictly collinear with ww2_room_timing)
+    const soloBedGroup = scoredCycles.filter((c) => c.nightScoreBreakdown.bedtimeWalkMin === 0)
+    const walkedBedGroup = scoredCycles.filter((c) => c.nightScoreBreakdown.bedtimeWalkMin > 0)
+    if (soloBedGroup.length >= minContSide && walkedBedGroup.length >= minContSide) {
+      const soloAvg = mean(soloBedGroup.map((c) => c.nightScore))!
+      const walkAvg = mean(walkedBedGroup.map((c) => c.nightScore))!
+      const winSolo = soloAvg >= walkAvg
+      registerNightScoreSplit({
+        id: 'ns_bedtime_walk',
+        variableKey: 'bedtime_walk',
+        label: 'Solo vs walked bedtime',
+        winGroup: winSolo ? soloBedGroup : walkedBedGroup,
+        loseGroup: winSolo ? walkedBedGroup : soloBedGroup,
+        winningLabel: winSolo ? 'Solo bedtime' : 'Walked bedtime',
+        losingLabel: winSolo ? 'Walked bedtime' : 'Solo bedtime',
+        action: winSolo
+          ? 'Put down awake and let her settle without walking'
+          : 'Brief bedtime walking paired with steadier nights',
+        whyText: `Solo bedtimes average ${Math.round(soloAvg)}/100 vs ${Math.round(walkAvg)}/100 when walked (${soloBedGroup.length} vs ${walkedBedGroup.length}n).`,
+        proofFormula: `Solo (${Math.round(soloAvg)}/100, n=${soloBedGroup.length}) vs Walked (${Math.round(walkAvg)}/100, n=${walkedBedGroup.length})`,
+        todayObservedState:
+          liveTodayCycle && liveTodayCycle.firstAsleepTs !== null
+            ? winSolo
+              ? liveTodayCycle.bedtimeCarryMin === 0 && liveTodayCycle.firstAsleepCarried === false
+              : liveTodayCycle.bedtimeCarryMin > 0 || liveTodayCycle.firstAsleepCarried === true
+            : null,
+        todayNote:
+          liveTodayCycle && liveTodayCycle.firstAsleepTs !== null
+            ? liveTodayCycle.bedtimeCarryMin > 0
+              ? `Tonight: ${liveTodayCycle.bedtimeCarryMin}m bed walk`
+              : 'Tonight: solo settle'
+            : null,
+      })
+    } else if (avgBedtimePtsLost !== null && avgBedtimePtsLost >= 6) {
+      const pairedWalkWw = scoredCycles.filter((c) => c.ww2ToRoomMin !== null)
+      const walkWwCorr =
+        pairedWalkWw.length >= 4
+          ? Math.abs(
+              pearson(
+                pairedWalkWw.map((c) => c.nightScoreBreakdown.bedtimeWalkMin),
+                pairedWalkWw.map((c) => c.ww2ToRoomMin!),
+              ),
+            )
+          : 0
+      if (walkWwCorr < 0.88) {
+        buildContinuousNightLever({
+          id: 'ns_bedtime_walk',
+          variableKey: 'bedtime_walk',
+          label: 'Bedtime walking duration',
+          getValue: (c) =>
+            c.nightScoreBreakdown?.bedtimeWalkMin ??
+            (c.firstAsleepTs !== null ? c.bedtimeCarryMin : null),
+          roundStep: 5,
+          minSpread: 10,
+          formatLow: (cut) => `≤ ${fmtDur(cut)}`,
+          formatHigh: (cut) => `> ${fmtDur(cut)}`,
+          formatTodayVal: (v) => fmtDur(v),
+          buildCopy: ({ winnerIsHigh, cut, winAvg, loseAvg }) => ({
+            action: winnerIsHigh
+              ? `Bedtime walk >${fmtDur(cut)}`
+              : `Fade bedtime walking to ≤${fmtDur(cut)}`,
+            whyText: `${winnerIsHigh ? 'Longer' : 'Shorter'} bedtime walks (${winnerIsHigh ? '>' : '≤'}${fmtDur(cut)}) score ${winAvg}/100 vs ${loseAvg}/100.`,
+          }),
+        })
+      }
+    }
+
+    // 7. Categorical controllable routine levers (excluding active_day when collinear with daycare)
+    const addBinaryRoutineLever = (opts: {
+      id: string
+      variableKey: string
+      label: string
+      extract: (c: ScoredCycle) => boolean | null
+      labelTrue: string
+      labelFalse: string
+      actionTrue: string
+      actionFalse: string
+      whyBuilder: (winLabel: string, loseLabel: string, winAvg: number, loseAvg: number) => string
+    }) => {
+      const gTrue = scoredCycles.filter((c) => opts.extract(c) === true)
+      const gFalse = scoredCycles.filter((c) => opts.extract(c) === false)
+      if (gTrue.length < minCatSide || gFalse.length < minCatSide) return
+      const avgT = mean(gTrue.map((c) => c.nightScore))!
+      const avgF = mean(gFalse.map((c) => c.nightScore))!
+      const winTrue = avgT >= avgF
+      const winGroup = winTrue ? gTrue : gFalse
+      const loseGroup = winTrue ? gFalse : gTrue
+      const winLbl = winTrue ? opts.labelTrue : opts.labelFalse
+      const loseLbl = winTrue ? opts.labelFalse : opts.labelTrue
+      const winAvg = Math.round(winTrue ? avgT : avgF)
+      const loseAvg = Math.round(winTrue ? avgF : avgT)
+
+      let todayObservedState: boolean | null = null
+      let todayNote: string | null = null
+      if (liveTodayCycle) {
+        const tv = opts.extract(liveTodayCycle as ScoredCycle)
+        if (tv !== null) {
+          todayObservedState = winTrue ? tv : !tv
+          todayNote = `Today: ${tv ? opts.labelTrue : opts.labelFalse}`
+        }
+      }
+
+      registerNightScoreSplit({
+        id: opts.id,
+        variableKey: opts.variableKey,
+        label: opts.label,
+        winGroup,
+        loseGroup,
+        winningLabel: winLbl,
+        losingLabel: loseLbl,
+        action: winTrue ? opts.actionTrue : opts.actionFalse,
+        whyText: opts.whyBuilder(winLbl, loseLbl, winAvg, loseAvg),
+        proofFormula: `${winLbl} (${winAvg}/100, n=${winGroup.length}) vs ${loseLbl} (${loseAvg}/100, n=${loseGroup.length})`,
+        todayObservedState,
+        todayNote,
+      })
+    }
+
+    if (!activeDayCollinearWithDaycare) {
+      addBinaryRoutineLever({
+        id: 'ns_active_day',
+        variableKey: 'active_day',
+        label: 'Outdoors / active day',
+        extract: (c) => (c.activeDay === undefined ? null : c.activeDay),
+        labelTrue: 'Active day',
+        labelFalse: 'Quiet day',
+        actionTrue: 'Prioritize outdoor active play during the day',
+        actionFalse: 'Keep stimulation calmer before evening',
+        whyBuilder: (w, l, wa, la) => `${w} nights score ${wa}/100 vs ${la}/100 on ${l.toLowerCase()}s.`,
+      })
+    }
+
+    addBinaryRoutineLever({
+      id: 'ns_dinner_well',
+      variableKey: 'dinner_well',
+      label: 'Dinner intake',
+      extract: (c) => (c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well'),
+      labelTrue: 'Ate well',
+      labelFalse: 'Light/normal',
+      actionTrue: 'Aim for a filling dinner or bedtime snack',
+      actionFalse: 'Keep dinner light-to-normal before bed',
+      whyBuilder: (w, l, wa, la) => `${w} dinners score ${wa}/100 vs ${la}/100 (${l}).`,
+    })
+
+    addBinaryRoutineLever({
+      id: 'ns_bath_afternoon',
+      variableKey: 'bath_afternoon',
+      label: 'Afternoon bath',
+      extract: (c) => (c.bathTime === undefined ? null : c.bathTime === 'afternoon'),
+      labelTrue: 'Afternoon bath',
+      labelFalse: 'No PM bath',
+      actionTrue: 'Include a warm afternoon bath in wind-down',
+      actionFalse: 'Skip afternoon bath on high-energy evenings',
+      whyBuilder: (w, l, wa, la) => `${w} nights score ${wa}/100 vs ${la}/100 (${l}).`,
+    })
+  }
+
+  const tierRank = (t: NightScoreMaximizer['tier']) =>
+    t === 'solid' ? 0 : t === 'promising' ? 1 : 2
+
+  const dedupedMaximizers: NightScoreMaximizer[] = []
+  const seenMaxVars = new Set<string>()
+  for (const m of [...maximizerCandidates].sort((a, b) => {
+    const tr = tierRank(a.tier) - tierRank(b.tier)
+    if (tr !== 0) return tr
+    if (Math.abs(a.pValue - b.pValue) > 0.005) return a.pValue - b.pValue
+    return b.scoreLiftPts - a.scoreLiftPts
+  })) {
+    if (seenMaxVars.has(m.variableKey)) continue
+    seenMaxVars.add(m.variableKey)
+    dedupedMaximizers.push(m)
+    if (dedupedMaximizers.length >= 4) break
+  }
+
+  const dedupedSimulatorFactors: NightScoreSimulatorFactor[] = []
+  const seenSimVars = new Set<string>()
+  for (const sf of [...simulatorCandidates].sort((a, b) => b.scoreLiftPts - a.scoreLiftPts)) {
+    if (seenSimVars.has(sf.variableKey)) continue
+    seenSimVars.add(sf.variableKey)
+    dedupedSimulatorFactors.push(sf)
+    if (dedupedSimulatorFactors.length >= 6) break
+  }
+
+  const nightScore: NightScoreAnalysis = {
+    scoredNights: scoredNightsCount,
+    latestNight: latestScoreNight,
+    avgScore,
+    medianScore,
+    recent7dAvg,
+    priorAvg,
+    trendDelta,
+    bestScore,
+    greatNightCount,
+    straightThroughCount,
+    avgBedtimePtsLost,
+    avgWakingPtsLost,
+    wakingLeakSharePct,
+    bedtimeLeakSharePct,
+    biggestPointLeak,
+    series: scoreSeries,
+    maximizers: dedupedMaximizers,
+    blueprint,
+    simulatorFactors: dedupedSimulatorFactors,
+    baselineScore: avgScore,
+    baselineWalkedWakes,
+    baselineBedtimeWalkMin,
+  }
+
+  // Sleep Improvement Coaching (Anchors, Walking-to-Solo Progress, 5-Night Experiment)
+  const recentAnchorWindow = cycles.slice(-14)
+  const anchors: ScheduleStabilityAnchor[] = []
+  const buildAnchor = (
+    id: ScheduleStabilityAnchor['id'],
+    label: string,
+    vals: number[],
+    fmt: (v: number) => string,
+  ) => {
+    if (vals.length < 3) return
+    const med = Math.round(median(vals)!)
+    const sd = sampleStd(vals)
+    const q25 = quantile(vals, 0.25)
+    const q75 = quantile(vals, 0.75)
+    const spreadMin = Math.round(sd ?? (q75 !== null && q25 !== null ? (q75 - q25) / 2 : 0))
+    const status: ScheduleStabilityAnchor['status'] =
+      spreadMin <= 25 ? 'steady' : spreadMin <= 45 ? 'moderate' : 'shifting'
+    anchors.push({
+      id,
+      label,
+      medianLabel: fmt(med),
+      spreadMin,
+      status,
+      sampleCount: vals.length,
+    })
+  }
+
+  buildAnchor(
+    'morning_wake',
+    'Morning wake',
+    recentAnchorWindow.map((c) => c.morningWakeClockMin).filter((v): v is number => v !== null),
+    fmtClockMin,
+  )
+  buildAnchor(
+    'nap_start',
+    'Nap start',
+    recentAnchorWindow
+      .filter((c) => c.naps.length > 0)
+      .map((c) => getClockMinutes(c.naps[0].startTs, tz)),
+    fmtClockMin,
+  )
+  buildAnchor(
+    'bedtime_asleep',
+    'Fell asleep',
+    recentAnchorWindow.map((c) => c.firstAsleepMinFromNoon).filter((v): v is number => v !== null),
+    fmtMinFromNoonClock,
+  )
+
+  let anchorTakeaway: string | null = null
+  if (anchors.length > 0) {
+    const widest = [...anchors].sort((a, b) => b.spreadMin - a.spreadMin)[0]
+    anchorTakeaway =
+      widest.spreadMin > 30
+        ? `${widest.label} swings ±${widest.spreadMin}m — anchoring it within ±20m makes daytime sleep pressure far more predictable.`
+        : `Wake, nap, and sleep times stay steady (±${widest.spreadMin}m max swing) — strong circadian foundation.`
+  }
+
+  const soloWakingsTotal = scoredCycles.reduce(
+    (sum, c) => sum + c.nightScoreBreakdown.soloWakingCount,
+    0,
+  )
+  const soloBedtimesTotal = scoredCycles.filter(
+    (c) => c.nightScoreBreakdown.bedtimeWalkMin === 0 && c.firstAsleepCarried === false,
+  ).length
+
+  let recentBedtimeWalkMin: number | null = null
+  let priorBedtimeWalkMin: number | null = null
+  let bedtimeWalkDeltaMin: number | null = null
+  let recentWalkedWakesPerNight: number | null = null
+  let priorWalkedWakesPerNight: number | null = null
+
+  if (scoredNightsCount >= 8) {
+    const rc = scoredNightsCount >= 10 ? 7 : 5
+    const rec = scoredCycles.slice(-rc)
+    const pri = scoredCycles.slice(0, -rc)
+    recentBedtimeWalkMin = Math.round(mean(rec.map((c) => c.nightScoreBreakdown.bedtimeWalkMin))!)
+    priorBedtimeWalkMin = Math.round(mean(pri.map((c) => c.nightScoreBreakdown.bedtimeWalkMin))!)
+    bedtimeWalkDeltaMin = recentBedtimeWalkMin - priorBedtimeWalkMin
+    recentWalkedWakesPerNight =
+      Math.round(mean(rec.map((c) => c.nightScoreBreakdown.walkedWakingCount))! * 10) / 10
+    priorWalkedWakesPerNight =
+      Math.round(mean(pri.map((c) => c.nightScoreBreakdown.walkedWakingCount))! * 10) / 10
+  } else if (scoredNightsCount >= 1) {
+    recentBedtimeWalkMin = Math.round(
+      mean(scoredCycles.map((c) => c.nightScoreBreakdown.bedtimeWalkMin))!,
+    )
+    recentWalkedWakesPerNight =
+      Math.round(mean(scoredCycles.map((c) => c.nightScoreBreakdown.walkedWakingCount))! * 10) / 10
+  }
+
+  let weaningTakeaway: string | null = null
+  if (bedtimeWalkDeltaMin !== null && bedtimeWalkDeltaMin <= -5) {
+    weaningTakeaway = `Bedtime walking dropped ${Math.abs(bedtimeWalkDeltaMin)}m (${priorBedtimeWalkMin}m → ${recentBedtimeWalkMin}m) — great momentum toward solo settling.`
+  } else if (soloWakingsTotal > 0) {
+    weaningTakeaway = `${soloWakingsTotal} solo night resettle${soloWakingsTotal === 1 ? '' : 's'} logged (0 score cost). Waiting 5–10m before picking up protects her self-settling.`
+  } else if (recentBedtimeWalkMin !== null && recentBedtimeWalkMin >= 15) {
+    weaningTakeaway = `Bedtime walking averages ${recentBedtimeWalkMin}m. Pausing 3–5m earlier so she finishes falling asleep in bed protects both bedtime and overnight score.`
+  } else if (recentBedtimeWalkMin === 0 && scoredNightsCount >= 2) {
+    weaningTakeaway = `She is settling at bedtime without walking — protecting calm wind-downs keeps straight-through nights steady.`
+  }
+
+  let experiment: SleepExperimentCard | null = null
+  if (scoredNightsCount >= 4) {
+    const topMax = dedupedMaximizers[0]
+    if (topMax) {
+      const focusArea: SleepExperimentCard['focusArea'] =
+        topMax.bedtimeWalkSavedMin > topMax.wakingsSaved * 20
+          ? 'bedtime'
+          : topMax.variableKey === 'morning_wake' || topMax.variableKey === 'nap_length'
+            ? 'schedule'
+            : 'wakings'
+      experiment = {
+        title: `5-Night Test: ${topMax.action}`,
+        focusArea,
+        protocol: `${topMax.action} for 5 consecutive nights (${topMax.winningLabel} vs ${topMax.losingLabel}). Keep other habits unchanged.`,
+        expectedLiftLabel: `+${topMax.scoreLiftPts} pts/night`,
+        successMetric: `Night Score avg (currently ${avgScore ?? '—'}/100) & walked wakes`,
+      }
+    } else if (biggestPointLeak === 'wakings') {
+      experiment = {
+        title: '5-Night Test: Wait 5–10m on Brief Stirrings',
+        focusArea: 'wakings',
+        protocol:
+          'When she wakes overnight, pause 5–10m before picking up to walk so brief resettles stay solo (0 score penalty).',
+        expectedLiftLabel: '+15 pts per solo settle',
+        successMetric: 'Walked wakes/night & Night Score avg',
+      }
+    } else if (biggestPointLeak === 'bedtime') {
+      experiment = {
+        title: '5-Night Test: Fade Bedtime Walking Earlier',
+        focusArea: 'bedtime',
+        protocol:
+          'Wait closer to her sleepy window before entering the room, then put down drowsy-but-awake before she is fully out.',
+        expectedLiftLabel: '+5 to +10 pts/night',
+        successMetric: 'Bedtime walking minutes & Night Score avg',
+      }
+    }
+  }
+
+  const coaching: SleepCoachingSummary = {
+    anchors,
+    anchorTakeaway,
+    recentBedtimeWalkMin,
+    priorBedtimeWalkMin,
+    bedtimeWalkDeltaMin,
+    recentWalkedWakesPerNight,
+    priorWalkedWakesPerNight,
+    soloWakingsTotal,
+    soloBedtimesTotal,
+    weaningTakeaway,
+    experiment,
+  }
+
   return {
     completeNights: completed.length,
     totalCycles: cycles.length,
@@ -2065,6 +3052,8 @@ export function analyzeChildSleepTier1(
     trackedFactors,
     wakingDriverThresholdMin,
     avgWakingsPerNight,
+    nightScore,
+    coaching,
   }
 }
 

@@ -420,6 +420,71 @@ export function evaluateTier2AndFDR(params: {
       })
     : null
 
+  // 4. Child Night Score Model (pre-night & controllable drivers of 0-100 Night Score)
+  const nightScoreModel = fitTier2Model<CanonicalSleepCycle>({
+    id: 'child_night_score',
+    title: 'What Drives Your Night Score',
+    outcomeLabel: 'Night score',
+    outcomeUnit: 'pts',
+    rows: completeCycles,
+    getY: (c) => c.nightScore,
+    requiredN: TIER2_REQUIRED_CYCLES,
+    seed: seedBase + 706,
+    features: [
+      { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
+      { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
+      {
+        id: 'total_nap',
+        label: 'Daytime nap length',
+        extract: (c) => (c.napCount > 0 ? c.totalNapMin : null),
+      },
+      {
+        id: 'am_wake_clock',
+        label: 'Morning wake time',
+        extract: (c) => c.morningWakeClockMin,
+      },
+      {
+        id: 'last_nap_end_clock',
+        label: 'Nap wake-up time',
+        extract: (c) => c.lastNapEndClockMin,
+      },
+      {
+        id: 'daycare',
+        label: 'Daycare day',
+        extract: (c) =>
+          c.daySetting === undefined ? null : c.daySetting === 'daycare' ? 1 : 0,
+      },
+      {
+        id: 'active_day',
+        label: 'Active / outdoors day',
+        extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
+      },
+      {
+        id: 'dinner_well',
+        label: 'Good dinner',
+        extract: (c) =>
+          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well' ? 1 : 0,
+      },
+      {
+        id: 'bath_afternoon',
+        label: 'Afternoon bath',
+        extract: (c) =>
+          c.bathTime === undefined ? null : c.bathTime === 'afternoon' ? 1 : 0,
+      },
+      { id: 'weekend', label: 'Weekend', extract: (c) => (c.isWeekend ? 1 : 0) },
+      {
+        id: 'sick',
+        label: 'Sick day',
+        extract: (c) => (c.isSick === undefined ? null : c.isSick ? 1 : 0),
+      },
+      {
+        id: 'ar1_score',
+        label: 'Previous night score',
+        extract: (_c, idx, rows) => (idx > 0 ? rows[idx - 1].nightScore : null),
+      },
+    ],
+  })
+
   // Build adult modeling table joined with prior-night child sleep
   const cycleByKey = new Map(params.cycles.map((c) => [c.dateKey, c]))
   interface AdultModelRow {
@@ -437,7 +502,7 @@ export function evaluateTier2AndFDR(params: {
     }
   })
 
-  // 4. Adult Energy Model
+  // 5. Adult Energy Model
   const adultEnergyModel = fitTier2Model<AdultModelRow>({
     id: 'adult_energy',
     title: 'What Drives Your Daily Energy',
@@ -479,7 +544,7 @@ export function evaluateTier2AndFDR(params: {
     ],
   })
 
-  // 5. Adult Mood Model
+  // 6. Adult Mood Model
   const adultMoodModel = fitTier2Model<AdultModelRow>({
     id: 'adult_mood',
     title: 'What Drives Your Daily Mood',
@@ -525,6 +590,7 @@ export function evaluateTier2AndFDR(params: {
     latencyModel,
     wasoModel,
     ...(carryModel ? [carryModel] : []),
+    nightScoreModel,
     adultEnergyModel,
     adultMoodModel,
   ]

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Footprints } from 'lucide-react'
 import type { SleepAnalyticsReport, SleepEvent } from '../../types/wellness'
+import type { CanonicalSleepCycle } from '../../domain/analytics'
 import { formatTime24h, truncateToMinute } from '../../domain/dateUtils'
 import {
   type ContinuousFlowSummary,
@@ -14,6 +15,7 @@ interface DayNightRibbonProps {
   allSortedEvents: SleepEvent[]
   flow: ContinuousFlowSummary
   analytics: SleepAnalyticsReport
+  cycles?: CanonicalSleepCycle[]
   windowHours: FlowWindowHours
   onChangeWindowHours: (hours: FlowWindowHours) => void
   shiftHours: number
@@ -21,6 +23,7 @@ interface DayNightRibbonProps {
   nowMs: number
   onSelectBlock: (block: TimelineBlockSelection) => void
   onSelectPointEvent: (ev: SleepEvent) => void
+  onOpenAnalysis?: () => void
   onLoadSampleSleep?: () => Promise<void>
   dayStateSlot?: ReactNode
 }
@@ -113,6 +116,7 @@ export function DayNightRibbon({
   allSortedEvents,
   flow,
   analytics,
+  cycles,
   windowHours,
   onChangeWindowHours,
   shiftHours,
@@ -120,6 +124,7 @@ export function DayNightRibbon({
   nowMs,
   onSelectBlock,
   onSelectPointEvent,
+  onOpenAnalysis,
   onLoadSampleSleep,
   dayStateSlot,
 }: DayNightRibbonProps) {
@@ -190,6 +195,19 @@ export function DayNightRibbon({
           recent7.reduce((acc, m) => acc + m.totalSleepMin + m.totalNapMin, 0) / recent7.length,
         )
       : null
+
+  const scoredCycles = (cycles ?? []).filter(
+    (c) => c.isCompleteNight && c.nightScore !== null && c.nightScoreTier !== null,
+  )
+  const windowScoreCycle =
+    scoredCycles
+      .slice()
+      .reverse()
+      .find((c) => {
+        const anchorTs = c.nextMorningWakeTs ?? c.firstAsleepTs
+        return anchorTs !== null && anchorTs >= sliceStartTs && anchorTs <= windowEndTs
+      }) ??
+    (shiftHours === 0 ? scoredCycles[scoredCycles.length - 1] ?? null : null)
 
   const visibleSegments = flow.segments.filter(
     (seg) => seg.endTs > windowStartTs && seg.startTs < windowEndTs,
@@ -375,6 +393,16 @@ export function DayNightRibbon({
                 ? ` · 7d ${formatSleepDuration(avg7dTotalMin)}`
                 : ''}
             </span>
+            {windowScoreCycle && onOpenAnalysis && (
+              <button
+                type="button"
+                className={`divider-score-pill tier-${windowScoreCycle.nightScoreTier}`}
+                onClick={onOpenAnalysis}
+                aria-label={`Night Score ${windowScoreCycle.nightScore} out of 100`}
+              >
+                Score {windowScoreCycle.nightScore}
+              </button>
+            )}
             {shiftHours < 0 && (
               <button
                 type="button"

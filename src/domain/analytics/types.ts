@@ -62,6 +62,25 @@ export interface ReconstructedWaking {
 
 export type IncompleteNightReason = 'in_progress' | 'missing_morning_wake' | 'no_bedtime'
 
+export type NightScoreTier = 'great' | 'good' | 'fair' | 'rough'
+
+export interface NightScoreBreakdown {
+  score: number
+  tier: NightScoreTier
+  scaleMin: number
+  walkedWakingCount: number
+  soloWakingCount: number
+  walkedWakeAwakeMin: number
+  walkedWakeTaxMin: number
+  walkedWakePenaltyMin: number
+  walkedWakePtsLost: number
+  bedtimeWalkMin: number
+  bedtimeWalkEstimated: boolean
+  bedtimePreWalkWaitMin: number
+  bedtimeWalkPtsLost: number
+  totalPenaltyMin: number
+}
+
 export interface CanonicalSleepCycle {
   dateKey: string // Evening date D for Night D, and daytime date D for Day D
   morningWakeTs: number | null // Morning wake starting Day D
@@ -107,6 +126,9 @@ export interface CanonicalSleepCycle {
   isCompleteNight: boolean
   hasBedtimeOnset: boolean
   incompleteReason: IncompleteNightReason | null
+  nightScore: number | null
+  nightScoreTier: NightScoreTier | null
+  nightScoreBreakdown: NightScoreBreakdown | null
   daySetting?: DaySetting
   activeDay?: boolean
   dinnerIntake?: DinnerIntake
@@ -423,6 +445,9 @@ export interface TonightSleepPlan {
   statusTone: 'good' | 'caution' | 'neutral'
   statusNote: string | null
   contextBadge: string | null
+  napCapGuidance?: string | null
+  recommendedNapCapMin?: number | null
+  recommendedNapWakeByTs?: number | null
 }
 
 export interface NapNightBucket {
@@ -623,7 +648,13 @@ export interface Tier2PredictorBeta {
 }
 
 export interface Tier2ModelSummary {
-  id: 'child_latency' | 'child_waso' | 'child_carry' | 'adult_energy' | 'adult_mood'
+  id:
+    | 'child_latency'
+    | 'child_waso'
+    | 'child_carry'
+    | 'child_night_score'
+    | 'adult_energy'
+    | 'adult_mood'
   title: string
   outcomeLabel: string
   outcomeUnit: string
@@ -681,6 +712,127 @@ export interface ExecutiveSummary {
   nextExperiment: ExperimentRecommendation | null
 }
 
+export interface NightScorePoint {
+  dateKey: string
+  score: number
+  tier: NightScoreTier
+  breakdown: NightScoreBreakdown
+  totalNapMin: number
+  totalDayAwakeMin: number | null
+  ww2ToRoomMin: number | null
+  morningWakeClockMin: number | null
+  daySetting?: DaySetting
+  isSick?: boolean
+}
+
+export interface NightScoreMaximizer {
+  id: string
+  variableKey: string
+  label: string
+  action: string
+  whyText: string
+  scoreLiftPts: number
+  winningLabel: string
+  losingLabel: string
+  winningAvgScore: number
+  losingAvgScore: number
+  wakingsSaved: number
+  bedtimeWalkSavedMin: number
+  controllable: boolean
+  tier: 'solid' | 'promising' | 'directional'
+  pValue: number
+  pMethod: 'exact' | 'mc' | 'none'
+  sampleSize: number
+  sampleLabel: string
+  math: MathDetail
+}
+
+export interface NightScoreBlueprintRow {
+  id: string
+  label: string
+  bestValue: string
+  roughValue: string
+  deltaHint: string | null
+}
+
+export interface NightScoreBlueprint {
+  bestAvgScore: number
+  roughAvgScore: number
+  bestCount: number
+  roughCount: number
+  rows: NightScoreBlueprintRow[]
+}
+
+export interface NightScoreSimulatorFactor {
+  id: string
+  variableKey: string
+  label: string
+  optimalLabel: string
+  offTargetLabel: string
+  scoreLiftPts: number
+  optimalShare: number
+  wakingsDelta: number
+  bedtimeWalkDeltaMin: number
+  todayObservedState: boolean | null
+  todayNote: string | null
+}
+
+export interface NightScoreAnalysis {
+  scoredNights: number
+  latestNight: NightScorePoint | null
+  avgScore: number | null
+  medianScore: number | null
+  recent7dAvg: number | null
+  priorAvg: number | null
+  trendDelta: number | null
+  bestScore: number | null
+  greatNightCount: number
+  straightThroughCount: number
+  avgBedtimePtsLost: number | null
+  avgWakingPtsLost: number | null
+  wakingLeakSharePct: number | null
+  bedtimeLeakSharePct: number | null
+  biggestPointLeak: 'wakings' | 'bedtime' | 'balanced' | null
+  series: NightScorePoint[]
+  maximizers: NightScoreMaximizer[]
+  blueprint: NightScoreBlueprint | null
+  simulatorFactors: NightScoreSimulatorFactor[]
+  baselineScore: number | null
+  baselineWalkedWakes: number | null
+  baselineBedtimeWalkMin: number | null
+}
+
+export interface ScheduleStabilityAnchor {
+  id: 'morning_wake' | 'nap_start' | 'bedtime_asleep'
+  label: string
+  medianLabel: string
+  spreadMin: number
+  status: 'steady' | 'moderate' | 'shifting'
+  sampleCount: number
+}
+
+export interface SleepExperimentCard {
+  title: string
+  focusArea: 'wakings' | 'bedtime' | 'schedule'
+  protocol: string
+  expectedLiftLabel: string
+  successMetric: string
+}
+
+export interface SleepCoachingSummary {
+  anchors: ScheduleStabilityAnchor[]
+  anchorTakeaway: string | null
+  recentBedtimeWalkMin: number | null
+  priorBedtimeWalkMin: number | null
+  bedtimeWalkDeltaMin: number | null
+  recentWalkedWakesPerNight: number | null
+  priorWalkedWakesPerNight: number | null
+  soloWakingsTotal: number
+  soloBedtimesTotal: number
+  weaningTakeaway: string | null
+  experiment: SleepExperimentCard | null
+}
+
 export interface ChildSleepAnalysis {
   completeNights: number
   totalCycles: number
@@ -701,6 +853,8 @@ export interface ChildSleepAnalysis {
   trackedFactors: TrackedFactorStatus[]
   wakingDriverThresholdMin: number | null
   avgWakingsPerNight: number | null
+  nightScore: NightScoreAnalysis
+  coaching: SleepCoachingSummary
 }
 
 export interface AdultMoodAnalysis {

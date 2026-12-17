@@ -966,5 +966,194 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
         expect(Math.abs(pred.standardizedBeta)).toBeLessThanOrEqual(3)
       }
     }
+
+    // 7. Night Score Maximizer, Blueprint, Simulator, Coaching & Tier 2 child_night_score
+    const ns = report.childSleep.nightScore
+    expect(ns.scoredNights).toBe(15)
+    expect(ns.maximizers.length).toBeGreaterThanOrEqual(1)
+    const maxVars = ns.maximizers.map((m) => m.variableKey)
+    expect(maxVars).not.toContain('active_day')
+    expect(maxVars).not.toContain('daycare')
+    expect(maxVars).not.toContain('sick')
+    expect(ns.blueprint).not.toBeNull()
+    expect(ns.blueprint!.bestAvgScore).toBeGreaterThan(ns.blueprint!.roughAvgScore)
+    expect(ns.simulatorFactors.length).toBeGreaterThanOrEqual(2)
+    expect(ns.simulatorFactors.some((f) => f.todayObservedState !== null)).toBe(true)
+
+    expect(report.childSleep.coaching.anchors).toHaveLength(3)
+    expect(report.childSleep.coaching.experiment).not.toBeNull()
+
+    const scoreModel = report.tier2.models.find((m) => m.id === 'child_night_score')!
+    expect(scoreModel).toBeDefined()
+    expect(scoreModel.unlocked).toBe(true)
+    expect(scoreModel.predictors.length).toBeGreaterThan(0)
+    for (const pred of scoreModel.predictors) {
+      expect(Number.isFinite(pred.standardizedBeta)).toBe(true)
+      expect(Math.abs(pred.standardizedBeta)).toBeLessThanOrEqual(3)
+    }
+  })
+
+  it('computes exact Night Score across all 8 completed nights of real backup fixture and null for incomplete night', () => {
+    const fixture = buildRealBackupFixture()
+    const report = runAnalyticsEngine(fixture, {
+      timezone: 'utc',
+      nowMs: utcTs('2026-12-08', '19:16'),
+    })
+    const byKey = new Map(report.cycles.map((c) => [c.dateKey, c]))
+
+    expect(byKey.get('2026-11-30')!.nightScore).toBe(39)
+    expect(byKey.get('2026-12-01')!.nightScore).toBe(26)
+    expect(byKey.get('2026-12-02')!.nightScore).toBe(42)
+
+    const dec03 = byKey.get('2026-12-03')!
+    expect(dec03.nightScore).toBe(60)
+    expect(dec03.nightScoreTier).toBe('fair')
+    expect(dec03.nightScoreBreakdown?.walkedWakingCount).toBe(1)
+    expect(dec03.nightScoreBreakdown?.soloWakingCount).toBe(1)
+    expect(dec03.nightScoreBreakdown?.bedtimeWalkMin).toBe(25)
+    expect(dec03.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(42)
+
+    expect(byKey.get('2026-12-04')!.nightScore).toBe(98)
+    expect(byKey.get('2026-12-05')!.nightScore).toBe(94)
+    expect(byKey.get('2026-12-06')!.nightScore).toBe(78)
+    expect(byKey.get('2026-12-07')!.nightScore).toBe(31)
+    expect(byKey.get('2026-12-08')!.nightScore).toBeNull()
+  })
+
+  it('enforces Night Score invariants: straight-through = 100, solo wakes = 0 cost, pre-walk bed time = 0 cost, and fallback bedtime walk', () => {
+    const mkNight = (
+      dateKey: string,
+      events: SleepNightLog['events'],
+    ): SleepNightLog => ({
+      id: dateKey,
+      nightDateKey: dateKey,
+      moodTags: [],
+      updatedAt: utcTs(dateKey, '22:00'),
+      events,
+    })
+
+    // 1. Straight-through with 60m in bed solo before falling asleep -> 100
+    const nSoloStraight = mkNight('2026-12-01', [
+      { id: 's1', type: 'went_to_room', timestamp: utcTs('2026-12-01', '19:30') },
+      { id: 's2', type: 'fell_asleep', timestamp: utcTs('2026-12-01', '20:30'), carried: false },
+      { id: 's3', type: 'morning_wake', timestamp: utcTs('2026-12-02', '07:00') },
+    ])
+
+    // 2. Solo bedtime + 1 solo waking (20m awake, self-settled) -> 100
+    const nSoloWake = mkNight('2026-12-03', [
+      { id: 'w1', type: 'went_to_room', timestamp: utcTs('2026-12-03', '19:45') },
+      { id: 'w2', type: 'fell_asleep', timestamp: utcTs('2026-12-03', '20:05'), carried: false },
+      { id: 'w3', type: 'woke_up', timestamp: utcTs('2026-12-04', '02:00') },
+      { id: 'w4', type: 'fell_asleep', timestamp: utcTs('2026-12-04', '02:20'), carried: false },
+      { id: 'w5', type: 'morning_wake', timestamp: utcTs('2026-12-04', '07:00') },
+    ])
+
+    // 3a. 0m pre-walk in bed, 15m bedtime walk -> penalty 15m -> score 94
+    const nZeroWaitWalk = mkNight('2026-12-05', [
+      { id: 'z1', type: 'went_to_room', timestamp: utcTs('2026-12-05', '20:00') },
+      { id: 'z2', type: 'carried', timestamp: utcTs('2026-12-05', '20:00'), carried: true },
+      { id: 'z3', type: 'fell_asleep', timestamp: utcTs('2026-12-05', '20:15'), carried: true },
+      { id: 'z4', type: 'morning_wake', timestamp: utcTs('2026-12-06', '07:00') },
+    ])
+
+    // 3b. 45m pre-walk in bed, same 15m bedtime walk -> identical score 94
+    const nLongWaitWalk = mkNight('2026-12-07', [
+      { id: 'l1', type: 'went_to_room', timestamp: utcTs('2026-12-07', '19:15') },
+      { id: 'l2', type: 'carried', timestamp: utcTs('2026-12-07', '20:00'), carried: true },
+      { id: 'l3', type: 'fell_asleep', timestamp: utcTs('2026-12-07', '20:15'), carried: true },
+      { id: 'l4', type: 'morning_wake', timestamp: utcTs('2026-12-08', '07:00') },
+    ])
+
+    // 4. Fallback when firstAsleepCarried=true with 40m in room and no carried event -> capped 10m walk, score 96
+    const nFallbackWalk = mkNight('2026-12-09', [
+      { id: 'f1', type: 'went_to_room', timestamp: utcTs('2026-12-09', '19:30') },
+      { id: 'f2', type: 'fell_asleep', timestamp: utcTs('2026-12-09', '20:10'), carried: true },
+      { id: 'f3', type: 'morning_wake', timestamp: utcTs('2026-12-10', '07:00') },
+    ])
+
+    const cycles = reconstructSleepCycles(
+      [nSoloStraight, nSoloWake, nZeroWaitWalk, nLongWaitWalk, nFallbackWalk],
+      'utc',
+    )
+    const byKey = new Map(cycles.map((c) => [c.dateKey, c]))
+
+    const cSolo = byKey.get('2026-12-01')!
+    expect(cSolo.nightScore).toBe(100)
+    expect(cSolo.nightScoreTier).toBe('great')
+    expect(cSolo.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(60)
+    expect(cSolo.nightScoreBreakdown?.bedtimeWalkMin).toBe(0)
+
+    const cSoloWake = byKey.get('2026-12-03')!
+    expect(cSoloWake.nightScore).toBe(100)
+    expect(cSoloWake.nightScoreBreakdown?.soloWakingCount).toBe(1)
+    expect(cSoloWake.nightScoreBreakdown?.walkedWakingCount).toBe(0)
+
+    const cZeroWait = byKey.get('2026-12-05')!
+    const cLongWait = byKey.get('2026-12-07')!
+    expect(cZeroWait.nightScore).toBe(94)
+    expect(cLongWait.nightScore).toBe(cZeroWait.nightScore)
+    expect(cLongWait.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(45)
+
+    const cFallback = byKey.get('2026-12-09')!
+    expect(cFallback.nightScoreBreakdown?.bedtimeWalkEstimated).toBe(true)
+    expect(cFallback.nightScoreBreakdown?.bedtimeWalkMin).toBe(10)
+    expect(cFallback.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(30)
+    expect(cFallback.nightScore).toBe(96)
+  })
+
+  it('generates live napCapGuidance when morning wake is logged prior to nap end (before nap and during live nap)', () => {
+    const syn = generateSyntheticDays({ nDays: 6, startDateKey: '2026-12-01', seed: 777 })
+    const todayKey = '2026-12-07'
+    const morningWakeTs = utcTs(todayKey, '07:15')
+
+    // Case A: Morning wake logged, no nap started yet
+    const reportBeforeNap = runAnalyticsEngine(
+      {
+        sleepNights: [
+          ...syn.sleepNights,
+          {
+            id: todayKey,
+            nightDateKey: todayKey,
+            moodTags: [],
+            updatedAt: morningWakeTs,
+            events: [{ id: 't_mw', type: 'morning_wake', timestamp: morningWakeTs }],
+          },
+        ],
+        activities: [],
+        moods: [],
+      },
+      { timezone: 'utc', nowMs: utcTs(todayKey, '11:00') },
+    )
+    expect(reportBeforeNap.childSleep.tonightPlan?.mode).toBe('live_no_nap_yet')
+    expect(reportBeforeNap.childSleep.tonightPlan?.recommendedNapCapMin).not.toBeNull()
+    expect(reportBeforeNap.childSleep.tonightPlan?.recommendedNapWakeByTs).toBeNull()
+    expect(reportBeforeNap.childSleep.tonightPlan?.napCapGuidance).toContain('nap today')
+
+    // Case B: Nap currently running (nap_start logged, no nap_end yet)
+    const napStartTs = utcTs(todayKey, '12:50')
+    const reportDuringNap = runAnalyticsEngine(
+      {
+        sleepNights: [
+          ...syn.sleepNights,
+          {
+            id: todayKey,
+            nightDateKey: todayKey,
+            moodTags: [],
+            updatedAt: napStartTs,
+            events: [
+              { id: 't_mw', type: 'morning_wake', timestamp: morningWakeTs },
+              { id: 't_ns', type: 'nap_start', timestamp: napStartTs, carried: false },
+            ],
+          },
+        ],
+        activities: [],
+        moods: [],
+      },
+      { timezone: 'utc', nowMs: utcTs(todayKey, '13:30') },
+    )
+    expect(reportDuringNap.childSleep.tonightPlan?.mode).toBe('live_no_nap_yet')
+    expect(reportDuringNap.childSleep.tonightPlan?.recommendedNapCapMin).not.toBeNull()
+    expect(reportDuringNap.childSleep.tonightPlan?.recommendedNapWakeByTs).not.toBeNull()
+    expect(reportDuringNap.childSleep.tonightPlan?.napCapGuidance).toContain('Nap running')
   })
 })

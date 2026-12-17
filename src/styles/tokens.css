@@ -53,6 +53,7 @@
   --freeze-soft: rgba(42, 100, 120, 0.15);
 
   --danger-solid: #b32d22;
+  --danger-text: #9c241b;
   --danger-soft: rgba(179, 45, 34, 0.11);
 
   /* Typography */
@@ -126,5 +127,6 @@
   --freeze-soft: rgba(99, 173, 196, 0.18);
 
   --danger-solid: #e66a5e;
+  --danger-text: #f08a80;
   --danger-soft: rgba(230, 106, 94, 0.16);
 }
