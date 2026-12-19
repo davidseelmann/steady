@@ -12,7 +12,7 @@ body {
   background-color: var(--bg-studio);
   color: var(--ink-primary);
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -29,9 +29,9 @@ h4 {
 
 h1 {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
 }
 
 h2,
@@ -39,8 +39,8 @@ h3,
 h4 {
   font-family: var(--font-sans);
   font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  letter-spacing: -0.02em;
+  line-height: 1.24;
 }
 
 p {
@@ -56,7 +56,7 @@ select {
   touch-action: manipulation;
 }
 
-/* Prevent iOS Safari auto-zoom on every interactive form control */
+/* Prevent mobile auto-zoom on form controls */
 input,
 textarea,
 select {
@@ -72,11 +72,11 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.42;
+  opacity: 0.38;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--sleep-solid);
   outline-offset: 2px;
 }
 
@@ -100,10 +100,51 @@ button:disabled {
   flex-direction: column;
   overflow-x: clip;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 12px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
 }
 
-@media (min-width: 540px) {
+/* Ambient top wash tuned per active destination */
+.app-shell::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--app-max-width);
+  height: 420px;
+  pointer-events: none;
+  z-index: 0;
+  background: var(--wash-hub);
+  transition: opacity 280ms ease;
+}
+
+.app-shell[data-view='sleep']::before {
+  background: var(--wash-sleep);
+}
+
+.app-shell[data-view='exercise']::before {
+  background: var(--wash-exercise);
+}
+
+.app-shell[data-view='mood']::before {
+  background: var(--wash-mood);
+}
+
+.app-shell[data-view='insights']::before {
+  background: var(--wash-insights);
+}
+
+.app-shell[data-view='settings']::before {
+  background: none;
+}
+
+.app-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 520px) {
   .app-shell {
     border-left: 1px solid var(--rule);
     border-right: 1px solid var(--rule);
@@ -116,7 +157,6 @@ button:disabled {
   flex-direction: column;
 }
 
-.view-container.has-today-dock,
 .view-container.has-sleep-dock {
-  padding-bottom: 70px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
 }

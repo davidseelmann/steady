@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Trash2,
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import type {
   BathTime,
   DaySetting,
@@ -40,11 +35,8 @@ import {
   timestampToTimeInput,
   truncateToMinute,
 } from '../domain/sleepAnalytics'
-import {
-  formatMinutesAsDuration,
-  formatTimestamp24h,
-  type RigorousAnalyticsReport,
-} from '../domain/analytics'
+import type { RigorousAnalyticsReport } from '../domain/analytics'
+import type { DailySleepForecast } from '../domain/dailyForecast'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { BottomSheet } from '../components/loggers/BottomSheet'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
@@ -57,13 +49,15 @@ import {
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
-import { ChildSleepSection } from '../components/insights/ChildSleepSection'
 
 interface SleepViewProps {
   todayKey: string
   sleepNights: SleepNightLog[]
   analytics: SleepAnalyticsReport
   rigorousAnalytics: RigorousAnalyticsReport
+  forecast: DailySleepForecast
+  focusDateKey?: string | null
+  onClearFocusDate?: () => void
   onAddEvent: (input: Omit<SleepEvent, 'id'>) => Promise<unknown>
   onUpdateEvent: (
     eventId: string,
@@ -89,15 +83,15 @@ interface SleepViewProps {
     >,
   ) => Promise<void>
   onLoadSampleSleep: () => Promise<void>
-  onDockVisibleChange?: (visible: boolean) => void
-  onOpenSettings: () => void
+  onOpenSleepInsights: () => void
+  onBack: () => void
 }
 
-type SleepTab = 'timeline' | 'log' | 'analysis'
+type SleepMode = 'log' | 'timeline'
 type FeedFilter = 'all' | 'naps' | 'night'
 
 function getEventToneClass(type: SleepEventType): string {
-  if (type === 'nap_start') return 'restore'
+  if (type === 'nap_start') return 'sleep'
   if (type === 'nap_end') return 'reflect'
   if (type === 'carried' || type === 'carried_end') return 'move'
   if (type === 'fell_asleep') return 'sleep'
@@ -153,19 +147,22 @@ export function SleepView({
   sleepNights,
   analytics,
   rigorousAnalytics,
+  forecast,
+  focusDateKey,
+  onClearFocusDate,
   onAddEvent,
   onUpdateEvent,
   onRemoveEvent,
   onUpdateNightMeta,
   onLoadSampleSleep,
-  onDockVisibleChange,
-  onOpenSettings,
+  onOpenSleepInsights,
+  onBack,
 }: SleepViewProps) {
-  const [activeTab, setActiveTab] = useState<SleepTab>('log')
+  const [activeMode, setActiveMode] = useState<SleepMode>('log')
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
-  const [visibleCount, setVisibleCount] = useState<number>(16)
+  const [visibleCount, setVisibleCount] = useState<number>(18)
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null)
   const [carriedMode, setCarriedMode] = useState<boolean>(false)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -177,13 +174,20 @@ export function SleepView({
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
-    onDockVisibleChange?.(activeTab !== 'analysis')
-  }, [activeTab, onDockVisibleChange])
-
-  useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
     return () => window.clearInterval(id)
   }, [])
+
+  // Handle deep-link from Insights chart tap to a specific night on the Timeline
+  useEffect(() => {
+    if (!focusDateKey) return
+    const targetEndMs = parseLocalDateKey(addDays(focusDateKey, 1)).setHours(12, 0, 0, 0)
+    const diffHrs = Math.round((targetEndMs - Date.now()) / 3_600_000)
+    setShiftHours(Math.min(0, diffHrs))
+    setStateDateKey(focusDateKey)
+    setActiveMode('timeline')
+    onClearFocusDate?.()
+  }, [focusDateKey, onClearFocusDate])
 
   const prevTodayKeyRef = useRef(todayKey)
   useEffect(() => {
@@ -232,37 +236,13 @@ export function SleepView({
     [sleepNights, stateDateKey],
   )
 
-  const liveTargetChip = useMemo(() => {
-    if (rigorousAnalytics.tier === 0) return null
-    const plan = rigorousAnalytics.childSleep.tonightPlan
-    if (plan) {
-      if (plan.mode === 'already_asleep') return null
-      return plan.headline
-    }
-    const sp = rigorousAnalytics.childSleep.sleepPressure
-    if (sp.tonightTarget && !sp.tonightTarget.alreadyAsleep) {
-      return `Room ${formatTimestamp24h(sp.tonightTarget.targetRoomStartTs)}–${formatTimestamp24h(sp.tonightTarget.targetRoomEndTs)}`
-    }
-    if (sp.optimalRoomEntryMin !== null && sp.optimalRoomEntryMax !== null) {
-      return `Aim ${formatMinutesAsDuration(sp.optimalRoomEntryMin)}–${formatMinutesAsDuration(sp.optimalRoomEntryMax)}`
-    }
-    return null
-  }, [rigorousAnalytics])
-
   const cycleByDateKey = useMemo(() => {
     const map = new Map<string, (typeof rigorousAnalytics.cycles)[number]>()
-    for (const c of rigorousAnalytics.cycles) {
-      map.set(c.dateKey, c)
-    }
+    for (const c of rigorousAnalytics.cycles) map.set(c.dateKey, c)
     return map
   }, [rigorousAnalytics.cycles])
 
   const latestScoredNight = rigorousAnalytics.childSleep.nightScore.latestNight
-
-  const openAnalysisTab = () => {
-    setActiveTab('analysis')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
 
   const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
   useEffect(() => {
@@ -281,11 +261,7 @@ export function SleepView({
     } else if (type === 'carried') {
       carried = true
     }
-    await onAddEvent({
-      type,
-      timestamp,
-      carried,
-    })
+    await onAddEvent({ type, timestamp, carried })
     setShiftHours(0)
   }
 
@@ -386,160 +362,169 @@ export function SleepView({
     await onUpdateNightMeta(stateDateKey, { note: trimmed || undefined })
   }
 
-  const handleOpenNightFromChart = (nightDateKey: string) => {
-    const targetEndMs = parseLocalDateKey(addDays(nightDateKey, 1)).setHours(12, 0, 0, 0)
-    const diffHrs = Math.round((targetEndMs - Date.now()) / 3_600_000)
-    setShiftHours(Math.min(0, diffHrs))
-    setStateDateKey(nightDateKey)
-    setActiveTab('timeline')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
   const dayStateRow = (
-    <section className="band-tight" aria-label="Day state summary">
-      <button
-        id="open-day-state-sheet-btn"
-        type="button"
-        className="day-state-row"
-        onClick={() => setDayStateSheetOpen(true)}
-      >
-        <span className="day-state-strip-copy">
-          <span className="day-state-strip-title">
-            Day State · {formatFriendlyDate(stateDateKey, todayKey)}
-          </span>
-          <span className="day-state-strip-summary">
-            {summarizeDayState(currentStateDay)}
-          </span>
+    <button
+      id="open-day-state-sheet-btn"
+      type="button"
+      className="day-state-row"
+      onClick={() => setDayStateSheetOpen(true)}
+    >
+      <span className="day-state-strip-copy">
+        <span className="day-state-strip-title">
+          Day State · {formatFriendlyDate(stateDateKey, todayKey)}
         </span>
-        <ChevronRight size={17} color="var(--ink-muted)" style={{ flexShrink: 0 }} />
-      </button>
-    </section>
-  )
-
-  const liveNurseryStrip = (
-    <div className="live-nursery-strip" aria-label="Live nursery status">
-      <div className="live-nursery-left">
-        <span className={`thumb-status-dot phase-${liveState.phase}`} aria-hidden="true" />
-        <span className="dock-status-text">{liveState.statusLabel}</span>
-      </div>
-      {liveTargetChip && (
-        <div className="live-nursery-right">
-          <button
-            id="sleep-target-cue-btn"
-            type="button"
-            className="nursery-target-btn"
-            onClick={() => {
-              setActiveTab('analysis')
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            }}
-            aria-label={`Tonight's target: ${liveTargetChip}`}
-          >
-            <span className="mono-num">{liveTargetChip}</span>
-            <ChevronRight size={14} style={{ flexShrink: 0 }} />
-          </button>
-        </div>
-      )}
-    </div>
+        <span className="day-state-strip-summary">{summarizeDayState(currentStateDay)}</span>
+      </span>
+      <ChevronRight size={16} className="portal-chevron" />
+    </button>
   )
 
   return (
     <>
-      <HeaderStreak title="Sleep" onOpenSettings={onOpenSettings} />
+      <HeaderStreak
+        title="Baby Sleep"
+        onBack={onBack}
+        rightSlot={
+          <button
+            id="sleep-insights-shortcut-btn"
+            type="button"
+            className="header-text-btn"
+            onClick={onOpenSleepInsights}
+          >
+            Insights
+          </button>
+        }
+      />
 
-      <div className="sleep-subtab-wrap">
-        <div className="seg-track cols-3" role="tablist" aria-label="Sleep section view">
-          <button
-            id="sleep-mode-log"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'log'}
-            className={`seg-btn ${activeTab === 'log' ? 'active' : ''}`}
-            onClick={() => setActiveTab('log')}
-          >
-            Log
-          </button>
-          <button
-            id="sleep-mode-timeline"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'timeline'}
-            className={`seg-btn ${activeTab === 'timeline' ? 'active' : ''}`}
-            onClick={() => setActiveTab('timeline')}
-          >
-            Timeline
-          </button>
-          <button
-            id="sleep-subtab-analysis"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'analysis'}
-            className={`seg-btn ${activeTab === 'analysis' ? 'active' : ''}`}
-            onClick={() => setActiveTab('analysis')}
-          >
-            Analysis
-          </button>
+      <main className="view-container animate-view has-sleep-dock">
+        {/* Adaptive Today Forecast Banner */}
+        <section className="sleep-forecast-stage" aria-label="Live sleep status and forecast">
+          <div className="sleep-live-head">
+            <span className="sleep-live-pill">
+              <span className={`phase-dot phase-${forecast.phase}`} aria-hidden="true" />
+              <span>{liveState.statusLabel}</span>
+            </span>
+            {latestScoredNight && (
+              <button
+                id="sleep-log-score-banner"
+                type="button"
+                className={`score-mini-btn tier-${latestScoredNight.tier}`}
+                onClick={onOpenSleepInsights}
+                aria-label={`Last night score ${latestScoredNight.score} out of 100. Open sleep insights.`}
+              >
+                <span className="mono-num">{latestScoredNight.score}/100</span>
+                <ChevronRight size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="forecast-strip compact">
+            <div className="forecast-col">
+              <span className="forecast-kicker">
+                {forecast.bestNap.status === 'live'
+                  ? 'Wake By'
+                  : forecast.bestNap.status === 'done'
+                    ? 'Today’s Nap'
+                    : 'Best Nap'}
+              </span>
+              <span
+                className={`forecast-time tnum ${
+                  forecast.bestNap.status === 'live' || forecast.bestNap.status === 'upcoming'
+                    ? 'is-gold'
+                    : ''
+                }`}
+              >
+                {forecast.bestNap.windowLabel}
+              </span>
+              <span className="forecast-sub">{forecast.bestNap.detail}</span>
+            </div>
+
+            <span className="forecast-divider" aria-hidden="true" />
+
+            <div className="forecast-col">
+              <span className="forecast-kicker">
+                {forecast.bestBedtime.status === 'asleep'
+                  ? 'Overnight'
+                  : forecast.bestBedtime.status === 'exact'
+                    ? 'Best Bedtime'
+                    : 'Est. Bedtime'}
+              </span>
+              <span
+                className={`forecast-time tnum ${
+                  forecast.bestBedtime.status === 'exact'
+                    ? 'is-gold'
+                    : forecast.bestBedtime.status === 'asleep'
+                      ? 'is-sleep'
+                      : ''
+                }`}
+              >
+                {forecast.bestBedtime.windowLabel}
+              </span>
+              <span className="forecast-sub">{forecast.bestBedtime.detail}</span>
+            </div>
+          </div>
+
+          {forecast.dayProgress.dayOutlook && (
+            <p className={`forecast-outlook tone-${forecast.dayProgress.tone} compact`}>
+              {forecast.dayProgress.dayOutlook}
+            </p>
+          )}
+        </section>
+
+        {/* Clean 2-Mode Switcher */}
+        <div className="subtab-bar">
+          <div className="seg-track cols-2" role="tablist" aria-label="Sleep view mode">
+            <button
+              id="sleep-mode-log"
+              type="button"
+              role="tab"
+              aria-selected={activeMode === 'log'}
+              className={`seg-btn ${activeMode === 'log' ? 'active' : ''}`}
+              onClick={() => setActiveMode('log')}
+            >
+              Log
+            </button>
+            <button
+              id="sleep-mode-timeline"
+              type="button"
+              role="tab"
+              aria-selected={activeMode === 'timeline'}
+              className={`seg-btn ${activeMode === 'timeline' ? 'active' : ''}`}
+              onClick={() => setActiveMode('timeline')}
+            >
+              Timeline
+            </button>
+          </div>
         </div>
-      </div>
 
-      <main className={`view-container animate-view ${activeTab !== 'analysis' ? 'has-sleep-dock' : ''}`}>
-        {activeTab === 'timeline' && (
-          <>
-            {liveNurseryStrip}
-            <DayNightRibbon
-              allSortedEvents={allSortedEvents}
-              flow={continuousFlow}
-              analytics={analytics}
-              cycles={rigorousAnalytics.cycles}
-              windowHours={windowHours}
-              onChangeWindowHours={setWindowHours}
-              shiftHours={shiftHours}
-              onChangeShiftHours={setShiftHours}
-              nowMs={nowMs}
-              onSelectBlock={setSelectedBlock}
-              onSelectPointEvent={handleEditEvent}
-              onOpenAnalysis={openAnalysisTab}
-              onLoadSampleSleep={onLoadSampleSleep}
-              dayStateSlot={dayStateRow}
-            />
-          </>
+        {activeMode === 'timeline' && (
+          <DayNightRibbon
+            allSortedEvents={allSortedEvents}
+            flow={continuousFlow}
+            analytics={analytics}
+            cycles={rigorousAnalytics.cycles}
+            windowHours={windowHours}
+            onChangeWindowHours={setWindowHours}
+            shiftHours={shiftHours}
+            onChangeShiftHours={setShiftHours}
+            nowMs={nowMs}
+            onSelectBlock={setSelectedBlock}
+            onSelectPointEvent={handleEditEvent}
+            onOpenAnalysis={onOpenSleepInsights}
+            onLoadSampleSleep={onLoadSampleSleep}
+            dayStateSlot={<section className="band-tight">{dayStateRow}</section>}
+          />
         )}
 
-        {activeTab === 'log' && (
+        {activeMode === 'log' && (
           <>
-            {liveNurseryStrip}
-            {dayStateRow}
-            {latestScoredNight && (
-              <section className="band-tight" aria-label="Latest night score">
-                <button
-                  id="sleep-log-score-banner"
-                  type="button"
-                  className="log-score-banner"
-                  onClick={openAnalysisTab}
-                >
-                  <span className="log-score-banner-left">
-                    <span className={`divider-score-pill tier-${latestScoredNight.tier} mono-num`}>
-                      {latestScoredNight.score}/100
-                    </span>
-                    <span className="log-score-banner-copy">
-                      <span className="log-score-banner-title">
-                        Last night · {formatFriendlyDate(latestScoredNight.dateKey, todayKey)}
-                      </span>
-                      <span className="log-score-banner-sub">
-                        {latestScoredNight.breakdown.bedtimeWalkMin}m bed walk ·{' '}
-                        {latestScoredNight.breakdown.walkedWakingCount} walked wake
-                        {latestScoredNight.breakdown.walkedWakingCount === 1 ? '' : 's'}
-                      </span>
-                    </span>
-                  </span>
-                  <span className="log-score-banner-cta">
-                    Maximize <ChevronRight size={14} aria-hidden="true" />
-                  </span>
-                </button>
-              </section>
-            )}
+            <section className="band-tight" aria-label="Day state summary">
+              {dayStateRow}
+            </section>
+
             <section className="band" aria-label="Sleep log feed">
               {allSortedEvents.length > 0 && (
-                <div className="seg-track cols-3" style={{ marginBottom: 10 }}>
+                <div className="feed-filter-row" role="group" aria-label="Filter sleep events">
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -550,7 +535,7 @@ export function SleepView({
                     <button
                       key={f.id}
                       type="button"
-                      className={`seg-btn ${feedFilter === f.id ? 'active' : ''}`}
+                      className={`filter-pill ${feedFilter === f.id ? 'active' : ''}`}
                       onClick={() => setFeedFilter(f.id)}
                     >
                       {f.label}
@@ -563,7 +548,7 @@ export function SleepView({
                 <div className="empty-state">
                   <p className="empty-state-text">
                     {allSortedEvents.length === 0
-                      ? 'No sleep events yet. Use the thumb dock below whenever she naps, goes to room, falls asleep, or wakes.'
+                      ? 'No sleep events yet. Use the dock below whenever she naps, goes to room, falls asleep, or wakes.'
                       : 'No matching events in this filter.'}
                   </p>
                   {allSortedEvents.length === 0 && (
@@ -617,7 +602,7 @@ export function SleepView({
                                 <button
                                   type="button"
                                   className={`divider-score-pill tier-${dividerCycle.nightScoreTier} mono-num`}
-                                  onClick={openAnalysisTab}
+                                  onClick={onOpenSleepInsights}
                                   aria-label={`Night Score ${dividerCycle.nightScore} out of 100`}
                                 >
                                   Night {dividerCycle.nightScore}
@@ -653,9 +638,7 @@ export function SleepView({
                               </div>
                             </div>
 
-                            <span
-                              className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}
-                            >
+                            <span className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}>
                               {formatTime24h(ev.timestamp)}
                             </span>
                           </button>
@@ -698,48 +681,42 @@ export function SleepView({
                                 {methodTarget ? (
                                   <div
                                     className="seg-track cols-2 inline-compact"
-                                    style={{ width: 176 }}
+                                    style={{ width: 164 }}
                                     role="group"
                                     aria-label="Settling method"
                                   >
                                     <button
                                       type="button"
                                       className={`seg-btn ${!methodTarget.carried ? 'active-good' : ''}`}
-                                      onClick={() =>
-                                        handleSetEventCarried(methodTarget.id, false)
-                                      }
+                                      onClick={() => handleSetEventCarried(methodTarget.id, false)}
                                     >
                                       Solo
                                     </button>
                                     <button
                                       type="button"
                                       className={`seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
-                                      onClick={() =>
-                                        handleSetEventCarried(methodTarget.id, true)
-                                      }
+                                      onClick={() => handleSetEventCarried(methodTarget.id, true)}
                                     >
                                       Walked
                                     </button>
                                   </div>
                                 ) : null}
 
-                                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
                                   <button
                                     type="button"
                                     className="row-action-btn"
                                     onClick={() => handleEditEvent(ev)}
-                                    aria-label={`Edit details for ${SLEEP_EVENT_META[ev.type].label}`}
                                   >
-                                    <Pencil size={14} />
+                                    <Pencil size={13} />
                                     <span>Edit</span>
                                   </button>
                                   <button
                                     type="button"
                                     className="row-action-btn danger"
                                     onClick={() => onRemoveEvent(ev.id)}
-                                    aria-label={`Remove ${SLEEP_EVENT_META[ev.type].label}`}
                                   >
-                                    <Trash2 size={14} />
+                                    <Trash2 size={13} />
                                     <span>Delete</span>
                                   </button>
                                 </div>
@@ -755,7 +732,7 @@ export function SleepView({
                     <button
                       type="button"
                       className="secondary-btn"
-                      style={{ marginTop: 12, width: '100%' }}
+                      style={{ marginTop: 14, width: '100%' }}
                       onClick={() => setVisibleCount((c) => c + 20)}
                     >
                       Show older ({filteredFeedEvents.length - visibleCount} more)
@@ -766,66 +743,16 @@ export function SleepView({
             </section>
           </>
         )}
-
-        {activeTab === 'analysis' && (
-          <>
-            {rigorousAnalytics.childSleep.totalCycles === 0 ? (
-              <section className="band" aria-label="Sleep analysis empty state">
-                <div className="empty-state">
-                  <span className="section-kicker tnum">0 / 5 nights</span>
-                  <h2 className="empty-state-title">Sleep patterns unlock after 5 nights</h2>
-                  <p className="empty-state-text">
-                    Keep logging naps, bedtime, night wakings, and morning wakes to see her best bedtime window, waiting vs. carrying time, and daily sleep totals.
-                  </p>
-                  <button
-                    id="optimizer-load-sample-btn"
-                    type="button"
-                    className="secondary-btn"
-                    onClick={onLoadSampleSleep}
-                  >
-                    Load 14 Sample Days
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <>
-                {rigorousAnalytics.completeSleepCycles < 5 && (
-                  <section className="band-tight" aria-label="Sleep baseline progress">
-                    <div className="tier0-banner">
-                      <div className="tier0-banner-head">
-                        <span className="section-kicker">Collecting baseline</span>
-                        <span className="mono-num tier0-count">
-                          {rigorousAnalytics.completeSleepCycles}/5 nights
-                        </span>
-                      </div>
-                      <p className="tier0-banner-text">
-                        Charts and averages are live below. Personalized recommendations activate at 5 nights.
-                      </p>
-                    </div>
-                  </section>
-                )}
-
-                <ChildSleepSection
-                  report={rigorousAnalytics}
-                  todayKey={todayKey}
-                  onSelectNight={handleOpenNightFromChart}
-                />
-              </>
-            )}
-          </>
-        )}
       </main>
 
-      {activeTab !== 'analysis' && (
-        <OneThumbSleepDock
-          liveState={liveState}
-          nowMs={nowMs}
-          carriedMode={carriedMode}
-          onSetCarriedMode={setCarriedMode}
-          onQuickLog={handleDockQuickLog}
-          onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
-        />
-      )}
+      <OneThumbSleepDock
+        liveState={liveState}
+        nowMs={nowMs}
+        carriedMode={carriedMode}
+        onSetCarriedMode={setCarriedMode}
+        onQuickLog={handleDockQuickLog}
+        onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
+      />
 
       <BottomSheet
         isOpen={dayStateSheetOpen}
@@ -844,7 +771,7 @@ export function SleepView({
             >
               <ChevronLeft size={18} />
             </button>
-            <strong style={{ fontSize: '0.92rem' }}>
+            <strong style={{ fontSize: '0.9rem' }}>
               {formatDividerDate(stateDateKey, todayKey)}
             </strong>
             <button
@@ -874,7 +801,7 @@ export function SleepView({
         <div className="pref-list">
           <div className="pref-row">
             <span className="pref-row-label">Health</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Health status">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
               <button
                 id="day-state-not-sick"
                 type="button"
@@ -896,7 +823,7 @@ export function SleepView({
 
           <div className="pref-row">
             <span className="pref-row-label">Setting</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Daycare or home">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
               {DAY_SETTING_OPTIONS.map((opt) => {
                 const active = currentStateDay?.daySetting === opt.id
                 return (
@@ -916,7 +843,7 @@ export function SleepView({
 
           <div className="pref-row">
             <span className="pref-row-label">Outdoors</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Active or outdoors">
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
               <button
                 type="button"
                 className={`seg-btn ${currentStateDay?.activeDay === false ? 'active-accent' : ''}`}
@@ -936,15 +863,11 @@ export function SleepView({
 
           <div className="pref-row pref-row-stack">
             <span className="pref-row-label">Dinner</span>
-            <div className="seg-track cols-3" role="group" aria-label="Dinner intake">
+            <div className="seg-track cols-3">
               {DINNER_INTAKE_OPTIONS.map((opt) => {
                 const active = currentStateDay?.dinnerIntake === opt.id
                 const activeClass =
-                  opt.id === 'well'
-                    ? 'active-good'
-                    : opt.id === 'little'
-                      ? 'active-alert'
-                      : 'active-accent'
+                  opt.id === 'well' ? 'active-good' : opt.id === 'little' ? 'active-alert' : 'active-accent'
                 return (
                   <button
                     key={opt.id}
@@ -962,7 +885,7 @@ export function SleepView({
 
           <div className="pref-row pref-row-stack">
             <span className="pref-row-label">Bath</span>
-            <div className="seg-track cols-3" role="group" aria-label="Bath timing">
+            <div className="seg-track cols-3">
               {BATH_TIME_OPTIONS.map((opt) => {
                 const active = resolveBathTime(currentStateDay) === opt.id
                 return (

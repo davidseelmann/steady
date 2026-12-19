@@ -390,7 +390,7 @@ export function DayNightRibbon({
             <span className="section-kicker">
               {windowHours}h to {endDateLabel}
               {shiftHours === 0 && avg7dTotalMin !== null
-                ? ` · 7d ${formatSleepDuration(avg7dTotalMin)}`
+                ? ` · avg ${formatSleepDuration(avg7dTotalMin)}`
                 : ''}
             </span>
             {windowScoreCycle && onOpenAnalysis && (
@@ -400,7 +400,7 @@ export function DayNightRibbon({
                 onClick={onOpenAnalysis}
                 aria-label={`Night Score ${windowScoreCycle.nightScore} out of 100`}
               >
-                Score {windowScoreCycle.nightScore}
+                Night {windowScoreCycle.nightScore}
               </button>
             )}
             {shiftHours < 0 && (
@@ -435,7 +435,7 @@ export function DayNightRibbon({
             <button
               type="button"
               className="step-square-btn tnum"
-              style={{ fontSize: '0.8125rem', fontWeight: 700 }}
+              style={{ fontSize: '0.8rem', fontWeight: 600 }}
               onClick={() => onChangeWindowHours(windowHours === 24 ? 48 : 24)}
               aria-label={`Switch to ${windowHours === 24 ? 48 : 24} hour span`}
             >
@@ -461,7 +461,7 @@ export function DayNightRibbon({
         ) : (
           <>
             {shiftHours === 0 && (
-              <div className="sleep-vtimeline-now-bar" aria-hidden="true">
+              <div className="sleep-vtimeline-now-header" aria-hidden="true">
                 <span className="sleep-vtimeline-now-pill mono-num">
                   Now · {formatTime24h(normNowMs)}
                 </span>

@@ -1,26 +1,33 @@
-import { ArrowLeft, Flame, Settings, Shield } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronLeft, Flame, Settings, Shield } from 'lucide-react'
 import type { StreakSummary } from '../../types/wellness'
 
 interface HeaderStreakProps {
   title: string
   userName?: string
+  eyebrow?: string
   showGreeting?: boolean
   showStreak?: boolean
   streak?: StreakSummary
+  rightSlot?: ReactNode
   onStreakClick?: () => void
   onOpenSettings?: () => void
   onBack?: () => void
+  backLabel?: string
 }
 
 export function HeaderStreak({
   title,
   userName,
+  eyebrow: eyebrowProp,
   showGreeting = false,
   showStreak = false,
   streak,
+  rightSlot,
   onStreakClick,
   onOpenSettings,
   onBack,
+  backLabel = 'Home',
 }: HeaderStreakProps) {
   const todayFormatted = new Date().toLocaleDateString(undefined, {
     weekday: 'short',
@@ -28,9 +35,9 @@ export function HeaderStreak({
     day: 'numeric',
   })
 
-  const eyebrow = showGreeting
-    ? `${todayFormatted}${userName ? ` · ${userName}` : ''}`
-    : undefined
+  const eyebrow =
+    eyebrowProp ??
+    (showGreeting ? `${todayFormatted}${userName ? ` · ${userName}` : ''}` : undefined)
 
   const streakContent = streak ? (
     <>
@@ -38,12 +45,12 @@ export function HeaderStreak({
         id="streak-counter-pill"
         className={`streak-metric ${streak.currentStreak > 0 ? 'is-active' : ''}`}
       >
-        <Flame size={15} strokeWidth={2.2} />
+        <Flame size={13} strokeWidth={2.2} />
         <span className="tnum">{streak.currentStreak}d</span>
       </span>
 
       <span id="freeze-shield-pill" className="streak-metric is-freeze">
-        <Shield size={14} strokeWidth={2.1} />
+        <Shield size={12} strokeWidth={2.1} />
         <span className="tnum">{streak.freezesAvailable}</span>
       </span>
     </>
@@ -52,24 +59,30 @@ export function HeaderStreak({
   return (
     <header className="top-header">
       <div className="header-left-cluster">
-        {onBack && (
+        {onBack ? (
           <button
             id="header-back-btn"
             type="button"
-            className="icon-ghost-btn"
+            className="header-back-btn"
             onClick={onBack}
-            aria-label="Back"
+            aria-label={`Back to ${backLabel}`}
           >
-            <ArrowLeft size={20} />
+            <ChevronLeft size={20} strokeWidth={2.2} />
+            <span>{backLabel}</span>
           </button>
+        ) : (
+          <div className="brand-greeting">
+            {eyebrow && <span className="brand-eyebrow">{eyebrow}</span>}
+            <h1 className="page-title">{title}</h1>
+          </div>
         )}
-        <div className="brand-greeting">
-          {eyebrow && <span className="brand-eyebrow">{eyebrow}</span>}
-          <h1 className="page-title">{title}</h1>
-        </div>
       </div>
 
+      {onBack && <h1 className="header-center-title">{title}</h1>}
+
       <div className="header-right">
+        {rightSlot}
+
         {showStreak &&
           streak &&
           (onStreakClick ? (
@@ -78,11 +91,6 @@ export function HeaderStreak({
               className="streak-inline-btn"
               onClick={onStreakClick}
               aria-label={`${streak.currentStreak}-day streak, ${streak.freezesAvailable} freeze shields`}
-              title={
-                streak.activeToday
-                  ? `${streak.currentStreak}-day streak — active today`
-                  : `${streak.currentStreak}-day streak — log today to extend`
-              }
             >
               {streakContent}
             </button>
@@ -90,11 +98,6 @@ export function HeaderStreak({
             <div
               className="streak-inline"
               aria-label={`${streak.currentStreak}-day streak, ${streak.freezesAvailable} freeze shields`}
-              title={
-                streak.activeToday
-                  ? `${streak.currentStreak}-day streak — active today`
-                  : `${streak.currentStreak}-day streak — log today to extend`
-              }
             >
               {streakContent}
             </div>
@@ -104,11 +107,11 @@ export function HeaderStreak({
           <button
             id="nav-tab-settings"
             type="button"
-            className="icon-ghost-btn"
+            className="icon-circle-btn"
             onClick={onOpenSettings}
             aria-label="Open settings"
           >
-            <Settings size={20} strokeWidth={1.9} />
+            <Settings size={18} strokeWidth={1.85} />
           </button>
         )}
       </div>

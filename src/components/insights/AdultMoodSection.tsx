@@ -112,8 +112,7 @@ export function AdultMoodSection({
               ? `${baselines.morningToEveningEnergyDelta >= 0 ? '+' : ''}${baselines.morningToEveningEnergyDelta.toFixed(2)}`
               : '—'}
           </span>
-          <span className="metric-lbl">AM &rarr; PM</span>
-          <span className="metric-sub">energy</span>
+          <span className="metric-lbl">Energy Δ</span>
         </div>
         <div className="metric-cell">
           <span className="metric-val">{baselines.multiCheckinDays}</span>
@@ -130,8 +129,8 @@ export function AdultMoodSection({
       {tagFixedEffects.length > 0 && (
         <div className="subpanel-block">
           <div className="section-header">
-            <h3 className="section-kicker">How Tags Affect Your Mood &amp; Energy</h3>
-            <span className="section-meta">Same-day shifts</span>
+            <h3 className="section-kicker">Tag Shifts</h3>
+            <span className="section-meta">Same-day</span>
           </div>
           <p className="chart-caption">
             Compares check-ins with each tag against your other check-ins on the same day.

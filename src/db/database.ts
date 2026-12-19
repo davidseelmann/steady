@@ -12,7 +12,7 @@ const STORE_SETTINGS = 'settings'
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   id: 'singleton',
   userName: '',
-  theme: 'system',
+  theme: 'dark',
   customPresets: [],
   manualFreezeDates: [],
   demoSeeded: false,

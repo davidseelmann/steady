@@ -1,94 +1,55 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import type { ConfidenceLevel, InsightCard as InsightCardType } from '../../domain/analytics'
+import type { InsightCard } from '../../domain/analytics'
 
-interface InsightCardProps {
-  card: InsightCardType
+interface InsightCardViewProps {
+  card: InsightCard
   compact?: boolean
 }
 
-function confidenceLabel(c: ConfidenceLevel): string {
-  if (c === 'high') return 'Strong pattern'
-  if (c === 'moderate') return 'Clear pattern'
-  return 'Early clue'
+function confidenceLabel(conf: InsightCard['confidence']): string {
+  switch (conf) {
+    case 'high':
+      return 'Strong'
+    case 'moderate':
+      return 'Promising'
+    case 'early':
+      return 'Early'
+  }
 }
 
-function formatPDisplay(p: number | null, method: 'exact' | 'mc' | 'none'): string {
-  if (p === null || method === 'none') return 'n/a'
-  const tag = method === 'exact' ? 'exact perm' : 'MC perm'
-  if (p < 0.001) return `< 0.001 (${tag})`
-  return `${p.toFixed(3)} (${tag})`
-}
-
-export function InsightCardView({ card, compact = false }: InsightCardProps) {
-  const [mathOpen, setMathOpen] = useState(false)
-
-  const toneClass =
-    card.effectDirection === 'positive'
-      ? 'positive'
-      : card.effectDirection === 'negative'
-        ? 'negative'
-        : 'neutral'
+export function InsightCardView({ card, compact = false }: InsightCardViewProps) {
+  const [expanded, setExpanded] = useState(false)
 
   return (
-    <article className={`insight-card ${compact ? 'is-compact' : ''}`}>
-      <div className="insight-card-meta-row">
-        <div className="insight-badges-left">
-          <span className={`confidence-badge ${card.confidence}`}>
-            {confidenceLabel(card.confidence)}
+    <article className={`accordion-row insight-row ${compact ? 'is-compact' : ''}`}>
+      <button
+        type="button"
+        className="accordion-head"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        <span className="accordion-title-stack">
+          <span className="accordion-title">{card.headline}</span>
+          <span className="accordion-sub">
+            {confidenceLabel(card.confidence)} · {card.sampleLabel}
           </span>
-          <span className="insight-sample-pill mono-num">{card.sampleLabel}</span>
-        </div>
-        <span className="insight-lag-pill">{card.directionLag}</span>
-      </div>
+        </span>
+        <span className="accordion-right">
+          <span className={`impact-tag tone-${card.effectDirection} mono-num`}>
+            {card.effectLabel}
+          </span>
+          {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </span>
+      </button>
 
-      <div className="insight-card-head">
-        <h3 className="insight-card-title">{card.headline}</h3>
-        <span className={`delta-readout ${toneClass}`}>{card.effectLabel}</span>
-      </div>
-
-      <p className="insight-card-summary">{card.summary}</p>
-
-      <div className="insight-card-footer">
-        <button
-          type="button"
-          className="math-toggle-btn"
-          aria-expanded={mathOpen}
-          onClick={() => setMathOpen((v) => !v)}
-        >
-          <span>Details &amp; stats</span>
-          {mathOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-        </button>
-      </div>
-
-      {mathOpen && (
-        <div className="math-drawer">
-          <div className="math-row">
-            <span className="math-key">Test</span>
-            <span className="math-val">{card.math.testName}</span>
+      {expanded && (
+        <div className="accordion-body">
+          <p>{card.summary}</p>
+          <div className="accordion-proof mono-num">
+            <span>{card.math.testName}</span>
+            {card.math.pValue !== null && <span>p = {card.math.pValue.toFixed(3)}</span>}
           </div>
-          <div className="math-row">
-            <span className="math-key">Statistic</span>
-            <span className="math-val mono-num">{card.math.statisticLabel}</span>
-          </div>
-          <div className="math-row">
-            <span className="math-key">p-value</span>
-            <span className="math-val mono-num">
-              {formatPDisplay(card.math.pValue, card.math.pMethod)}
-              {card.math.fdrQValue !== null && card.math.fdrQValue !== undefined
-                ? ` · BH q=${card.math.fdrQValue.toFixed(3)}`
-                : ''}
-            </span>
-          </div>
-          <div className="math-row">
-            <span className="math-key">CI</span>
-            <span className="math-val mono-num">{card.math.ciLabel}</span>
-          </div>
-          <div className="math-row">
-            <span className="math-key">Effect</span>
-            <span className="math-val">{card.math.effectFormula}</span>
-          </div>
-          <div className="math-caveat">{card.math.caveat}</div>
         </div>
       )}
     </article>

@@ -1,132 +1,159 @@
 :root {
-  /* Warm Field Paper & Terracotta Ink — Light */
-  --bg-studio: #ece8df;
-  --bg-canvas: #f7f5f0;
-  --bg-subtle: #efece4;
-  --bg-subtle-hover: #e5e0d5;
-  --bg-elevated: #fcfbf8;
-  --bg-sheet-backdrop: rgba(20, 18, 15, 0.46);
+  /* Obsidian Atelier — OLED-Native Apple Dark Default (Zero Purple) */
+  color-scheme: dark;
 
-  /* Ink Hierarchy (WCAG AA+ >= 5.0:1 on #F7F5F0) */
-  --ink-primary: #1a1917;
-  --ink-secondary: #524f48;
-  --ink-muted: #6e6a61;
-  --ink-inverse: #fcfbf8;
+  --bg-studio: #020305;
+  --bg-canvas: #060709;
+  --bg-field: #0e1014;
+  --bg-subtle: #12151b;
+  --bg-subtle-hover: #1a1e26;
+  --bg-elevated: #15181e;
+  --bg-control: #1e222b;
+  --bg-glass: rgba(14, 16, 20, 0.72);
+  --bg-glass-strong: rgba(12, 14, 18, 0.86);
+  --bg-sheet: rgba(18, 21, 27, 0.94);
+  --bg-sheet-backdrop: rgba(0, 0, 0, 0.68);
 
-  /* Hairlines & Subtle Elevation */
-  --rule: rgba(26, 25, 23, 0.09);
-  --rule-strong: rgba(26, 25, 23, 0.17);
-  --shadow-bar: 0 -2px 16px rgba(26, 25, 23, 0.06);
-  --shadow-elevated: 0 -10px 36px rgba(26, 25, 23, 0.16);
-  --shadow-toast: 0 8px 24px rgba(26, 25, 23, 0.22);
+  /* Ink Hierarchy */
+  --ink-primary: #f5f7fa;
+  --ink-secondary: #9aa3b2;
+  --ink-muted: #636c7c;
+  --ink-inverse: #060709;
 
-  /* Functional Accent (Kiln Terracotta — 5.54:1 w/ #FFFFFF) */
-  --accent: #b54323;
-  --accent-hover: #99361a;
-  --accent-ink: #ffffff;
-  --accent-text: #9e381b;
-  --accent-soft: rgba(181, 67, 35, 0.11);
+  /* Specular Hairlines & Subtle Elevation */
+  --rule: rgba(255, 255, 255, 0.075);
+  --rule-strong: rgba(255, 255, 255, 0.14);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-bar: 0 10px 32px rgba(0, 0, 0, 0.55);
+  --shadow-elevated: 0 -16px 48px rgba(0, 0, 0, 0.72);
+  --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.65);
 
-  /* Semantic Data Tones */
-  --move-solid: #b54323;
-  --move-text: #943419;
-  --move-soft: rgba(181, 67, 35, 0.11);
-  --move-track: rgba(181, 67, 35, 0.22);
+  /* Primary Luminous Accent (Apple Crisp Ice-White on Obsidian) */
+  --accent: #f5f7fa;
+  --accent-hover: #ffffff;
+  --accent-ink: #060709;
+  --accent-text: #f5f7fa;
+  --accent-soft: rgba(245, 247, 250, 0.12);
 
-  --restore-solid: #2d6a4f;
-  --restore-text: #20523c;
-  --restore-soft: rgba(45, 106, 79, 0.11);
-  --restore-track: rgba(45, 106, 79, 0.22);
+  /* Semantic Natural Accents — Zero Purple */
+  --sleep-solid: #64a8ff;
+  --sleep-text: #8cc0ff;
+  --sleep-soft: rgba(100, 168, 255, 0.14);
+  --sleep-track: rgba(100, 168, 255, 0.24);
 
-  --reflect-solid: #9a6314;
-  --reflect-text: #7a4c0b;
-  --reflect-soft: rgba(154, 99, 20, 0.12);
-  --reflect-track: rgba(154, 99, 20, 0.22);
+  --reflect-solid: #f2b45a;
+  --reflect-text: #f7cb88;
+  --reflect-soft: rgba(242, 180, 90, 0.14);
+  --reflect-track: rgba(242, 180, 90, 0.24);
 
-  --sleep-solid: #26466d;
-  --sleep-text: #1b3554;
-  --sleep-soft: rgba(38, 70, 109, 0.11);
-  --sleep-track: rgba(38, 70, 109, 0.22);
+  --move-solid: #ff6b4a;
+  --move-text: #ff957c;
+  --move-soft: rgba(255, 107, 74, 0.14);
+  --move-track: rgba(255, 107, 74, 0.24);
 
-  --freeze-solid: #2a6478;
-  --freeze-text: #1f4e5f;
-  --freeze-soft: rgba(42, 100, 120, 0.15);
+  --restore-solid: #4ad295;
+  --restore-text: #7ce3b4;
+  --restore-soft: rgba(74, 210, 149, 0.14);
+  --restore-track: rgba(74, 210, 149, 0.24);
 
-  --danger-solid: #b32d22;
-  --danger-text: #9c241b;
-  --danger-soft: rgba(179, 45, 34, 0.11);
+  --freeze-solid: #5ec2d8;
+  --freeze-text: #96dce9;
+  --freeze-soft: rgba(94, 194, 216, 0.15);
+
+  --danger-solid: #f06464;
+  --danger-text: #f79494;
+  --danger-soft: rgba(240, 100, 100, 0.14);
+
+  /* Ambient Radial Washes */
+  --wash-hub: radial-gradient(120% 56% at 50% -10%, rgba(100, 168, 255, 0.14), rgba(242, 180, 90, 0.04) 48%, transparent 78%);
+  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(100, 168, 255, 0.18), transparent 74%);
+  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(255, 107, 74, 0.15), transparent 74%);
+  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(74, 210, 149, 0.14), transparent 74%);
+  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(242, 180, 90, 0.12), rgba(100, 168, 255, 0.06) 45%, transparent 76%);
 
   /* Typography */
-  --font-display: 'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Crisp Geometric Radii */
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  /* Apple Continuous Radii */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
   --radius-pill: 999px;
 
-  /* Mobile Ergonomics & Spacing Rhythm */
-  --gutter: 16px;
+  /* Mobile Ergonomics */
+  --gutter: 18px;
   --tap-min: 44px;
-  --app-max-width: 480px;
-  --bottom-nav-height: 58px;
+  --app-max-width: 460px;
 }
 
-[data-theme='dark'] {
-  /* 2 AM Warm Obsidian & Ember — Dark (Zero Purple) */
-  --bg-studio: #0a0908;
-  --bg-canvas: #121110;
-  --bg-subtle: #1d1b19;
-  --bg-subtle-hover: #272421;
-  --bg-elevated: #181715;
-  --bg-sheet-backdrop: rgba(6, 5, 4, 0.78);
+[data-theme='light'] {
+  color-scheme: light;
 
-  --ink-primary: #f2efe9;
-  --ink-secondary: #b5b0a6;
-  --ink-muted: #8f8a80;
-  --ink-inverse: #121110;
+  --bg-studio: #e7e9ee;
+  --bg-canvas: #f5f6f8;
+  --bg-field: #eceef2;
+  --bg-subtle: #eaecef;
+  --bg-subtle-hover: #dfe3e9;
+  --bg-elevated: #ffffff;
+  --bg-control: #e4e7ed;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --bg-glass-strong: rgba(245, 246, 248, 0.88);
+  --bg-sheet: rgba(255, 255, 255, 0.96);
+  --bg-sheet-backdrop: rgba(15, 19, 28, 0.36);
 
-  --rule: rgba(242, 239, 233, 0.09);
-  --rule-strong: rgba(242, 239, 233, 0.18);
-  --shadow-bar: 0 -2px 20px rgba(0, 0, 0, 0.48);
-  --shadow-elevated: 0 -12px 42px rgba(0, 0, 0, 0.7);
-  --shadow-toast: 0 8px 28px rgba(0, 0, 0, 0.65);
+  --ink-primary: #111318;
+  --ink-secondary: #515866;
+  --ink-muted: #727a88;
+  --ink-inverse: #f5f7fa;
 
-  --accent: #e06b47;
-  --accent-hover: #ec7f5d;
-  --accent-ink: #121110;
-  --accent-text: #f08a68;
-  --accent-soft: rgba(224, 107, 71, 0.16);
+  --rule: rgba(17, 19, 24, 0.08);
+  --rule-strong: rgba(17, 19, 24, 0.16);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --shadow-bar: 0 8px 24px rgba(17, 19, 24, 0.1);
+  --shadow-elevated: 0 -12px 36px rgba(17, 19, 24, 0.14);
+  --shadow-toast: 0 10px 24px rgba(17, 19, 24, 0.18);
 
-  --move-solid: #c95634;
-  --move-text: #f29172;
-  --move-soft: rgba(224, 107, 71, 0.16);
-  --move-track: rgba(224, 107, 71, 0.26);
+  --accent: #111318;
+  --accent-hover: #242934;
+  --accent-ink: #ffffff;
+  --accent-text: #111318;
+  --accent-soft: rgba(17, 19, 24, 0.08);
 
-  --restore-solid: #378362;
-  --restore-text: #74c69d;
-  --restore-soft: rgba(78, 168, 126, 0.16);
-  --restore-track: rgba(78, 168, 126, 0.26);
+  --sleep-solid: #1f74df;
+  --sleep-text: #1659ad;
+  --sleep-soft: rgba(31, 116, 223, 0.11);
+  --sleep-track: rgba(31, 116, 223, 0.22);
 
-  --reflect-solid: #c48728;
-  --reflect-text: #ebb965;
-  --reflect-soft: rgba(217, 155, 56, 0.16);
-  --reflect-track: rgba(217, 155, 56, 0.26);
+  --reflect-solid: #b77416;
+  --reflect-text: #8d580d;
+  --reflect-soft: rgba(183, 116, 22, 0.12);
+  --reflect-track: rgba(183, 116, 22, 0.22);
 
-  --sleep-solid: #2c507a;
-  --sleep-text: #8eb8ea;
-  --sleep-soft: rgba(70, 115, 168, 0.18);
-  --sleep-track: rgba(70, 115, 168, 0.28);
+  --move-solid: #d9482a;
+  --move-text: #ad351c;
+  --move-soft: rgba(217, 72, 42, 0.11);
+  --move-track: rgba(217, 72, 42, 0.22);
 
-  --freeze-solid: #5ba9c2;
-  --freeze-text: #9ad4e6;
-  --freeze-soft: rgba(99, 173, 196, 0.18);
+  --restore-solid: #1f8a5b;
+  --restore-text: #166a45;
+  --restore-soft: rgba(31, 138, 91, 0.11);
+  --restore-track: rgba(31, 138, 91, 0.22);
 
-  --danger-solid: #e66a5e;
-  --danger-text: #f08a80;
-  --danger-soft: rgba(230, 106, 94, 0.16);
+  --freeze-solid: #1d7e96;
+  --freeze-text: #145e70;
+  --freeze-soft: rgba(29, 126, 150, 0.12);
+
+  --danger-solid: #c93737;
+  --danger-text: #a12626;
+  --danger-soft: rgba(201, 55, 55, 0.11);
+
+  --wash-hub: radial-gradient(120% 56% at 50% -10%, rgba(31, 116, 223, 0.09), rgba(183, 116, 22, 0.03) 48%, transparent 78%);
+  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(31, 116, 223, 0.11), transparent 74%);
+  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(217, 72, 42, 0.09), transparent 74%);
+  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(31, 138, 91, 0.09), transparent 74%);
+  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(183, 116, 22, 0.08), transparent 74%);
 }

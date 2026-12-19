@@ -221,32 +221,39 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
           </span>
           <span className="legend-swatch">
             <span className="swatch-box" style={{ background: 'var(--sleep-solid)' }} />
-            Brief waking (&lt;45m)
+            Brief wake
           </span>
           <span className="legend-swatch">
             <span
               className="swatch-box"
               style={{ background: 'var(--restore-solid)', borderRadius: '50%' }}
             />
-            Your energy / workout
+            Energy / move
+          </span>
+          <span className="legend-swatch">
+            <span
+              className="swatch-box"
+              style={{ background: 'var(--reflect-solid)', borderRadius: '50%' }}
+            />
+            Restore
           </span>
         </div>
 
         <div className="inline-callout banner-surface">
           <div className="timeline-body">
-            <span className="timeline-title mono-num">
+            <span className="timeline-title">
               {formatShortMonthDay(activePair.nightDateKey)} night &rarr; {formatShortMonthDay(activePair.nextDateKey)}
             </span>
-            <span className="timeline-meta mono-num">
-              She was awake {formatMinutesAsDuration(activePair.childCycle.wasoMin ?? 0)} (
+            <span className="timeline-meta">
+              Awake {formatMinutesAsDuration(activePair.childCycle.wasoMin ?? 0)} (
               {activePair.childCycle.wakingCount ?? 0}x,{' '}
-              {formatMinutesAsDuration(activePair.childCycle.overnightCarryMin ?? 0)} carried) &rarr;{' '}
+              {formatMinutesAsDuration(activePair.childCycle.overnightCarryMin ?? 0)} walked) &rarr;{' '}
               {activePair.adultDay.checkinCount > 0
-                ? `Your energy ${activePair.adultDay.energyMean?.toFixed(1)}${activePair.adultDay.morningEnergyMean !== null ? ` (AM ${activePair.adultDay.morningEnergyMean.toFixed(1)})` : ''} · Mood ${activePair.adultDay.moodMean?.toFixed(1)}`
+                ? `Energy ${activePair.adultDay.energyMean?.toFixed(1)}${activePair.adultDay.morningEnergyMean !== null ? ` (AM ${activePair.adultDay.morningEnergyMean.toFixed(1)})` : ''} · Mood ${activePair.adultDay.moodMean?.toFixed(1)}`
                 : 'No mood logs'}
               {' · '}
               {activePair.adultDay.hasAnyActivity
-                ? `${activePair.adultDay.activityCount} session${activePair.adultDay.activityCount === 1 ? '' : 's'} (${activePair.adultDay.categories.join(', ')})`
+                ? `${activePair.adultDay.activityCount} session${activePair.adultDay.activityCount === 1 ? '' : 's'}`
                 : 'Rest day'}
             </span>
           </div>

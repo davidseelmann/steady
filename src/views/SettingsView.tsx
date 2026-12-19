@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Download, Plus, Smartphone, Trash2, Upload } from 'lucide-react'
+import { Database, Download, Plus, Smartphone, Trash2, Upload } from 'lucide-react'
 import type {
   ActivityEntry,
   ExercisePreset,
@@ -134,7 +134,7 @@ export function SettingsView({
                     key={th}
                     id={`theme-btn-${th}`}
                     type="button"
-                    className={`seg-btn ${settings.theme === th ? 'active-accent' : ''}`}
+                    className={`seg-btn ${settings.theme === th ? 'active' : ''}`}
                     onClick={() => onUpdateSettings({ theme: th })}
                   >
                     {th === 'system' ? 'Auto' : th === 'light' ? 'Light' : 'Dark'}
@@ -164,14 +164,14 @@ export function SettingsView({
               <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
                 <button
                   type="button"
-                  className={`seg-btn ${newExUnit === 'reps' ? 'active-accent' : ''}`}
+                  className={`seg-btn ${newExUnit === 'reps' ? 'active' : ''}`}
                   onClick={() => setNewExUnit('reps')}
                 >
                   Reps
                 </button>
                 <button
                   type="button"
-                  className={`seg-btn ${newExUnit === 'seconds' ? 'active-accent' : ''}`}
+                  className={`seg-btn ${newExUnit === 'seconds' ? 'active' : ''}`}
                   onClick={() => setNewExUnit('seconds')}
                 >
                   Hold
@@ -271,6 +271,7 @@ export function SettingsView({
                   }
                 }}
               >
+                <Database size={15} />
                 <span>Load Sample</span>
               </button>
             ) : (
