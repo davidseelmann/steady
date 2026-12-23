@@ -158,5 +158,5 @@ button:disabled {
 }
 
 .view-container.has-sleep-dock {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 108px);
 }

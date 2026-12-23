@@ -371,7 +371,7 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
                     {crossImpact.parentDayToChildNight.restDayAvgScore}
                   </span>
                   <span className="mono-num">
-                    {crossImpact.parentDayToChildNight.activeDayCount}v
+                    {crossImpact.parentDayToChildNight.activeDayCount} vs{' '}
                     {crossImpact.parentDayToChildNight.restDayCount}n
                   </span>
                 </div>

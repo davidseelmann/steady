@@ -273,7 +273,7 @@ export function AdultMoodSection({
                 <div className="intraday-day-nav">
                   <button
                     type="button"
-                    className="icon-ghost-btn"
+                    className="icon-circle-btn"
                     disabled={!(activeIdx >= 0 && activeIdx < moodDateKeys.length - 1)}
                     onClick={() => setSelectedDayKey(moodDateKeys[activeIdx + 1])}
                     aria-label="Previous tracked day"
@@ -291,7 +291,7 @@ export function AdultMoodSection({
                   </div>
                   <button
                     type="button"
-                    className="icon-ghost-btn"
+                    className="icon-circle-btn"
                     disabled={!(activeIdx > 0)}
                     onClick={() => setSelectedDayKey(moodDateKeys[activeIdx - 1])}
                     aria-label="Next tracked day"

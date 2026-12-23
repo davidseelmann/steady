@@ -197,11 +197,13 @@ export function ExerciseView({
                       {todayRings.restoreDone ? `${todayRings.restoreCount} logged` : 'Open'}
                     </span>
                   </div>
-                  <div className="ring-stat">
-                    <span className="ring-stat-val muted tnum">
-                      {weekly.activeDaysThisWeek}/7 active days · {weekly.strengthSets} sets
-                    </span>
-                  </div>
+                  {streak.currentStreak > 0 && (
+                    <div className="ring-stat">
+                      <span className="ring-stat-val muted tnum">
+                        {streak.currentStreak}d streak
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -239,7 +241,9 @@ export function ExerciseView({
                       className={`modality-btn ${isRestore ? 'is-restore' : 'is-move'}`}
                       onClick={() => onOpenActivityLogger(mod.id)}
                     >
-                      <Icon size={18} strokeWidth={1.9} />
+                      <span className="modality-icon-disc" aria-hidden="true">
+                        <Icon size={18} strokeWidth={2} />
+                      </span>
                       <span className="modality-label">{mod.label}</span>
                       <span className="modality-hint">{mod.hint}</span>
                     </button>

@@ -228,44 +228,6 @@ export function MoodView({
           </div>
 
           <div className="mood-scale-group">
-            <span className="field-label">Around exercise</span>
-            <div className="seg-track cols-4">
-              {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
-                const active = exerciseContext === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    id={`mood-ctx-${opt.id}`}
-                    type="button"
-                    className={`seg-btn ${active ? 'active-accent' : ''}`}
-                    onClick={() => handleSelectContext(opt.id)}
-                    aria-pressed={active}
-                  >
-                    {SHORT_CTX_LABELS[opt.id]}
-                  </button>
-                )
-              })}
-            </div>
-            {exerciseContext === 'after_exercise' && dayActivities.length > 0 && (
-              <div className="chip-group" style={{ marginTop: 10 }}>
-                {dayActivities.slice(0, 5).map((act) => {
-                  const selected = linkedActivityId === act.id
-                  return (
-                    <button
-                      key={act.id}
-                      type="button"
-                      className={`tonal-chip ${selected ? 'selected' : ''}`}
-                      onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
-                    >
-                      {act.label} · {formatTimeOfDay(act.timestamp)}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="mood-scale-group">
             <span className="field-label">Context</span>
             <div className="chip-group">
               {MOOD_CONTEXT_TAGS.map((tag) => {
@@ -285,6 +247,46 @@ export function MoodView({
             </div>
           </div>
 
+          {exerciseContext !== undefined && !detailsOpen && (
+            <div className="mood-scale-group">
+              <span className="field-label">Around exercise</span>
+              <div className="seg-track cols-4">
+                {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
+                  const active = exerciseContext === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      id={`mood-ctx-${opt.id}`}
+                      type="button"
+                      className={`seg-btn ${active ? 'active-accent' : ''}`}
+                      onClick={() => handleSelectContext(opt.id)}
+                      aria-pressed={active}
+                    >
+                      {SHORT_CTX_LABELS[opt.id]}
+                    </button>
+                  )
+                })}
+              </div>
+              {exerciseContext === 'after_exercise' && dayActivities.length > 0 && (
+                <div className="chip-group" style={{ marginTop: 10 }}>
+                  {dayActivities.slice(0, 5).map((act) => {
+                    const selected = linkedActivityId === act.id
+                    return (
+                      <button
+                        key={act.id}
+                        type="button"
+                        className={`tonal-chip ${selected ? 'selected' : ''}`}
+                        onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
+                      >
+                        {act.label} · {formatTimeOfDay(act.timestamp)}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             className="mood-details-toggle"
@@ -292,13 +294,54 @@ export function MoodView({
             aria-expanded={detailsOpen}
           >
             <span>
-              {note.trim() ? `Note: ${note.trim()}` : 'Add note or adjust time'}
+              {note.trim()
+                ? `Note: ${note.trim()}`
+                : exerciseContext !== undefined
+                  ? 'Add note or adjust time'
+                  : 'Around exercise, note & time'}
             </span>
             {detailsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
 
           {detailsOpen && (
             <div className="mood-details-panel">
+              <div className="mood-scale-group">
+                <span className="field-label">Around exercise</span>
+                <div className="seg-track cols-4">
+                  {MOOD_EXERCISE_CONTEXT_OPTIONS.map((opt) => {
+                    const active = exerciseContext === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        id={`mood-ctx-${opt.id}`}
+                        type="button"
+                        className={`seg-btn ${active ? 'active-accent' : ''}`}
+                        onClick={() => handleSelectContext(opt.id)}
+                        aria-pressed={active}
+                      >
+                        {SHORT_CTX_LABELS[opt.id]}
+                      </button>
+                    )
+                  })}
+                </div>
+                {exerciseContext === 'after_exercise' && dayActivities.length > 0 && (
+                  <div className="chip-group" style={{ marginTop: 10 }}>
+                    {dayActivities.slice(0, 5).map((act) => {
+                      const selected = linkedActivityId === act.id
+                      return (
+                        <button
+                          key={act.id}
+                          type="button"
+                          className={`tonal-chip ${selected ? 'selected' : ''}`}
+                          onClick={() => setLinkedActivityId(selected ? undefined : act.id)}
+                        >
+                          {act.label} · {formatTimeOfDay(act.timestamp)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
               <input
                 id="mood-note-input"
                 type="text"
@@ -317,7 +360,7 @@ export function MoodView({
                 }}
               />
               <div className="mood-meta-row">
-                <label className="inline-date-label" htmlFor="mood-time-input">
+                <label className="field-label" htmlFor="mood-time-input" style={{ marginBottom: 0 }}>
                   Time
                 </label>
                 <input

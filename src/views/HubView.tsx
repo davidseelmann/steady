@@ -158,7 +158,7 @@ export function HubView({
         />
 
         <nav className="portal-stack" aria-label="Choose workspace">
-          {/* Portal 1: Baby Sleep (full-width luminous slate monolith) */}
+          {/* Portal 1: Baby Sleep (clean elevated monolith — no duplicate ribbon) */}
           <button
             id="portal-sleep-btn"
             type="button"
@@ -176,31 +176,14 @@ export function HubView({
                     {latestScore.score}
                   </span>
                 )}
-                <ChevronRight size={17} className="portal-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={16} />
+                </span>
               </div>
-            </div>
-
-            {/* Subtle horizontal mini circadian bar */}
-            <div className="mini-ribbon" aria-hidden="true">
-              {forecast.arc.spans.map((span) => {
-                const leftPct = (span.startMin / (18 * 60)) * 100
-                const widthPct = Math.max(2.5, ((span.endMin - span.startMin) / (18 * 60)) * 100)
-                return (
-                  <span
-                    key={span.id}
-                    className={`mini-ribbon-span kind-${span.kind}`}
-                    style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
-                  />
-                )
-              })}
-              <span
-                className="mini-ribbon-now"
-                style={{ left: `${(forecast.arc.nowMin / (18 * 60)) * 100}%` }}
-              />
             </div>
           </button>
 
-          {/* Portals 2 & 3: Exercise & Mood (refined asymmetric dual pair) */}
+          {/* Portals 2 & 3: Exercise & Mood (refined dual pair) */}
           <div className="portal-pair">
             <button
               id="portal-exercise-btn"
@@ -231,7 +214,9 @@ export function HubView({
                     transform="rotate(-90 20 20)"
                   />
                 </svg>
-                <ChevronRight size={16} className="portal-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={15} />
+                </span>
               </div>
               <div className="portal-copy">
                 <span className="portal-title">Exercise</span>
@@ -255,7 +240,9 @@ export function HubView({
                     />
                   ))}
                 </div>
-                <ChevronRight size={16} className="portal-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={15} />
+                </span>
               </div>
               <div className="portal-copy">
                 <span className="portal-title">Mood</span>
@@ -289,7 +276,9 @@ export function HubView({
                     ))}
                   </div>
                 )}
-                <ChevronRight size={17} className="portal-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={16} />
+                </span>
               </div>
             </div>
           </button>
@@ -300,7 +289,7 @@ export function HubView({
             <button
               id="home-load-sample-btn"
               type="button"
-              className="quiet-pill-btn"
+              className="secondary-btn"
               onClick={onLoadSampleData}
             >
               Preview with 24-day sample history

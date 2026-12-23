@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type {
   BathTime,
   DaySetting,
@@ -427,13 +427,19 @@ export function SleepView({
       className="day-state-row"
       onClick={() => setDayStateSheetOpen(true)}
     >
+      <span className="day-state-lead-icon" aria-hidden="true">
+        <SlidersHorizontal size={15} strokeWidth={2.1} />
+      </span>
       <span className="day-state-strip-copy">
         <span className="day-state-strip-title">
           Day State · {formatFriendlyDate(stateDateKey, todayKey)}
         </span>
         <span className="day-state-strip-summary">{summarizeDayState(currentStateDay)}</span>
       </span>
-      <ChevronRight size={16} className="portal-chevron" />
+      <span className="day-state-edit-cue" aria-hidden="true">
+        <span>Edit</span>
+        <ChevronRight size={15} />
+      </span>
     </button>
   )
 
@@ -582,23 +588,28 @@ export function SleepView({
 
             <section className="band" aria-label="Sleep log feed">
               {allSortedEvents.length > 0 && (
-                <div className="feed-filter-row" role="group" aria-label="Filter sleep events">
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'night', label: 'Night' },
-                      { id: 'naps', label: 'Naps' },
-                    ] as { id: FeedFilter; label: string }[]
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`filter-pill ${feedFilter === f.id ? 'active' : ''}`}
-                      onClick={() => setFeedFilter(f.id)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                <div className="sleep-feed-bar">
+                  <div className="feed-filter-row" role="group" aria-label="Filter sleep events">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'night', label: 'Night' },
+                        { id: 'naps', label: 'Naps' },
+                      ] as { id: FeedFilter; label: string }[]
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`filter-pill ${feedFilter === f.id ? 'active' : ''}`}
+                        onClick={() => setFeedFilter(f.id)}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="section-meta tnum">
+                    {filteredFeedEvents.length} {filteredFeedEvents.length === 1 ? 'log' : 'logs'}
+                  </span>
                 </div>
               )}
 

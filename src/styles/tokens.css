@@ -1,58 +1,67 @@
 :root {
-  /* Obsidian Atelier — OLED-Native Apple Dark Default (Zero Purple) */
+  /* Luminous Air — OLED-Native Apple Dark Default (Zero Purple) */
   color-scheme: dark;
 
-  --bg-studio: #020305;
-  --bg-canvas: #060709;
-  --bg-field: #0e1014;
-  --bg-subtle: #12151b;
-  --bg-subtle-hover: #1a1e26;
-  --bg-elevated: #15181e;
-  --bg-control: #1e222b;
-  --bg-glass: rgba(14, 16, 20, 0.72);
-  --bg-glass-strong: rgba(12, 14, 18, 0.86);
-  --bg-sheet: rgba(18, 21, 27, 0.94);
+  --bg-studio: #020306;
+  --bg-canvas: #07090d;
+  --bg-field: #0f1218;
+  --bg-subtle: #141821;
+  --bg-subtle-hover: #1b212d;
+  --bg-elevated: #171c25;
+  --bg-trough: #0d1016;
+  --bg-control: #1c222e;
+  --bg-btn: #1c222e;
+  --bg-btn-hover: #242b3a;
+  --bg-thumb: #272e3e;
+  --bg-glass: rgba(15, 18, 24, 0.78);
+  --bg-glass-strong: rgba(12, 15, 20, 0.88);
+  --bg-sheet: #12161e;
   --bg-sheet-backdrop: rgba(0, 0, 0, 0.68);
 
-  /* Ink Hierarchy */
-  --ink-primary: #f5f7fa;
-  --ink-secondary: #9aa3b2;
-  --ink-muted: #636c7c;
-  --ink-inverse: #060709;
+  /* Ink Hierarchy — Brightened for effortless night readability */
+  --ink-primary: #f6f8fb;
+  --ink-secondary: #a6b0c0;
+  --ink-muted: #727c8e;
+  --ink-inverse: #07090d;
 
-  /* Specular Hairlines & Subtle Elevation */
-  --rule: rgba(255, 255, 255, 0.075);
+  /* Specular Hairlines, Borders & Tactile Elevation */
+  --rule: rgba(255, 255, 255, 0.08);
   --rule-strong: rgba(255, 255, 255, 0.14);
-  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-bar: 0 10px 32px rgba(0, 0, 0, 0.55);
+  --border-btn: rgba(255, 255, 255, 0.16);
+  --border-btn-hover: rgba(255, 255, 255, 0.28);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-stage: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --shadow-btn: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 24px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --shadow-bar: 0 12px 36px rgba(0, 0, 0, 0.58);
   --shadow-elevated: 0 -16px 48px rgba(0, 0, 0, 0.72);
   --shadow-toast: 0 12px 32px rgba(0, 0, 0, 0.65);
 
-  /* Primary Luminous Accent (Apple Crisp Ice-White on Obsidian) */
-  --accent: #f5f7fa;
+  /* Primary Luminous Accent (Crisp Ice-White on Obsidian) */
+  --accent: #f6f8fb;
   --accent-hover: #ffffff;
-  --accent-ink: #060709;
-  --accent-text: #f5f7fa;
-  --accent-soft: rgba(245, 247, 250, 0.12);
+  --accent-ink: #07090d;
+  --accent-text: #f6f8fb;
+  --accent-soft: rgba(246, 248, 251, 0.12);
 
   /* Semantic Natural Accents — Zero Purple */
   --sleep-solid: #64a8ff;
-  --sleep-text: #8cc0ff;
+  --sleep-text: #8ec2ff;
   --sleep-soft: rgba(100, 168, 255, 0.14);
   --sleep-track: rgba(100, 168, 255, 0.24);
 
   --reflect-solid: #f2b45a;
-  --reflect-text: #f7cb88;
+  --reflect-text: #f8cc8b;
   --reflect-soft: rgba(242, 180, 90, 0.14);
   --reflect-track: rgba(242, 180, 90, 0.24);
 
   --move-solid: #ff6b4a;
-  --move-text: #ff957c;
+  --move-text: #ff967d;
   --move-soft: rgba(255, 107, 74, 0.14);
   --move-track: rgba(255, 107, 74, 0.24);
 
   --restore-solid: #4ad295;
-  --restore-text: #7ce3b4;
+  --restore-text: #7de4b6;
   --restore-soft: rgba(74, 210, 149, 0.14);
   --restore-track: rgba(74, 210, 149, 0.24);
 
@@ -65,11 +74,11 @@
   --danger-soft: rgba(240, 100, 100, 0.14);
 
   /* Ambient Radial Washes */
-  --wash-hub: radial-gradient(120% 56% at 50% -10%, rgba(100, 168, 255, 0.14), rgba(242, 180, 90, 0.04) 48%, transparent 78%);
-  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(100, 168, 255, 0.18), transparent 74%);
-  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(255, 107, 74, 0.15), transparent 74%);
-  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(74, 210, 149, 0.14), transparent 74%);
-  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(242, 180, 90, 0.12), rgba(100, 168, 255, 0.06) 45%, transparent 76%);
+  --wash-hub: radial-gradient(120% 54% at 50% -10%, rgba(100, 168, 255, 0.13), rgba(242, 180, 90, 0.035) 50%, transparent 78%);
+  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(100, 168, 255, 0.16), transparent 74%);
+  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(255, 107, 74, 0.14), transparent 74%);
+  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(74, 210, 149, 0.13), transparent 74%);
+  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(242, 180, 90, 0.11), rgba(100, 168, 255, 0.05) 48%, transparent 76%);
 
   /* Typography */
   --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
@@ -85,7 +94,7 @@
   --radius-pill: 999px;
 
   /* Mobile Ergonomics */
-  --gutter: 18px;
+  --gutter: 20px;
   --tap-min: 44px;
   --app-max-width: 460px;
 }
@@ -93,27 +102,36 @@
 [data-theme='light'] {
   color-scheme: light;
 
-  --bg-studio: #e7e9ee;
-  --bg-canvas: #f5f6f8;
-  --bg-field: #eceef2;
-  --bg-subtle: #eaecef;
-  --bg-subtle-hover: #dfe3e9;
+  --bg-studio: #e9ecf1;
+  --bg-canvas: #f6f7f9;
+  --bg-field: #ffffff;
+  --bg-subtle: #eef0f4;
+  --bg-subtle-hover: #e4e7ee;
   --bg-elevated: #ffffff;
-  --bg-control: #e4e7ed;
-  --bg-glass: rgba(255, 255, 255, 0.78);
-  --bg-glass-strong: rgba(245, 246, 248, 0.88);
-  --bg-sheet: rgba(255, 255, 255, 0.96);
+  --bg-trough: #e7eaf0;
+  --bg-control: #ffffff;
+  --bg-btn: #ffffff;
+  --bg-btn-hover: #f9fafc;
+  --bg-thumb: #ffffff;
+  --bg-glass: rgba(255, 255, 255, 0.84);
+  --bg-glass-strong: rgba(246, 247, 249, 0.9);
+  --bg-sheet: #ffffff;
   --bg-sheet-backdrop: rgba(15, 19, 28, 0.36);
 
   --ink-primary: #111318;
-  --ink-secondary: #515866;
-  --ink-muted: #727a88;
-  --ink-inverse: #f5f7fa;
+  --ink-secondary: #4e5563;
+  --ink-muted: #6f7785;
+  --ink-inverse: #f6f8fb;
 
   --rule: rgba(17, 19, 24, 0.08);
-  --rule-strong: rgba(17, 19, 24, 0.16);
-  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow-bar: 0 8px 24px rgba(17, 19, 24, 0.1);
+  --rule-strong: rgba(17, 19, 24, 0.14);
+  --border-btn: rgba(17, 19, 24, 0.13);
+  --border-btn-hover: rgba(17, 19, 24, 0.24);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-stage: 0 2px 14px rgba(17, 19, 24, 0.05);
+  --shadow-btn: 0 1px 2px rgba(17, 19, 24, 0.06), 0 4px 12px rgba(17, 19, 24, 0.04);
+  --shadow-primary: 0 6px 18px rgba(17, 19, 24, 0.18);
+  --shadow-bar: 0 10px 28px rgba(17, 19, 24, 0.12);
   --shadow-elevated: 0 -12px 36px rgba(17, 19, 24, 0.14);
   --shadow-toast: 0 10px 24px rgba(17, 19, 24, 0.18);
 
@@ -125,22 +143,22 @@
 
   --sleep-solid: #1f74df;
   --sleep-text: #1659ad;
-  --sleep-soft: rgba(31, 116, 223, 0.11);
+  --sleep-soft: rgba(31, 116, 223, 0.1);
   --sleep-track: rgba(31, 116, 223, 0.22);
 
   --reflect-solid: #b77416;
   --reflect-text: #8d580d;
-  --reflect-soft: rgba(183, 116, 22, 0.12);
+  --reflect-soft: rgba(183, 116, 22, 0.11);
   --reflect-track: rgba(183, 116, 22, 0.22);
 
   --move-solid: #d9482a;
   --move-text: #ad351c;
-  --move-soft: rgba(217, 72, 42, 0.11);
+  --move-soft: rgba(217, 72, 42, 0.1);
   --move-track: rgba(217, 72, 42, 0.22);
 
   --restore-solid: #1f8a5b;
   --restore-text: #166a45;
-  --restore-soft: rgba(31, 138, 91, 0.11);
+  --restore-soft: rgba(31, 138, 91, 0.1);
   --restore-track: rgba(31, 138, 91, 0.22);
 
   --freeze-solid: #1d7e96;
@@ -149,11 +167,11 @@
 
   --danger-solid: #c93737;
   --danger-text: #a12626;
-  --danger-soft: rgba(201, 55, 55, 0.11);
+  --danger-soft: rgba(201, 55, 55, 0.1);
 
-  --wash-hub: radial-gradient(120% 56% at 50% -10%, rgba(31, 116, 223, 0.09), rgba(183, 116, 22, 0.03) 48%, transparent 78%);
-  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(31, 116, 223, 0.11), transparent 74%);
-  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(217, 72, 42, 0.09), transparent 74%);
-  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(31, 138, 91, 0.09), transparent 74%);
-  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(183, 116, 22, 0.08), transparent 74%);
+  --wash-hub: radial-gradient(120% 54% at 50% -10%, rgba(31, 116, 223, 0.08), rgba(183, 116, 22, 0.025) 50%, transparent 78%);
+  --wash-sleep: radial-gradient(110% 48% at 50% -12%, rgba(31, 116, 223, 0.1), transparent 74%);
+  --wash-exercise: radial-gradient(110% 48% at 50% -12%, rgba(217, 72, 42, 0.08), transparent 74%);
+  --wash-mood: radial-gradient(110% 48% at 50% -12%, rgba(31, 138, 91, 0.08), transparent 74%);
+  --wash-insights: radial-gradient(110% 48% at 50% -12%, rgba(183, 116, 22, 0.07), transparent 74%);
 }

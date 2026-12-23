@@ -323,8 +323,11 @@ export function ChildSleepInsights({
               {wakingPhenotypes.buckets.map((pb) => {
                 const isDom = wakingPhenotypes.dominantPhenotype === pb.id && pb.count > 0
                 return (
-                  <div key={pb.id} className={`pheno-card ${isDom ? 'is-dominant' : ''} kind-${pb.id}`}>
-                    <span className="pheno-kicker">{pb.label}</span>
+                  <div key={pb.id} className={`pheno-col ${isDom ? 'is-dominant' : ''} kind-${pb.id}`}>
+                    <span className="pheno-head">
+                      <span className="pheno-dot" aria-hidden="true" />
+                      <span className="pheno-kicker">{pb.label}</span>
+                    </span>
                     <span className="pheno-pct tnum">{pb.sharePct}%</span>
                     <span className="pheno-meta mono-num">
                       {pb.count}x · {pb.medianWasoMin !== null ? `med ${pb.medianWasoMin}m` : '—'}
@@ -582,7 +585,7 @@ export function ChildSleepInsights({
               {nightScore.straightThroughCount > 0 ? ` · ${nightScore.straightThroughCount} zero-wake` : ''}
             </div>
             {sleepDebt && (sleepDebt.latestPreBed24hLoadMin !== null || sleepDebt.latest2DayDebtMin !== null) && (
-              <div className="hero-debt-pill mono-num">
+              <div className="hero-budget-note mono-num">
                 {sleepDebt.personal24hBudgetMin !== null ? `24h budget ~${fmtDur(sleepDebt.personal24hBudgetMin)}` : ''}
                 {sleepDebt.latest2DayDebtMin !== null ? ` · ${sleepDebt.statusLabel}` : ''}
               </div>
@@ -644,32 +647,32 @@ export function ChildSleepInsights({
         )}
       </section>
 
-      {/* STAGE 2: Interactive Sleep Lab (4-tab studio: Levers | Simulate | Blueprint | Coach) */}
+      {/* STAGE 2: Interactive Sleep Lab (4-tab studio: Levers | Sim | Plan | Coach) */}
       <section className="band" aria-label="Sleep optimization lab">
         <div className="section-header">
           <h2 className="section-kicker">Sleep Lab</h2>
-          <div className="mini-seg" role="tablist" aria-label="Sleep lab mode">
-            {(
-              [
-                { id: 'levers', label: 'Levers' },
-                { id: 'simulator', label: 'Sim' },
-                { id: 'blueprint', label: 'Plan' },
-                { id: 'coach', label: 'Coach' },
-              ] as { id: LabTab; label: string }[]
-            ).map((t) => (
-              <button
-                key={t.id}
-                id={`lab-tab-${t.id}`}
-                type="button"
-                role="tab"
-                aria-selected={labTab === t.id}
-                className={`mini-seg-btn ${labTab === t.id ? 'active' : ''}`}
-                onClick={() => setLabTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+        </div>
+        <div className="seg-track cols-4" role="tablist" aria-label="Sleep lab mode" style={{ marginBottom: 14 }}>
+          {(
+            [
+              { id: 'levers', label: 'Levers' },
+              { id: 'simulator', label: 'Sim' },
+              { id: 'blueprint', label: 'Plan' },
+              { id: 'coach', label: 'Coach' },
+            ] as { id: LabTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              id={`lab-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={labTab === t.id}
+              className={`seg-btn ${labTab === t.id ? 'active' : ''}`}
+              onClick={() => setLabTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         {labTab === 'levers' && (
@@ -719,7 +722,7 @@ export function ChildSleepInsights({
           ) : (
             <div className="sim-studio">
               <div className="sim-score-banner">
-                <div>
+                <div className="sim-banner-left">
                   <span className="field-label" style={{ marginBottom: 2 }}>Projected Tonight</span>
                   <span className="sim-base-line tnum">
                     Baseline {Math.round(simBase)}
@@ -796,7 +799,7 @@ export function ChildSleepInsights({
         {labTab === 'coach' && (
           <div className="coach-studio">
             {associationAudit && (associationAudit.napTotal > 0 || associationAudit.bedtimeTotal > 0) && (
-              <div className="coach-card">
+              <div className="coach-block">
                 <div className="coach-card-head">
                   <span className="coach-kicker">Sleep-Onset Association Gap</span>
                   {associationAudit.hasSkillParadox && (
@@ -850,12 +853,15 @@ export function ChildSleepInsights({
             )}
 
             {coaching.anchors.length > 0 && (
-              <div className="coach-card">
+              <div className="coach-block">
                 <span className="coach-kicker">Circadian Anchors</span>
                 <div className="anchor-grid">
                   {coaching.anchors.map((a) => (
-                    <div key={a.id} className={`anchor-pill status-${a.status}`}>
-                      <span className="anchor-lbl">{a.label}</span>
+                    <div key={a.id} className="anchor-col">
+                      <span className="anchor-lbl-row">
+                        <span className={`anchor-status-dot status-${a.status}`} aria-hidden="true" />
+                        <span className="anchor-lbl">{a.label}</span>
+                      </span>
                       <span className="anchor-time mono-num">{a.medianLabel}</span>
                       <span className="anchor-sd mono-num">±{a.spreadMin}m</span>
                     </div>
@@ -866,7 +872,7 @@ export function ChildSleepInsights({
             )}
 
             {coaching.experiment && (
-              <div className="coach-card is-experiment">
+              <div className="coach-block is-experiment">
                 <div className="coach-card-head">
                   <span className="coach-kicker">Recommended 5-Night Test</span>
                   <span className="impact-tag tone-positive mono-num">{coaching.experiment.expectedLiftLabel}</span>
@@ -884,12 +890,12 @@ export function ChildSleepInsights({
         )}
       </section>
 
-      {/* STAGE 3: Unified Deep Chart Explorer (5 tabs: Bedtime | Wakings | Daily | Setting | Models) */}
+      {/* STAGE 3: Unified Deep Chart Explorer (scrollable pills prevent mobile squeezing) */}
       <section className="band" aria-label="Deep sleep explorer">
         <div className="section-header">
           <h2 className="section-kicker">Explore Data</h2>
         </div>
-        <div className="seg-track cols-5" role="tablist" aria-label="Sleep chart selector" style={{ marginBottom: 14 }}>
+        <div className="tab-pill-strip" role="tablist" aria-label="Sleep chart selector">
           {(
             [
               { id: 'bedtime', label: 'Bedtime' },
@@ -905,7 +911,7 @@ export function ChildSleepInsights({
               type="button"
               role="tab"
               aria-selected={chartTab === t.id}
-              className={`seg-btn compact-tab ${chartTab === t.id ? 'active' : ''}`}
+              className={`tab-pill-btn ${chartTab === t.id ? 'active' : ''}`}
               onClick={() => setChartTab(t.id)}
             >
               {t.label}
