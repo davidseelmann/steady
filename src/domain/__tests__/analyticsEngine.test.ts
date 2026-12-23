@@ -1156,4 +1156,82 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(reportDuringNap.childSleep.tonightPlan?.recommendedNapWakeByTs).not.toBeNull()
     expect(reportDuringNap.childSleep.tonightPlan?.napCapGuidance).toContain('Nap running')
   })
+
+  it('computes 2yo sleep intelligence summaries, lag/debt features, waking phenotypes, association audit, and reverse cross-stream link', () => {
+    const fixture = buildRealBackupFixture()
+    // Enrich one night with new optional 2yo fields and verify backup validation preserves them
+    const enrichedNights = fixture.sleepNights.map((n, idx) =>
+      idx === 1
+        ? {
+            ...n,
+            screenBeforeBed: 'none' as const,
+            bedtimeSnack: true,
+            napLocation: 'crib' as const,
+            windDownStyle: 'massage' as const,
+          }
+        : n,
+    )
+    const rawBackup = buildBackupPayload(
+      fixture.activities,
+      fixture.moods,
+      DEFAULT_USER_SETTINGS,
+      enrichedNights,
+    )
+    const parsed = parseAndValidateBackup(JSON.stringify(rawBackup))
+    expect(parsed.sleepNights?.[1].screenBeforeBed).toBe('none')
+    expect(parsed.sleepNights?.[1].bedtimeSnack).toBe(true)
+    expect(parsed.sleepNights?.[1].napLocation).toBe('crib')
+    expect(parsed.sleepNights?.[1].windDownStyle).toBe('massage')
+
+    const report = runAnalyticsEngine(
+      {
+        sleepNights: parsed.sleepNights ?? [],
+        moods: parsed.moods,
+        activities: parsed.activities,
+      },
+      { timezone: 'utc' },
+    )
+
+    const completed = report.cycles.filter((c) => c.isCompleteNight)
+    expect(completed.length).toBeGreaterThanOrEqual(7)
+    // Derived metrics populated
+    expect(completed.some((c) => c.ww1Min !== null)).toBe(true)
+    expect(completed.some((c) => (c.wwRatio ?? null) !== null)).toBe(true)
+    expect(completed.some((c) => (c.sleepEfficiencyPct ?? null) !== null)).toBe(true)
+    expect(completed.some((c) => (c.preBed24hSleepMin ?? null) !== null)).toBe(true)
+    expect(completed.some((c) => (c.prior2DayAvg24hSleepMin ?? null) !== null)).toBe(true)
+    expect(completed.some((c) => (c.rolling2DaySleepDebtMin ?? null) !== null)).toBe(true)
+    expect(completed.some((c) => (c.wakeShiftMin ?? null) !== null)).toBe(true)
+
+    // Waking phenotypes computed
+    const wp = report.childSleep.wakingPhenotypes
+    expect(wp).toBeDefined()
+    expect(wp!.buckets.length).toBe(3)
+    expect(wp!.totalWakings).toBeGreaterThan(0)
+    expect(wp!.dominantPhenotype).not.toBeNull()
+
+    // Association audit captures solo-nap vs walked-bedtime skill paradox
+    const assoc = report.childSleep.associationAudit
+    expect(assoc).toBeDefined()
+    expect(assoc!.napTotal).toBeGreaterThanOrEqual(3)
+    expect(assoc!.bedtimeTotal).toBeGreaterThanOrEqual(3)
+    expect(assoc!.napSoloPct).toBeGreaterThan(assoc!.bedtimeSoloPct ?? 100)
+    expect(assoc!.hasSkillParadox).toBe(true)
+
+    // Sleep debt & circadian split populated
+    expect(report.childSleep.sleepDebt).toBeDefined()
+    expect(report.childSleep.circadianSplit).toBeDefined()
+    expect(report.childSleep.circadianSplit!.weekday.count).toBeGreaterThan(0)
+
+    // Reverse cross-stream summary
+    expect(report.crossImpact.parentDayToChildNight).toBeDefined()
+    if (report.crossImpact.parentDayToChildNight) {
+      expect(report.crossImpact.parentDayToChildNight.pairedDays).toBeGreaterThanOrEqual(4)
+    }
+
+    // WW1 & Sleep Efficiency appear in Blueprint when complete nights exist
+    const bpIds = report.childSleep.nightScore.blueprint?.rows.map((r) => r.id) ?? []
+    expect(bpIds).toContain('bp_ww1')
+    expect(bpIds).toContain('bp_efficiency')
+  })
 })

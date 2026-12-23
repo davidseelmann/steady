@@ -283,6 +283,7 @@ export function evaluateTier2AndFDR(params: {
     seed: seedBase + 701,
     features: [
       { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
+      { id: 'ww1_min', label: 'Morning wake window', extract: (c) => c.ww1Min },
       { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
       {
         id: 'total_nap',
@@ -293,6 +294,11 @@ export function evaluateTier2AndFDR(params: {
         id: 'last_nap_end_clock',
         label: 'Nap wake-up time',
         extract: (c) => c.lastNapEndClockMin,
+      },
+      {
+        id: 'prior2d_24h_sleep',
+        label: 'Prior 2d avg sleep',
+        extract: (c) => c.prior2DayAvg24hSleepMin ?? null,
       },
       {
         id: 'daycare',
@@ -330,6 +336,8 @@ export function evaluateTier2AndFDR(params: {
     requiredN: TIER2_REQUIRED_CYCLES,
     seed: seedBase + 702,
     features: [
+      { id: 'ww1_min', label: 'Morning wake window', extract: (c) => c.ww1Min },
+      { id: 'ww_ratio', label: 'WW2 / WW1 ratio', extract: (c) => c.wwRatio ?? null },
       {
         id: 'total_nap',
         label: 'Daytime nap length',
@@ -343,6 +351,16 @@ export function evaluateTier2AndFDR(params: {
         extract: (c) => c.morningWakeClockMin,
       },
       {
+        id: 'wake_shift',
+        label: 'Morning wake swing',
+        extract: (c) => c.wakeShiftMin ?? null,
+      },
+      {
+        id: 'prebed_24h_sleep',
+        label: 'Pre-bed 24h sleep',
+        extract: (c) => c.preBed24hSleepMin ?? null,
+      },
+      {
         id: 'daycare',
         label: 'Daycare day',
         extract: (c) =>
@@ -354,10 +372,16 @@ export function evaluateTier2AndFDR(params: {
         extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
       },
       {
-        id: 'dinner_well',
-        label: 'Good dinner',
+        id: 'dinner_ordinal',
+        label: 'Dinner intake',
         extract: (c) =>
-          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well' ? 1 : 0,
+          c.dinnerIntake === undefined
+            ? null
+            : c.dinnerIntake === 'well'
+              ? 2
+              : c.dinnerIntake === 'normal'
+                ? 1
+                : 0,
       },
       {
         id: 'carried_bedtime',
@@ -393,7 +417,13 @@ export function evaluateTier2AndFDR(params: {
         requiredN: TIER2_REQUIRED_CYCLES,
         seed: seedBase + 705,
         features: [
+          { id: 'ww1_min', label: 'Morning wake window', extract: (c) => c.ww1Min },
           { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
+          {
+            id: 'prior2d_24h_sleep',
+            label: 'Prior 2d avg sleep',
+            extract: (c) => c.prior2DayAvg24hSleepMin ?? null,
+          },
           {
             id: 'total_nap',
             label: 'Daytime nap length',
@@ -431,6 +461,8 @@ export function evaluateTier2AndFDR(params: {
     requiredN: TIER2_REQUIRED_CYCLES,
     seed: seedBase + 706,
     features: [
+      { id: 'ww1_min', label: 'Morning wake window', extract: (c) => c.ww1Min },
+      { id: 'ww_ratio', label: 'WW2 / WW1 ratio', extract: (c) => c.wwRatio ?? null },
       { id: 'day_awake', label: 'Total day awake hours', extract: (c) => c.totalDayAwakeMin },
       { id: 'ww2_to_room', label: 'Awake time after nap', extract: (c) => c.ww2ToRoomMin },
       {
@@ -449,6 +481,11 @@ export function evaluateTier2AndFDR(params: {
         extract: (c) => c.lastNapEndClockMin,
       },
       {
+        id: 'prebed_24h_sleep',
+        label: 'Pre-bed 24h sleep',
+        extract: (c) => c.preBed24hSleepMin ?? null,
+      },
+      {
         id: 'daycare',
         label: 'Daycare day',
         extract: (c) =>
@@ -460,10 +497,16 @@ export function evaluateTier2AndFDR(params: {
         extract: (c) => (c.activeDay === undefined ? null : c.activeDay ? 1 : 0),
       },
       {
-        id: 'dinner_well',
-        label: 'Good dinner',
+        id: 'dinner_ordinal',
+        label: 'Dinner intake',
         extract: (c) =>
-          c.dinnerIntake === undefined ? null : c.dinnerIntake === 'well' ? 1 : 0,
+          c.dinnerIntake === undefined
+            ? null
+            : c.dinnerIntake === 'well'
+              ? 2
+              : c.dinnerIntake === 'normal'
+                ? 1
+                : 0,
       },
       {
         id: 'bath_afternoon',
@@ -645,6 +688,22 @@ export function evaluateTier2AndFDR(params: {
       seed: seedBase + 803,
     })
     if (dayAwakeSweet) sweetSpots.push(dayAwakeSweet)
+
+    const ww1WasoPts = completeCycles
+      .filter((c) => c.ww1Min !== null && c.wasoMin !== null)
+      .map((c) => ({ x: c.ww1Min!, y: c.wasoMin! }))
+    const ww1Sweet = detectSweetSpot({
+      id: 'sweet_spot_ww1_waso',
+      title: 'Best Morning Wake Window (to Nap)',
+      xLabel: 'Morning WW1',
+      yLabel: 'Night awake',
+      yUnit: 'm',
+      points: ww1WasoPts,
+      minimizeY: true,
+      formatX: (m) => `${(m / 60).toFixed(1)}h`,
+      seed: seedBase + 804,
+    })
+    if (ww1Sweet) sweetSpots.push(ww1Sweet)
   }
 
   // Apply Benjamini-Hochberg FDR across all hypothesis tests

@@ -11,6 +11,7 @@ import type {
   ReconstructedSleepSegment,
   ReconstructedWaking,
   ReconstructedWalk,
+  WakingPhenotype,
   WithinDayMoodResidual,
 } from './types'
 
@@ -615,6 +616,10 @@ export function reconstructSleepCycles(
         meta.bathTime !== undefined ||
         meta.bathBeforeBed !== undefined ||
         meta.isSick !== undefined ||
+        meta.screenBeforeBed !== undefined ||
+        meta.bedtimeSnack !== undefined ||
+        meta.napLocation !== undefined ||
+        meta.windDownStyle !== undefined ||
         meta.morningMood !== undefined ||
         meta.bedtimeMood !== undefined ||
         (meta.moodTags && meta.moodTags.length > 0) ||
@@ -711,27 +716,56 @@ export function reconstructSleepCycles(
       }
     }
 
-    const reconstructedWakings: ReconstructedWaking[] = acc.wakings.map((w) => ({
-      wokeEventId: w.wokeEventId,
-      wokeTs: w.wokeTs,
-      wokeMinFromNoon: getMinutesFromNoon(dk, w.wokeTs, timezone),
-      carriedEventId: w.carriedEventId,
-      carriedTs: w.carriedTs,
-      asleepEventId: w.asleepEventId,
-      asleepTs: w.asleepTs,
-      wasoMin: w.wasoMin,
-      waitBeforeCarryMin: w.waitBeforeCarryMin,
-      carryMin: w.carryMin,
-      solo: w.solo,
-      isSplitWaking: w.wasoMin >= 45,
-      endedByMorning: w.endedByMorning,
-    }))
+    const reconstructedWakings: ReconstructedWaking[] = acc.wakings.map((w) => {
+      const hoursAfterOnset =
+        acc.firstAsleepTs !== null
+          ? Math.round(((w.wokeTs - acc.firstAsleepTs) / 3_600_000) * 100) / 100
+          : null
+      const wokeHour = getDateParts(w.wokeTs, timezone).hour
+      let phenotype: WakingPhenotype = 'mid_night'
+      if (hoursAfterOnset !== null && hoursAfterOnset <= 3.7) {
+        phenotype = 'early_cycle'
+      } else if (
+        wokeHour >= 4 &&
+        wokeHour < 7 &&
+        (hoursAfterOnset === null || hoursAfterOnset >= 6.5)
+      ) {
+        phenotype = 'early_morning'
+      }
+      return {
+        wokeEventId: w.wokeEventId,
+        wokeTs: w.wokeTs,
+        wokeMinFromNoon: getMinutesFromNoon(dk, w.wokeTs, timezone),
+        hoursAfterOnset,
+        phenotype,
+        carriedEventId: w.carriedEventId,
+        carriedTs: w.carriedTs,
+        asleepEventId: w.asleepEventId,
+        asleepTs: w.asleepTs,
+        wasoMin: w.wasoMin,
+        waitBeforeCarryMin: w.waitBeforeCarryMin,
+        carryMin: w.carryMin,
+        solo: w.solo,
+        isSplitWaking: w.wasoMin >= 45,
+        endedByMorning: w.endedByMorning,
+      }
+    })
+
+    const napStartClockMin =
+      napCount > 0 ? getClockMinutes(acc.naps[0].startTs, timezone) : null
+    const wwRatio =
+      ww1Min !== null && ww1Min > 0 && ww2ToRoomMin !== null
+        ? Math.round((ww2ToRoomMin / ww1Min) * 100) / 100
+        : null
+    let sleepEfficiencyPct: number | null = null
 
     if (isCompleteNight) {
       nightSleepMin = acc.sleepSegments.reduce((s, seg) => s + seg.durationMin, 0)
       longestStretchMin = acc.sleepSegments.reduce((mx, seg) => Math.max(mx, seg.durationMin), 0)
       firstStretchMin = acc.sleepSegments[0]?.durationMin ?? null
       wasoMin = reconstructedWakings.reduce((s, w) => s + w.wasoMin, 0)
+      const timeInBed = nightSleepMin + wasoMin
+      sleepEfficiencyPct = timeInBed > 0 ? Math.round((nightSleepMin / timeInBed) * 100) : null
       wakingCount = reconstructedWakings.length
       maxWakingMin = reconstructedWakings.reduce((mx, w) => Math.max(mx, w.wasoMin), 0)
       isSplitNight = maxWakingMin >= 45
@@ -786,9 +820,11 @@ export function reconstructSleepCycles(
       naps: acc.naps,
       napCount,
       totalNapMin,
+      napStartClockMin,
       lastNapEndTs,
       lastNapEndClockMin,
       ww1Min,
+      wwRatio,
       wentToRoomTs: acc.wentToRoomTs,
       wentToRoomMinFromNoon:
         acc.wentToRoomTs !== null ? getMinutesFromNoon(dk, acc.wentToRoomTs, timezone) : null,
@@ -806,6 +842,7 @@ export function reconstructSleepCycles(
       sleepSegments: plottedSleepSegments,
       wakings: isCompleteNight ? reconstructedWakings : [],
       nightSleepMin,
+      sleepEfficiencyPct,
       longestStretchMin,
       firstStretchMin,
       wasoMin,
@@ -820,6 +857,11 @@ export function reconstructSleepCycles(
       totalDayAwakeToSleepMin,
       total24hSleepMin,
       total24hOpportunityMin,
+      preBed24hSleepMin: null,
+      prior2DayAvg24hSleepMin: null,
+      rolling2DaySleepDebtMin: null,
+      wakeShiftMin: null,
+      bedtimeShiftMin: null,
       nextMorningWakeTs: isCompleteNight ? acc.nextMorningWakeTs : null,
       nextMorningWakeClockMin:
         isCompleteNight && acc.nextMorningWakeTs !== null
@@ -840,6 +882,10 @@ export function reconstructSleepCycles(
       dinnerIntake: meta?.dinnerIntake,
       bathTime: resolveBathTime(meta),
       isSick: meta?.isSick,
+      screenBeforeBed: meta?.screenBeforeBed,
+      bedtimeSnack: meta?.bedtimeSnack,
+      napLocation: meta?.napLocation,
+      windDownStyle: meta?.windDownStyle,
       dayStartMorningMood: meta?.morningMood,
       bedtimeMood: meta?.bedtimeMood,
       nextMorningMood,
@@ -848,6 +894,50 @@ export function reconstructSleepCycles(
       isWeekend: isWeekendDateKey(dk),
       events: acc.events,
     })
+  }
+
+  // Second chronological pass: strictly causal lag/rolling sleep load, sleep debt, and circadian shift
+  const completed24hVals = cycles
+    .filter((c) => c.isCompleteNight && c.total24hSleepMin !== null)
+    .map((c) => c.total24hSleepMin!)
+    .sort((a, b) => a - b)
+  const personal24hMedian =
+    completed24hVals.length >= 3
+      ? completed24hVals.length % 2 === 1
+        ? completed24hVals[Math.floor(completed24hVals.length / 2)]
+        : (completed24hVals[completed24hVals.length / 2 - 1] +
+            completed24hVals[completed24hVals.length / 2]) /
+          2
+      : null
+
+  const cycleByDate = new Map(cycles.map((c) => [c.dateKey, c]))
+  for (const c of cycles) {
+    const prev1 = cycleByDate.get(addDaysToKey(c.dateKey, -1))
+    const prev2 = cycleByDate.get(addDaysToKey(c.dateKey, -2))
+
+    if (prev1?.isCompleteNight && prev1.nightSleepMin !== null && c.napCount > 0) {
+      c.preBed24hSleepMin = prev1.nightSleepMin + c.totalNapMin
+    }
+    if (
+      prev1?.isCompleteNight &&
+      prev1.total24hSleepMin !== null &&
+      prev2?.isCompleteNight &&
+      prev2.total24hSleepMin !== null
+    ) {
+      const avg2 = (prev1.total24hSleepMin + prev2.total24hSleepMin) / 2
+      c.prior2DayAvg24hSleepMin = Math.round(avg2)
+      if (personal24hMedian !== null) {
+        c.rolling2DaySleepDebtMin = Math.round(
+          2 * personal24hMedian - (prev1.total24hSleepMin + prev2.total24hSleepMin),
+        )
+      }
+    }
+    if (c.morningWakeClockMin !== null && prev1?.morningWakeClockMin !== null && prev1?.morningWakeClockMin !== undefined) {
+      c.wakeShiftMin = Math.abs(c.morningWakeClockMin - prev1.morningWakeClockMin)
+    }
+    if (c.firstAsleepMinFromNoon !== null && prev1?.firstAsleepMinFromNoon !== null && prev1?.firstAsleepMinFromNoon !== undefined) {
+      c.bedtimeShiftMin = Math.abs(c.firstAsleepMinFromNoon - prev1.firstAsleepMinFromNoon)
+    }
   }
 
   return cycles

@@ -89,7 +89,9 @@ export function OneThumbSleepDock({
         >
           <PrimaryIcon size={16} />
           <span>
-            {liveState.suggestedPrimaryLabel}
+            {liveState.suggestedPrimary === 'carried_end'
+              ? 'Put Down Awake'
+              : liveState.suggestedPrimaryLabel}
             {liveState.suggestedPrimary === 'fell_asleep' ||
             liveState.suggestedPrimary === 'nap_start'
               ? carriedMode
@@ -221,7 +223,7 @@ export function OneThumbSleepDock({
               onClick={() => handleTapEvent('carried_end')}
             >
               <span className="event-tone-dot walk" aria-hidden="true" />
-              <span>Stop walking</span>
+              <span>Put down awake</span>
             </button>
             <button
               id="thumb-pad-went_to_room"

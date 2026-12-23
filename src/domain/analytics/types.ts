@@ -5,7 +5,10 @@ import type {
   DinnerIntake,
   MoodEntry,
   MoodScore,
+  NapLocation,
+  ScreenBeforeBed,
   SleepEvent,
+  WindDownStyle,
 } from '../../types/wellness'
 
 export type AnalyticsTimezone = 'local' | 'utc'
@@ -44,10 +47,14 @@ export interface ReconstructedSleepSegment {
   carried: boolean
 }
 
+export type WakingPhenotype = 'early_cycle' | 'mid_night' | 'early_morning'
+
 export interface ReconstructedWaking {
   wokeEventId: string
   wokeTs: number
   wokeMinFromNoon: number
+  hoursAfterOnset?: number | null
+  phenotype?: WakingPhenotype
   carriedEventId: string | null
   carriedTs: number | null
   asleepEventId: string | null
@@ -88,9 +95,11 @@ export interface CanonicalSleepCycle {
   naps: ReconstructedNap[]
   napCount: number
   totalNapMin: number
+  napStartClockMin?: number | null // Minutes from 00:00 of first nap start
   lastNapEndTs: number | null
   lastNapEndClockMin: number | null
   ww1Min: number | null // morningWake(D) -> first nap_start(D)
+  wwRatio?: number | null // ww2ToRoomMin / ww1Min
   wentToRoomTs: number | null
   wentToRoomMinFromNoon: number | null
   bedtimeCarriedTs: number | null
@@ -106,6 +115,7 @@ export interface CanonicalSleepCycle {
   sleepSegments: ReconstructedSleepSegment[]
   wakings: ReconstructedWaking[]
   nightSleepMin: number | null // Completed overnight sleep only (null if incomplete)
+  sleepEfficiencyPct?: number | null // nightSleepMin / (nightSleepMin + wasoMin) * 100
   longestStretchMin: number | null // Longest uninterrupted sleep segment in completed night
   firstStretchMin: number | null // First sleep stretch before first waking (or morning wake)
   wasoMin: number | null // Total wake after sleep onset (null if incomplete)
@@ -120,6 +130,11 @@ export interface CanonicalSleepCycle {
   totalDayAwakeToSleepMin: number | null // Total daytime awake minutes from morningWake to firstAsleep minus naps
   total24hSleepMin: number | null // totalNapMin + nightSleepMin (when complete & nap logged)
   total24hOpportunityMin: number | null // totalNapMin + nightSleepMin + wasoMin
+  preBed24hSleepMin?: number | null // prevNightSleepMin + totalNapMin (causally clean pre-bed sleep load)
+  prior2DayAvg24hSleepMin?: number | null // average of prior 2 completed 24h sleep totals
+  rolling2DaySleepDebtMin?: number | null // 2*median24h - (prev1_24h + prev2_24h)
+  wakeShiftMin?: number | null // |morningWakeClockMin(D) - morningWakeClockMin(D-1)|
+  bedtimeShiftMin?: number | null // |firstAsleepMinFromNoon(D) - firstAsleepMinFromNoon(D-1)|
   nextMorningWakeTs: number | null // Morning wake closing Night D (morning of D+1)
   nextMorningWakeClockMin: number | null // Minutes from 00:00 on D+1
   nextMorningWakeMinFromNoon?: number | null // Minutes from noon on D for schedule plotting
@@ -134,6 +149,10 @@ export interface CanonicalSleepCycle {
   dinnerIntake?: DinnerIntake
   bathTime?: BathTime
   isSick?: boolean
+  screenBeforeBed?: ScreenBeforeBed
+  bedtimeSnack?: boolean
+  napLocation?: NapLocation
+  windDownStyle?: WindDownStyle
   dayStartMorningMood?: MoodScore // Logged on morning of D (from bucket D)
   bedtimeMood?: MoodScore // Logged on evening of D
   nextMorningMood?: MoodScore // Logged on morning of D+1 (outcome of Night D!)
@@ -833,6 +852,89 @@ export interface SleepCoachingSummary {
   experiment: SleepExperimentCard | null
 }
 
+export interface WakingPhenotypeBucket {
+  id: WakingPhenotype
+  label: string
+  windowLabel: string
+  count: number
+  totalWasoMin: number
+  sharePct: number
+  medianWasoMin: number | null
+  medianCarryMin: number | null
+  causeHint: string
+}
+
+export interface WakingPhenotypeSummary {
+  totalWakings: number
+  buckets: WakingPhenotypeBucket[]
+  dominantPhenotype: WakingPhenotype | null
+  prescriptionTitle: string | null
+  prescriptionBody: string | null
+}
+
+export interface SleepAssociationAudit {
+  napSoloPct: number | null
+  napTotal: number
+  napSoloCount: number
+  bedtimeSoloPct: number | null
+  bedtimeTotal: number
+  bedtimeSoloCount: number
+  overnightSoloPct: number | null
+  overnightTotal: number
+  overnightSoloCount: number
+  bedtimeMedianWaitMin: number | null
+  bedtimeMedianCarryMin: number | null
+  overnightMedianWaitMin: number | null
+  recentOvernightWaitMin: number | null
+  priorOvernightWaitMin: number | null
+  hasSkillParadox: boolean
+  takeaway: string | null
+}
+
+export interface SleepDebtSummary {
+  personal24hBudgetMin: number | null
+  latest2DayDebtMin: number | null
+  latestPreBed24hLoadMin: number | null
+  debtToBedCarryRho: number | null
+  debtToWasoRho: number | null
+  statusLabel: string
+  takeaway: string | null
+}
+
+export interface CircadianDayTypeStats {
+  count: number
+  avgScore: number | null
+  medianWasoMin: number | null
+  medianNapMin: number | null
+  medianWakeClockMin: number | null
+  medianDayAwakeMin: number | null
+}
+
+export interface CircadianSplitSummary {
+  weekday: CircadianDayTypeStats
+  weekend: CircadianDayTypeStats
+  scoreGapPts: number | null
+  wasoGapMin: number | null
+  wakeRegularitySdMin: number | null
+  bedtimeRegularitySdMin: number | null
+  takeaway: string | null
+}
+
+export interface ParentDayToChildNightSummary {
+  pairedDays: number
+  moodToWasoRho: number | null
+  moodToScoreRho: number | null
+  energyToWasoRho: number | null
+  energyToScoreRho: number | null
+  activeDayCount: number
+  restDayCount: number
+  activeDayAvgScore: number | null
+  restDayAvgScore: number | null
+  activeDayAvgWaso: number | null
+  restDayAvgWaso: number | null
+  takeaway: string | null
+}
+
 export interface ChildSleepAnalysis {
   completeNights: number
   totalCycles: number
@@ -841,6 +943,10 @@ export interface ChildSleepAnalysis {
   carryingBreakdown: CarryingBreakdown
   sleepBudget: SleepBudgetSummary
   wakingClock: WakingClockSummary
+  wakingPhenotypes?: WakingPhenotypeSummary
+  associationAudit?: SleepAssociationAudit
+  sleepDebt?: SleepDebtSummary
+  circadianSplit?: CircadianSplitSummary
   effortSeries: NightlyEffortPoint[]
   bivariateTests: BivariateStatResult[]
   factorComparisons: SleepFactorComparison[]
@@ -871,6 +977,7 @@ export interface CrossStreamAnalysis {
   pairs: CrossStreamPair[]
   bivariateTests: BivariateStatResult[]
   highVsLowWaso: CrossStreamGroupComparison | null
+  parentDayToChildNight?: ParentDayToChildNightSummary | null
   insights: InsightCard[]
 }
 

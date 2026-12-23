@@ -7,10 +7,14 @@ import type {
   MoodEntry,
   MoodExerciseContext,
   MoodScore,
+  NapLocation,
   RunFeel,
+  ScreenBeforeBed,
   SleepEvent,
   SleepEventType,
   SleepNightLog,
+  WakingReason,
+  WindDownStyle,
 } from '../types/wellness'
 import { addDays, parseLocalDateKey, toLocalDateKey } from '../domain/dateUtils'
 import { timeInputToEventTimestamp, timeInputToNightTimestamp } from '../domain/sleepAnalytics'
@@ -141,11 +145,45 @@ export const DAY_SETTING_OPTIONS: { id: DaySetting; label: string }[] = [
   { id: 'daycare', label: 'Daycare' },
 ]
 
+export const SCREEN_BEFORE_BED_OPTIONS: { id: ScreenBeforeBed; label: string; shortLabel: string }[] = [
+  { id: 'none', label: 'None', shortLabel: 'No screen' },
+  { id: 'early', label: '>1h before', shortLabel: 'Early screen' },
+  { id: 'late', label: '<1h before', shortLabel: 'Late screen' },
+]
+
+export const NAP_LOCATION_OPTIONS: { id: NapLocation; label: string; shortLabel: string }[] = [
+  { id: 'crib', label: 'Crib', shortLabel: 'Crib nap' },
+  { id: 'daycare', label: 'Daycare', shortLabel: 'Daycare nap' },
+  { id: 'car_stroller', label: 'Car / Stroller', shortLabel: 'Motion nap' },
+  { id: 'contact', label: 'Contact', shortLabel: 'Contact nap' },
+]
+
+export const WIND_DOWN_OPTIONS: { id: WindDownStyle; label: string; shortLabel: string }[] = [
+  { id: 'calm_books', label: 'Books', shortLabel: 'Books' },
+  { id: 'massage', label: 'Massage', shortLabel: 'Massage' },
+  { id: 'active_play', label: 'Active', shortLabel: 'Active' },
+  { id: 'rushed', label: 'Rushed', shortLabel: 'Rushed' },
+]
+
+export const WAKING_REASON_OPTIONS: { id: WakingReason; label: string }[] = [
+  { id: 'habit', label: 'Habit' },
+  { id: 'hungry', label: 'Hungry' },
+  { id: 'discomfort', label: 'Discomfort' },
+  { id: 'nightmare', label: 'Bad dream' },
+  { id: 'noise', label: 'Noise' },
+]
+
 export const SLEEP_CONTEXT_TAGS: { id: string; label: string }[] = [
   { id: 'calm_evening', label: 'Calm evening' },
   { id: 'good_nap', label: 'Good nap' },
   { id: 'skipped_nap', label: 'Skipped nap' },
   { id: 'overtired', label: 'Overtired' },
+  { id: 'teething', label: 'Teething / molars' },
+  { id: 'massage_calm', label: 'Massage / cuddle' },
+  { id: 'car_stroller_nap', label: 'Car / stroller nap' },
+  { id: 'night_milk', label: 'Night milk / water' },
+  { id: 'routine_change', label: 'Routine change' },
+  { id: 'room_temp', label: 'Room warm / cool' },
 ]
 
 /**

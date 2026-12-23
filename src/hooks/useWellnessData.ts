@@ -412,10 +412,15 @@ export function useWellnessData() {
       normalized.bedtimeMood === undefined &&
       normalized.morningMood === undefined &&
       normalized.isSick === undefined &&
+      normalized.daySetting === undefined &&
       normalized.dinnerIntake === undefined &&
       normalized.bathTime === undefined &&
       normalized.bathBeforeBed === undefined &&
       normalized.activeDay === undefined &&
+      normalized.screenBeforeBed === undefined &&
+      normalized.bedtimeSnack === undefined &&
+      normalized.napLocation === undefined &&
+      normalized.windDownStyle === undefined &&
       normalized.moodTags.length === 0 &&
       !normalized.note?.trim()
 
@@ -568,6 +573,10 @@ export function useWellnessData() {
           | 'dinnerIntake'
           | 'bathTime'
           | 'activeDay'
+          | 'screenBeforeBed'
+          | 'bedtimeSnack'
+          | 'napLocation'
+          | 'windDownStyle'
           | 'moodTags'
           | 'note'
         >

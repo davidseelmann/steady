@@ -47,6 +47,7 @@ export interface DailySleepForecast {
     dayOutlook: string | null
     tone: 'good' | 'caution' | 'neutral'
   }
+  sleepLoadNote?: string | null
   arc: {
     horizonStartTs: number
     horizonEndTs: number
@@ -157,7 +158,24 @@ export function computeDailySleepForecast(input: {
 
   const lastCompletedNap = completedNaps.length > 0 ? completedNaps[completedNaps.length - 1] : null
 
-  // Extract tonight's bedtime onset if already logged today
+  // Extract tonight's bedtime onset if already logged today (or active overnight between 00:00–05:59)
+  const nowHour = new Date(nowMs).getHours()
+  const isOvernightActive =
+    nowHour < 6 &&
+    (liveState.phase === 'asleep_night' ||
+      liveState.phase === 'awake_night' ||
+      liveState.phase === 'walking' ||
+      liveState.phase === 'in_room')
+  const overnightFallbackAsleepEv = isOvernightActive
+    ? [...allEvents]
+        .reverse()
+        .find(
+          (ev) =>
+            ev.type === 'fell_asleep' &&
+            ev.timestamp <= nowMs &&
+            nowMs - ev.timestamp <= 14 * 3_600_000,
+        ) ?? null
+    : null
   const todayFellAsleepEv =
     todayEvents.find((ev) => ev.type === 'fell_asleep' && ev.timestamp >= horizonStartTs + 10 * 3_600_000) ??
     todayEvents.find(
@@ -165,7 +183,7 @@ export function computeDailySleepForecast(input: {
         ev.type === 'fell_asleep' &&
         (todayMorningWakeTs === null || ev.timestamp > todayMorningWakeTs + 4 * 3_600_000),
     ) ??
-    null
+    overnightFallbackAsleepEv
 
   // Historical medians with sensible toddler fallbacks
   const histWw1Min = budget.ww1Summary.median ?? sleepAnalytics.medianPreBedWakeWindowMin ?? 240
@@ -290,7 +308,7 @@ export function computeDailySleepForecast(input: {
     const minsUntil = Math.round((startTs - nowMs) / 60_000)
     const timingNote =
       minsUntil > 15
-        ? `In ${fmtDurShort(minsUntil)} · cap ≤${fmtDurShort(recommendedCapMin)}`
+        ? `In ${fmtDurShort(minsUntil)} · WW1 ${fmtDurShort(ww1Lo)}+ · cap ≤${fmtDurShort(recommendedCapMin)}`
         : minsUntil >= -30
           ? `Window open · cap ≤${fmtDurShort(recommendedCapMin)}`
           : `Cap ≤${fmtDurShort(recommendedCapMin)} to protect night`
@@ -321,8 +339,15 @@ export function computeDailySleepForecast(input: {
     expectedWakeEndTs: null,
   }
 
-  if (todayFellAsleepEv !== null || (liveState.phase === 'asleep_night' && liveState.sinceTs !== null)) {
-    const asleepTs = todayFellAsleepEv?.timestamp ?? liveState.sinceTs!
+  if (
+    todayFellAsleepEv !== null ||
+    (liveState.phase === 'asleep_night' && liveState.sinceTs !== null) ||
+    overnightFallbackAsleepEv !== null
+  ) {
+    const asleepTs =
+      overnightFallbackAsleepEv?.timestamp ??
+      todayFellAsleepEv?.timestamp ??
+      liveState.sinceTs!
     const estNight = plan?.expectedNightSleepMin ?? Math.round(histNightMedMin)
     const wakeStartTs = plan?.expectedMorningWakeStartTs ?? asleepTs + (estNight - 15) * 60_000
     const wakeEndTs = plan?.expectedMorningWakeEndTs ?? asleepTs + (estNight + 15) * 60_000
@@ -555,6 +580,7 @@ export function computeDailySleepForecast(input: {
       dayOutlook,
       tone,
     },
+    sleepLoadNote: rigorousAnalytics.childSleep.sleepDebt?.takeaway ?? null,
     arc: {
       horizonStartTs,
       horizonEndTs,

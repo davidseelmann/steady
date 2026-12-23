@@ -317,6 +317,69 @@ export function CrossImpactSection({ report }: CrossImpactSectionProps) {
         </div>
       )}
 
+      {crossImpact.parentDayToChildNight && (
+        <div className="subpanel-block" style={{ marginTop: 14 }}>
+          <div className="section-header">
+            <h3 className="section-kicker">Your Day &rarr; Her Night</h3>
+            <span className="section-meta mono-num">
+              {crossImpact.parentDayToChildNight.pairedDays} days
+            </span>
+          </div>
+          {crossImpact.parentDayToChildNight.takeaway && (
+            <p className="chart-caption">{crossImpact.parentDayToChildNight.takeaway}</p>
+          )}
+          <div className="compare-table" style={{ marginTop: 8 }}>
+            <div className="compare-head">
+              <span>Signal</span>
+              <span>Link</span>
+              <span>Detail</span>
+            </div>
+            {crossImpact.parentDayToChildNight.moodToScoreRho !== null && (
+              <div className="compare-row">
+                <span>Your mood &rarr; score</span>
+                <span className="mono-num">
+                  rho {crossImpact.parentDayToChildNight.moodToScoreRho >= 0 ? '+' : ''}
+                  {crossImpact.parentDayToChildNight.moodToScoreRho.toFixed(2)}
+                </span>
+                <span className="mono-num">
+                  {crossImpact.parentDayToChildNight.moodToWasoRho !== null
+                    ? `WASO ${crossImpact.parentDayToChildNight.moodToWasoRho >= 0 ? '+' : ''}${crossImpact.parentDayToChildNight.moodToWasoRho.toFixed(2)}`
+                    : '—'}
+                </span>
+              </div>
+            )}
+            {crossImpact.parentDayToChildNight.energyToScoreRho !== null && (
+              <div className="compare-row">
+                <span>Your energy &rarr; score</span>
+                <span className="mono-num">
+                  rho {crossImpact.parentDayToChildNight.energyToScoreRho >= 0 ? '+' : ''}
+                  {crossImpact.parentDayToChildNight.energyToScoreRho.toFixed(2)}
+                </span>
+                <span className="mono-num">
+                  {crossImpact.parentDayToChildNight.energyToWasoRho !== null
+                    ? `WASO ${crossImpact.parentDayToChildNight.energyToWasoRho >= 0 ? '+' : ''}${crossImpact.parentDayToChildNight.energyToWasoRho.toFixed(2)}`
+                    : '—'}
+                </span>
+              </div>
+            )}
+            {crossImpact.parentDayToChildNight.activeDayAvgScore !== null &&
+              crossImpact.parentDayToChildNight.restDayAvgScore !== null && (
+                <div className="compare-row">
+                  <span>Active vs rest day</span>
+                  <span className="mono-num">
+                    {crossImpact.parentDayToChildNight.activeDayAvgScore} vs{' '}
+                    {crossImpact.parentDayToChildNight.restDayAvgScore}
+                  </span>
+                  <span className="mono-num">
+                    {crossImpact.parentDayToChildNight.activeDayCount}v
+                    {crossImpact.parentDayToChildNight.restDayCount}n
+                  </span>
+                </div>
+              )}
+          </div>
+        </div>
+      )}
+
       {crossImpact.insights.length > 0 && (
         <div className="insights-stack" style={{ marginTop: 14 }}>
           {crossImpact.insights.map((card) => (

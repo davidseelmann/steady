@@ -45,7 +45,7 @@ export function runAnalyticsEngine(
 
   const childSleep = analyzeChildSleepTier1(cycles, { nowMs: options?.nowMs, seed, timezone: tz })
   const adultMood = analyzeAdultMoodTier1(adultDays, residuals, moodsByDay, { seed })
-  const crossImpact = analyzeCrossStreamTier1(pairs, { seed })
+  const crossImpact = analyzeCrossStreamTier1(pairs, { seed, cycles, adultDays })
 
   const tier2 = evaluateTier2AndFDR({
     cycles,

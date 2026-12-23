@@ -5,18 +5,25 @@ import type {
   DaySetting,
   DinnerIntake,
   MoodScore,
+  NapLocation,
+  ScreenBeforeBed,
   SleepAnalyticsReport,
   SleepEvent,
   SleepEventType,
   SleepNightLog,
+  WindDownStyle,
 } from '../types/wellness'
 import {
   BATH_TIME_OPTIONS,
   DAUGHTER_MOOD_OPTIONS,
   DAY_SETTING_OPTIONS,
   DINNER_INTAKE_OPTIONS,
+  NAP_LOCATION_OPTIONS,
+  SCREEN_BEFORE_BED_OPTIONS,
   SLEEP_CONTEXT_TAGS,
   SLEEP_EVENT_META,
+  WAKING_REASON_OPTIONS,
+  WIND_DOWN_OPTIONS,
 } from '../db/seedPresets'
 import {
   addDays,
@@ -26,6 +33,7 @@ import {
   toLocalDateKey,
 } from '../domain/dateUtils'
 import {
+  assignEventsToDisplayCycles,
   dateAndTimeToTimestamp,
   extractContinuousFlow,
   flattenSleepEvents,
@@ -77,6 +85,10 @@ interface SleepViewProps {
         | 'dinnerIntake'
         | 'bathTime'
         | 'activeDay'
+        | 'screenBeforeBed'
+        | 'bedtimeSnack'
+        | 'napLocation'
+        | 'windDownStyle'
         | 'moodTags'
         | 'note'
       >
@@ -120,7 +132,7 @@ function formatDividerDate(dateKey: string, todayKey: string): string {
 }
 
 function summarizeDayState(day: SleepNightLog | null): string {
-  if (!day) return 'Health, dinner, bath & mood'
+  if (!day) return 'Health, dinner, bath, screens & mood'
   const parts: string[] = []
   if (day.isSick === true) parts.push('Sick')
   else if (day.isSick === false) parts.push('Healthy')
@@ -128,18 +140,31 @@ function summarizeDayState(day: SleepNightLog | null): string {
     const opt = DAY_SETTING_OPTIONS.find((o) => o.id === day.daySetting)
     if (opt) parts.push(opt.label)
   }
+  if (day.napLocation) {
+    const opt = NAP_LOCATION_OPTIONS.find((o) => o.id === day.napLocation)
+    if (opt) parts.push(opt.shortLabel)
+  }
   if (day.dinnerIntake) {
     const opt = DINNER_INTAKE_OPTIONS.find((o) => o.id === day.dinnerIntake)
-    if (opt) parts.push(`Dinner: ${opt.label}`)
+    if (opt) parts.push(`Dinner: ${opt.shortLabel}`)
   }
+  if (day.bedtimeSnack) parts.push('Snack')
   const bath = resolveBathTime(day)
   if (bath) {
     const opt = BATH_TIME_OPTIONS.find((o) => o.id === bath)
     if (opt) parts.push(`Bath: ${opt.label}`)
   }
-  if (day.bedtimeMood) parts.push(`Bed ${day.bedtimeMood}/5`)
+  if (day.screenBeforeBed && day.screenBeforeBed !== 'none') {
+    const opt = SCREEN_BEFORE_BED_OPTIONS.find((o) => o.id === day.screenBeforeBed)
+    if (opt) parts.push(opt.shortLabel)
+  }
+  if (day.windDownStyle) {
+    const opt = WIND_DOWN_OPTIONS.find((o) => o.id === day.windDownStyle)
+    if (opt) parts.push(opt.shortLabel)
+  }
   if (day.morningMood) parts.push(`AM ${day.morningMood}/5`)
-  return parts.length > 0 ? parts.join(' · ') : 'Health, dinner, bath & mood'
+  if (day.bedtimeMood) parts.push(`Bed ${day.bedtimeMood}/5`)
+  return parts.length > 0 ? parts.join(' · ') : 'Health, dinner, bath, screens & mood'
 }
 
 export function SleepView({
@@ -200,6 +225,11 @@ export function SleepView({
   }, [todayKey])
 
   const allSortedEvents = useMemo(() => flattenSleepEvents(sleepNights), [sleepNights])
+
+  const displayCycles = useMemo(
+    () => assignEventsToDisplayCycles(allSortedEvents),
+    [allSortedEvents],
+  )
 
   const continuousFlow = useMemo(
     () => extractContinuousFlow(allSortedEvents, nowMs),
@@ -345,6 +375,34 @@ export function SleepView({
     const currentVal = resolveBathTime(currentStateDay)
     await onUpdateNightMeta(stateDateKey, {
       bathTime: currentVal === time ? undefined : time,
+    })
+  }
+
+  const handleSetScreenBeforeBed = async (val: ScreenBeforeBed) => {
+    const currentVal = currentStateDay?.screenBeforeBed
+    await onUpdateNightMeta(stateDateKey, {
+      screenBeforeBed: currentVal === val ? undefined : val,
+    })
+  }
+
+  const handleSetBedtimeSnack = async (val: boolean) => {
+    const currentVal = currentStateDay?.bedtimeSnack
+    await onUpdateNightMeta(stateDateKey, {
+      bedtimeSnack: currentVal === val ? undefined : val,
+    })
+  }
+
+  const handleSetNapLocation = async (val: NapLocation) => {
+    const currentVal = currentStateDay?.napLocation
+    await onUpdateNightMeta(stateDateKey, {
+      napLocation: currentVal === val ? undefined : val,
+    })
+  }
+
+  const handleSetWindDownStyle = async (val: WindDownStyle) => {
+    const currentVal = currentStateDay?.windDownStyle
+    await onUpdateNightMeta(stateDateKey, {
+      windDownStyle: currentVal === val ? undefined : val,
     })
   }
 
@@ -566,14 +624,31 @@ export function SleepView({
                 <div className="timeline-list">
                   {shownFeedEvents.map((ev, idx) => {
                     const evDateKey = toLocalDateKey(new Date(ev.timestamp))
-                    const prevShownDateKey =
+                    const disp = displayCycles.get(ev.id) ?? {
+                      cycleKey: evDateKey,
+                      part: (ev.type === 'nap_start' || ev.type === 'nap_end' || ev.type === 'morning_wake')
+                        ? 'day'
+                        : 'night',
+                    }
+                    const groupId = `${disp.part}:${disp.cycleKey}`
+                    const prevDisp =
                       idx > 0
-                        ? toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp))
+                        ? displayCycles.get(shownFeedEvents[idx - 1].id) ?? {
+                            cycleKey: toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp)),
+                            part:
+                              shownFeedEvents[idx - 1].type === 'nap_start' ||
+                              shownFeedEvents[idx - 1].type === 'nap_end' ||
+                              shownFeedEvents[idx - 1].type === 'morning_wake'
+                                ? 'day'
+                                : 'night',
+                          }
                         : null
-                    const showDateDivider = evDateKey !== prevShownDateKey
-                    const dividerCycle = showDateDivider
-                      ? cycleByDateKey.get(evDateKey)
-                      : undefined
+                    const prevGroupId = prevDisp ? `${prevDisp.part}:${prevDisp.cycleKey}` : null
+                    const showDateDivider = groupId !== prevGroupId
+                    const dividerCycle =
+                      showDateDivider && disp.part === 'night'
+                        ? cycleByDateKey.get(disp.cycleKey)
+                        : undefined
 
                     const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
                     const tone = getEventToneClass(ev.type)
@@ -590,13 +665,22 @@ export function SleepView({
                       Boolean(pairedNapStart) ||
                       (ev.type === 'fell_asleep' && ev.carried !== undefined)
                     const methodIsWalked = Boolean(methodTarget?.carried)
+                    const wakingReasonLbl =
+                      ev.type === 'woke_up' && ev.wakingReason
+                        ? WAKING_REASON_OPTIONS.find((o) => o.id === ev.wakingReason)?.label
+                        : null
 
                     return (
                       <div key={ev.id}>
                         {showDateDivider && (
-                          <div className="flow-date-divider">
-                            <span>{formatDividerDate(evDateKey, todayKey)}</span>
-                            {dividerCycle?.nightScore !== null &&
+                          <div className={`flow-date-divider ${disp.part === 'night' ? 'is-night' : ''}`}>
+                            <span>
+                              {disp.part === 'night'
+                                ? `Night of ${formatDividerDate(disp.cycleKey, todayKey)}`
+                                : `${formatDividerDate(disp.cycleKey, todayKey)} · Day`}
+                            </span>
+                            {disp.part === 'night' &&
+                              dividerCycle?.nightScore !== null &&
                               dividerCycle?.nightScore !== undefined &&
                               dividerCycle.nightScoreTier && (
                                 <button
@@ -629,6 +713,12 @@ export function SleepView({
                                     >
                                       · {methodIsWalked ? 'Walked' : 'Solo'}
                                     </span>
+                                  )}
+                                  {wakingReasonLbl && (
+                                    <span className="sleep-method-tag">· {wakingReasonLbl}</span>
+                                  )}
+                                  {ev.type === 'carried_end' && ev.putDownAwake && (
+                                    <span className="sleep-method-tag">· Put down awake</span>
                                   )}
                                 </span>
                                 <span className="timeline-meta">
@@ -762,27 +852,34 @@ export function SleepView({
           setDayStateSheetOpen(false)
         }}
         headerSlot={
-          <div className="sheet-day-switcher">
-            <button
-              type="button"
-              className="step-square-btn"
-              onClick={() => setStateDateKey((d) => addDays(d, -1))}
-              aria-label="Previous day state"
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <strong style={{ fontSize: '0.9rem' }}>
-              {formatDividerDate(stateDateKey, todayKey)}
-            </strong>
-            <button
-              type="button"
-              className="step-square-btn"
-              disabled={!canAdvanceStateDate}
-              onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
-              aria-label="Next day state"
-            >
-              <ChevronRight size={18} />
-            </button>
+          <div>
+            <div className="sheet-day-switcher">
+              <button
+                type="button"
+                className="step-square-btn"
+                onClick={() => setStateDateKey((d) => addDays(d, -1))}
+                aria-label="Previous day state"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <strong style={{ fontSize: '0.9rem' }}>
+                {formatDividerDate(stateDateKey, todayKey)}
+              </strong>
+              <button
+                type="button"
+                className="step-square-btn"
+                disabled={!canAdvanceStateDate}
+                onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
+                aria-label="Next day state"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+            {new Date(nowMs).getHours() < 6 && stateDateKey === todayKey && (
+              <p className="sheet-midnight-hint">
+                After midnight: Morning mood here logs the wake-up after last night; Dinner/Bedtime belong to tonight.
+              </p>
+            )}
           </div>
         }
         footer={
@@ -798,6 +895,28 @@ export function SleepView({
           </button>
         }
       >
+        <div className="day-state-section-kicker">This Morning (after last night)</div>
+        <div>
+          <span className="field-label">Morning wake-up mood</span>
+          <div className="seg-track cols-5">
+            {DAUGHTER_MOOD_OPTIONS.map((opt) => {
+              const selected = currentStateDay?.morningMood === opt.score
+              return (
+                <button
+                  key={`am_${opt.score}`}
+                  type="button"
+                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => handleToggleMood('morningMood', opt.score)}
+                >
+                  <span className="scale-num">{opt.score}</span>
+                  <span className="scale-word">{opt.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         <div className="pref-list">
           <div className="pref-row">
             <span className="pref-row-label">Health</span>
@@ -820,7 +939,10 @@ export function SleepView({
               </button>
             </div>
           </div>
+        </div>
 
+        <div className="day-state-section-kicker">Daytime</div>
+        <div className="pref-list">
           <div className="pref-row">
             <span className="pref-row-label">Setting</span>
             <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
@@ -862,6 +984,29 @@ export function SleepView({
           </div>
 
           <div className="pref-row pref-row-stack">
+            <span className="pref-row-label">Nap Location</span>
+            <div className="seg-track cols-4">
+              {NAP_LOCATION_OPTIONS.map((opt) => {
+                const active = currentStateDay?.napLocation === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-naploc-${opt.id}`}
+                    type="button"
+                    className={`seg-btn compact-tab ${active ? (opt.id === 'car_stroller' ? 'active-alert' : 'active-accent') : ''}`}
+                    onClick={() => handleSetNapLocation(opt.id)}
+                  >
+                    {opt.id === 'car_stroller' ? 'Car' : opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="day-state-section-kicker">Evening &amp; Tonight</div>
+        <div className="pref-list">
+          <div className="pref-row pref-row-stack">
             <span className="pref-row-label">Dinner</span>
             <div className="seg-track cols-3">
               {DINNER_INTAKE_OPTIONS.map((opt) => {
@@ -880,6 +1025,26 @@ export function SleepView({
                   </button>
                 )
               })}
+            </div>
+          </div>
+
+          <div className="pref-row">
+            <span className="pref-row-label">Bedtime milk / snack</span>
+            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
+              <button
+                type="button"
+                className={`seg-btn ${currentStateDay?.bedtimeSnack === false ? 'active-accent' : ''}`}
+                onClick={() => handleSetBedtimeSnack(false)}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${currentStateDay?.bedtimeSnack === true ? 'active-good' : ''}`}
+                onClick={() => handleSetBedtimeSnack(true)}
+              >
+                Yes
+              </button>
             </div>
           </div>
 
@@ -902,10 +1067,54 @@ export function SleepView({
               })}
             </div>
           </div>
+
+          <div className="pref-row pref-row-stack">
+            <span className="pref-row-label">Evening Screens</span>
+            <div className="seg-track cols-3">
+              {SCREEN_BEFORE_BED_OPTIONS.map((opt) => {
+                const active = currentStateDay?.screenBeforeBed === opt.id
+                const activeClass =
+                  opt.id === 'none' ? 'active-good' : opt.id === 'late' ? 'active-alert' : 'active-accent'
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-screen-${opt.id}`}
+                    type="button"
+                    className={`seg-btn ${active ? activeClass : ''}`}
+                    onClick={() => handleSetScreenBeforeBed(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="pref-row pref-row-stack">
+            <span className="pref-row-label">Wind-Down</span>
+            <div className="seg-track cols-4">
+              {WIND_DOWN_OPTIONS.map((opt) => {
+                const active = currentStateDay?.windDownStyle === opt.id
+                const activeClass =
+                  opt.id === 'calm_books' || opt.id === 'massage' ? 'active-good' : 'active-accent'
+                return (
+                  <button
+                    key={opt.id}
+                    id={`day-state-winddown-${opt.id}`}
+                    type="button"
+                    className={`seg-btn compact-tab ${active ? activeClass : ''}`}
+                    onClick={() => handleSetWindDownStyle(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
 
         <div>
-          <span className="field-label">Bedtime mood</span>
+          <span className="field-label">Tonight’s bedtime mood</span>
           <div className="seg-track cols-5">
             {DAUGHTER_MOOD_OPTIONS.map((opt) => {
               const selected = currentStateDay?.bedtimeMood === opt.score
@@ -925,29 +1134,9 @@ export function SleepView({
           </div>
         </div>
 
+        <div className="day-state-section-kicker">Context &amp; Note</div>
         <div>
-          <span className="field-label">Morning wake-up mood</span>
-          <div className="seg-track cols-5">
-            {DAUGHTER_MOOD_OPTIONS.map((opt) => {
-              const selected = currentStateDay?.morningMood === opt.score
-              return (
-                <button
-                  key={`am_${opt.score}`}
-                  type="button"
-                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => handleToggleMood('morningMood', opt.score)}
-                >
-                  <span className="scale-num">{opt.score}</span>
-                  <span className="scale-word">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div>
-          <span className="field-label">Context</span>
+          <span className="field-label">Tags</span>
           <div className="chip-group">
             {SLEEP_CONTEXT_TAGS.map((tag) => {
               const active = currentStateDay?.moodTags.includes(tag.id) ?? false
@@ -973,7 +1162,7 @@ export function SleepView({
             id="sleep-night-note"
             type="text"
             className="text-input"
-            placeholder="Stroller nap, crib all night..."
+            placeholder="Stroller nap, teething, massage..."
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
             onBlur={handleSaveNote}

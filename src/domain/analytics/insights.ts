@@ -576,6 +576,51 @@ function buildLowPChildRecommendations(childSleep: ChildSleepAnalysis): SleepRec
       buildProof: (b) =>
         `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m night awake per +15m settling`,
     },
+    dinner_ordinal_to_first_stretch: {
+      variableKey: 'dinner_well',
+      pillar: 'routine',
+      outcomeLabel: 'first stretch',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 20,
+      buildAction: () => 'Prioritize a fuller dinner or bedtime snack',
+      buildWhy: (b) =>
+        `Each step up in dinner intake (little → normal → well) adds ~${Math.abs(Math.round(b.scaledEffect))}m to her first uninterrupted sleep stretch.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m first stretch per dinner tier`,
+    },
+    prior2d_sleep_to_bed_carry: {
+      variableKey: 'sleep_debt',
+      pillar: 'bedtime',
+      outcomeLabel: 'bedtime carry',
+      lowerIsBetter: true,
+      controllable: true,
+      minImpact: 4,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Protect prior-day sleep to trim bedtime carrying'
+          : 'Balance prior-day sleep load before bedtime',
+      buildWhy: (b) =>
+        `Each +30m less sleep averaged over the prior 2 days adds ~${Math.abs(Math.round(b.scaledEffect))}m of bedtime carrying.`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m bedtime carry per +30m prior 2d sleep`,
+    },
+    ww_ratio_to_first_stretch: {
+      variableKey: 'ww_balance',
+      pillar: 'wakings',
+      outcomeLabel: 'first stretch',
+      lowerIsBetter: false,
+      controllable: true,
+      minImpact: 20,
+      buildAction: (b) =>
+        b.rho < 0
+          ? 'Balance morning WW1 vs post-nap WW2 for longer first stretch'
+          : 'Keep post-nap wake window longer than morning wake window',
+      buildWhy: (b) =>
+        `A steep WW2/WW1 mismatch tracks with shorter first sleep stretches (${Math.round(b.scaledEffect)}m per +0.2 ratio).`,
+      buildProof: (b) =>
+        `${b.scaledEffect >= 0 ? '+' : ''}${Math.round(b.scaledEffect)}m first stretch per +0.2 WW ratio`,
+    },
   }
 
   for (const b of childSleep.bivariateTests) {

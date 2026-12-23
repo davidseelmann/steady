@@ -193,11 +193,15 @@ export type SleepEventType =
   | 'woke_up'
   | 'morning_wake'
 
+export type WakingReason = 'habit' | 'hungry' | 'discomfort' | 'nightmare' | 'noise'
+
 export interface SleepEvent {
   id: string
   type: SleepEventType
   timestamp: number // epoch ms
   carried?: boolean // for fell_asleep / nap_start: true = walked/carried, false = by herself (solo)
+  wakingReason?: WakingReason // optional reason tag on woke_up events
+  putDownAwake?: boolean // optional flag on carried_end when put down drowsy-but-awake
   note?: string
 }
 
@@ -206,6 +210,12 @@ export type DinnerIntake = 'little' | 'normal' | 'well'
 export type BathTime = 'morning' | 'afternoon' | 'none'
 
 export type DaySetting = 'daycare' | 'home'
+
+export type ScreenBeforeBed = 'none' | 'early' | 'late'
+
+export type NapLocation = 'crib' | 'daycare' | 'car_stroller' | 'contact'
+
+export type WindDownStyle = 'calm_books' | 'massage' | 'active_play' | 'rushed'
 
 export interface SleepNightLog {
   id: string // equals nightDateKey for 1-to-1 per-night lookup
@@ -219,6 +229,10 @@ export interface SleepNightLog {
   bathTime?: BathTime // 'morning' | 'afternoon' | 'none'
   bathBeforeBed?: boolean // legacy fallback if saved prior to BathTime
   activeDay?: boolean // binary: true = active/outdoors, false = quiet/indoor
+  screenBeforeBed?: ScreenBeforeBed // 'none' | 'early' (>1h before) | 'late' (<1h before)
+  bedtimeSnack?: boolean // bedtime milk or protein/complex-carb snack
+  napLocation?: NapLocation // 'crib' | 'daycare' | 'car_stroller' | 'contact'
+  windDownStyle?: WindDownStyle // 'calm_books' | 'massage' | 'active_play' | 'rushed'
   moodTags: string[]
   note?: string
   updatedAt: number

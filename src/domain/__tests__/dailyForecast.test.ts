@@ -131,4 +131,43 @@ describe('computeDailySleepForecast', () => {
     expect(afterForecast.bestBedtime.status).toBe('exact')
     expect(afterForecast.bestBedtime.roomStartTs).not.toBeNull()
   })
+
+  it('maintains asleep forecast continuity at 02:30 AM across midnight boundary', () => {
+    const todayKey = '2026-12-23'
+    const yesterdayKey = '2026-12-22'
+    const history = generateSampleSleepNights(yesterdayKey)
+    const bedtimeTs = atLocal(yesterdayKey, 21, 15)
+    const eveningLog: SleepNightLog = {
+      id: yesterdayKey,
+      nightDateKey: yesterdayKey,
+      events: [
+        { id: 'ov_mw', type: 'morning_wake', timestamp: atLocal(yesterdayKey, 7, 15) },
+        { id: 'ov_ns', type: 'nap_start', timestamp: atLocal(yesterdayKey, 12, 45), carried: false },
+        { id: 'ov_ne', type: 'nap_end', timestamp: atLocal(yesterdayKey, 14, 15) },
+        { id: 'ov_wtr', type: 'went_to_room', timestamp: atLocal(yesterdayKey, 20, 50) },
+        { id: 'ov_fa', type: 'fell_asleep', timestamp: bedtimeTs, carried: true },
+      ],
+      moodTags: [],
+      updatedAt: bedtimeTs,
+    }
+    const nights = [eveningLog, ...history.filter((n) => n.nightDateKey !== yesterdayKey)]
+    const nowOvernight = atLocal(todayKey, 2, 30)
+    const liveState = getCurrentSleepState(flattenSleepEvents(nights), null, nowOvernight)
+    const forecast = computeDailySleepForecast({
+      todayKey,
+      sleepNights: nights,
+      sleepAnalytics: computeSleepAnalytics(nights),
+      rigorousAnalytics: runAnalyticsEngine(
+        { sleepNights: nights, moods: [], activities: [] },
+        { nowMs: nowOvernight },
+      ),
+      liveState,
+      nowMs: nowOvernight,
+    })
+
+    expect(forecast.phase).toBe('sleeping')
+    expect(forecast.bestBedtime.status).toBe('asleep')
+    expect(forecast.bestBedtime.expectedAsleepTs).toBe(bedtimeTs)
+    expect(forecast.bestBedtime.expectedWakeStartTs).not.toBeNull()
+  })
 })

@@ -1319,10 +1319,14 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
   }
 
   const allCycleKeys = new Set<string>([...eventsByCycle.keys(), ...metaByKey.keys()])
+  const hasAnyModernSplitWake = nights.some((n) =>
+    n.events.some((ev) => ev.type === 'morning_wake' && toLocalDateKey(new Date(ev.timestamp)) === n.nightDateKey),
+  )
   const reconstructed: SleepNightLog[] = []
 
   for (const key of allCycleKeys) {
     const meta = metaByKey.get(key)
+    const nextMeta = metaByKey.get(addDays(key, 1))
     const evs = eventsByCycle.get(key) || []
     const hasMeta =
       meta !== undefined &&
@@ -1334,22 +1338,37 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
         meta.bathTime !== undefined ||
         meta.bathBeforeBed !== undefined ||
         meta.activeDay !== undefined ||
+        meta.screenBeforeBed !== undefined ||
+        meta.bedtimeSnack !== undefined ||
+        meta.napLocation !== undefined ||
+        meta.windDownStyle !== undefined ||
         (meta.moodTags && meta.moodTags.length > 0) ||
         Boolean(meta.note?.trim()))
 
     if (evs.length === 0 && !hasMeta) continue
+
+    const hasNextMorningWake = evs.some((ev) => ev.type === 'morning_wake')
+    const alignedMorningMood = hasAnyModernSplitWake
+      ? hasNextMorningWake
+        ? nextMeta?.morningMood
+        : undefined
+      : meta?.morningMood
 
     reconstructed.push({
       id: key,
       nightDateKey: key,
       events: evs,
       bedtimeMood: meta?.bedtimeMood,
-      morningMood: meta?.morningMood,
+      morningMood: alignedMorningMood,
       isSick: meta?.isSick,
       daySetting: meta?.daySetting,
       dinnerIntake: meta?.dinnerIntake,
       bathTime: resolveBathTime(meta),
       activeDay: meta?.activeDay,
+      screenBeforeBed: meta?.screenBeforeBed,
+      bedtimeSnack: meta?.bedtimeSnack,
+      napLocation: meta?.napLocation,
+      windDownStyle: meta?.windDownStyle,
       moodTags: meta?.moodTags || [],
       note: meta?.note,
       updatedAt: meta?.updatedAt ?? Date.now(),
@@ -1357,6 +1376,74 @@ function reconstructCyclesFromContinuousStream(nights: SleepNightLog[]): SleepNi
   }
 
   return reconstructed.sort((a, b) => a.nightDateKey.localeCompare(b.nightDateKey))
+}
+
+export interface DisplayCycleAssignment {
+  cycleKey: string
+  part: 'day' | 'night'
+}
+
+/**
+ * Assigns every sleep event in a chronologically sorted stream to its true display cycle
+ * (`day` for morning_wake / nap_start / nap_end; `night` for went_to_room / carried /
+ * carried_end / fell_asleep / woke_up) so overnight 00:00–07:59 wakings stay grouped under
+ * "Night of D" alongside Night D's score pill.
+ */
+export function assignEventsToDisplayCycles(
+  allSortedEvents: SleepEvent[],
+): Map<string, DisplayCycleAssignment> {
+  const map = new Map<string, DisplayCycleAssignment>()
+  let activeNightCycleKey: string | null = null
+  let lastNightEventTs: number | null = null
+
+  for (const ev of allSortedEvents) {
+    const dt = new Date(ev.timestamp)
+    const calKey = toLocalDateKey(dt)
+    const hour = dt.getHours()
+
+    if (ev.type === 'morning_wake') {
+      activeNightCycleKey = null
+      lastNightEventTs = null
+      map.set(ev.id, { cycleKey: calKey, part: 'day' })
+      continue
+    }
+
+    if (ev.type === 'nap_start' || ev.type === 'nap_end') {
+      map.set(ev.id, { cycleKey: calKey, part: 'day' })
+      continue
+    }
+
+    const defaultNightKey = hour < 12 ? addDays(calKey, -1) : calKey
+    const withinActiveNight: boolean =
+      activeNightCycleKey !== null &&
+      lastNightEventTs !== null &&
+      ev.timestamp - lastNightEventTs <= 16 * 60 * 60_000
+
+    if (ev.type === 'went_to_room') {
+      activeNightCycleKey = defaultNightKey
+      lastNightEventTs = ev.timestamp
+      map.set(ev.id, { cycleKey: activeNightCycleKey, part: 'night' })
+    } else if (ev.type === 'carried' || ev.type === 'carried_end') {
+      const targetKey: string =
+        withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
+      if (withinActiveNight) lastNightEventTs = ev.timestamp
+      map.set(ev.id, { cycleKey: targetKey, part: 'night' })
+    } else if (ev.type === 'fell_asleep') {
+      if (!withinActiveNight || !activeNightCycleKey) {
+        activeNightCycleKey = defaultNightKey
+      }
+      lastNightEventTs = ev.timestamp
+      map.set(ev.id, { cycleKey: activeNightCycleKey, part: 'night' })
+    } else if (ev.type === 'woke_up') {
+      const targetKey: string =
+        withinActiveNight && activeNightCycleKey ? activeNightCycleKey : defaultNightKey
+      activeNightCycleKey = targetKey
+      lastNightEventTs = ev.timestamp
+      map.set(ev.id, { cycleKey: targetKey, part: 'night' })
+    }
+  }
+
+  return map
 }
 
 /**

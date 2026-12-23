@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   analyzeSleepNight,
+  assignEventsToDisplayCycles,
   computeMedian,
   computeSleepAnalytics,
   dateAndTimeToTimestamp,
@@ -706,6 +707,53 @@ describe('Daughter Sleep Analytics Engine', () => {
         resolved[i - 1].top + resolved[i - 1].height + 4 - 1e-6,
       )
     }
+  })
+
+  it('groups midnight-crossing wakings under Night of D and forward-aligns morningMood in split-bucket logs', () => {
+    const nights: SleepNightLog[] = [
+      {
+        id: '2026-12-10',
+        nightDateKey: '2026-12-10',
+        morningMood: 2, // morning of Dec 10 (after Dec 9!)
+        bedtimeMood: 4,
+        moodTags: [],
+        updatedAt: dateAndTimeToTimestamp('2026-12-10', '22:00'),
+        events: [
+          { id: 'd10_mw', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-10', '07:00') },
+          { id: 'd10_ns', type: 'nap_start', timestamp: dateAndTimeToTimestamp('2026-12-10', '12:45'), carried: false },
+          { id: 'd10_ne', type: 'nap_end', timestamp: dateAndTimeToTimestamp('2026-12-10', '14:15') },
+          { id: 'd10_wtr', type: 'went_to_room', timestamp: dateAndTimeToTimestamp('2026-12-10', '20:45') },
+          { id: 'd10_fa', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-10', '21:15'), carried: true },
+        ],
+      },
+      {
+        id: '2026-12-11',
+        nightDateKey: '2026-12-11',
+        morningMood: 5, // morning of Dec 11 (outcome of Night Dec 10!)
+        moodTags: [],
+        updatedAt: dateAndTimeToTimestamp('2026-12-11', '07:30'),
+        events: [
+          { id: 'd11_wu', type: 'woke_up', timestamp: dateAndTimeToTimestamp('2026-12-11', '02:15') },
+          { id: 'd11_ca', type: 'carried', timestamp: dateAndTimeToTimestamp('2026-12-11', '02:20'), carried: true },
+          { id: 'd11_fa2', type: 'fell_asleep', timestamp: dateAndTimeToTimestamp('2026-12-11', '02:35'), carried: true },
+          { id: 'd11_mw', type: 'morning_wake', timestamp: dateAndTimeToTimestamp('2026-12-11', '07:15') },
+        ],
+      },
+    ]
+
+    const allEvents = flattenSleepEvents(nights)
+    const displayMap = assignEventsToDisplayCycles(allEvents)
+    expect(displayMap.get('d10_mw')).toEqual({ cycleKey: '2026-12-10', part: 'day' })
+    expect(displayMap.get('d10_ns')).toEqual({ cycleKey: '2026-12-10', part: 'day' })
+    expect(displayMap.get('d10_fa')).toEqual({ cycleKey: '2026-12-10', part: 'night' })
+    expect(displayMap.get('d11_wu')).toEqual({ cycleKey: '2026-12-10', part: 'night' })
+    expect(displayMap.get('d11_ca')).toEqual({ cycleKey: '2026-12-10', part: 'night' })
+    expect(displayMap.get('d11_fa2')).toEqual({ cycleKey: '2026-12-10', part: 'night' })
+    expect(displayMap.get('d11_mw')).toEqual({ cycleKey: '2026-12-11', part: 'day' })
+
+    const report = computeSleepAnalytics(nights)
+    const dec10 = report.nightMetrics.find((m) => m.nightDateKey === '2026-12-10')!
+    expect(dec10.morningMood).toBe(5)
   })
 })
 

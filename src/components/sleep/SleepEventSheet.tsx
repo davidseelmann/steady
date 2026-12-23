@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import type { SleepEvent, SleepEventType } from '../../types/wellness'
-import { SLEEP_EVENT_META } from '../../db/seedPresets'
+import type { SleepEvent, SleepEventType, WakingReason } from '../../types/wellness'
+import { SLEEP_EVENT_META, WAKING_REASON_OPTIONS } from '../../db/seedPresets'
 import { addDays, toLocalDateKey } from '../../domain/dateUtils'
 import {
   dateAndTimeToTimestamp,
@@ -45,6 +45,8 @@ export function SleepEventSheet({
   const [dateKey, setDateKey] = useState(() => toLocalDateKey())
   const [timeStr, setTimeStr] = useState(() => timestampToTimeInput(Date.now()))
   const [carried, setCarried] = useState<boolean>(defaultCarried)
+  const [wakingReason, setWakingReason] = useState<WakingReason | undefined>(undefined)
+  const [putDownAwake, setPutDownAwake] = useState<boolean>(false)
   const [note, setNote] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
@@ -55,6 +57,8 @@ export function SleepEventSheet({
       setDateKey(toLocalDateKey(new Date(editingEvent.timestamp)))
       setTimeStr(timestampToTimeInput(editingEvent.timestamp))
       setCarried(editingEvent.carried ?? editingEvent.type === 'carried')
+      setWakingReason(editingEvent.wakingReason)
+      setPutDownAwake(Boolean(editingEvent.putDownAwake))
       setNote(editingEvent.note || '')
     } else {
       const ts = defaultTimestamp ?? Date.now()
@@ -62,6 +66,8 @@ export function SleepEventSheet({
       setDateKey(toLocalDateKey(new Date(ts)))
       setTimeStr(timestampToTimeInput(ts))
       setCarried(defaultCarried)
+      setWakingReason(undefined)
+      setPutDownAwake(false)
       setNote('')
     }
   }, [isOpen, editingEvent, defaultType, defaultCarried, defaultTimestamp])
@@ -89,6 +95,8 @@ export function SleepEventSheet({
         type,
         timestamp,
         carried: supportsCarried ? carried : type === 'carried' ? true : undefined,
+        wakingReason: type === 'woke_up' ? wakingReason : undefined,
+        putDownAwake: type === 'carried_end' ? putDownAwake : undefined,
         note: note.trim() || undefined,
       }
       await onSave(payload, editingEvent?.id)
@@ -230,6 +238,49 @@ export function SleepEventSheet({
               onClick={() => setCarried(true)}
             >
               Walked
+            </button>
+          </div>
+        </div>
+      )}
+
+      {type === 'woke_up' && (
+        <div>
+          <span className="field-label">Waking reason (optional)</span>
+          <div className="chip-group">
+            {WAKING_REASON_OPTIONS.map((opt) => {
+              const selected = wakingReason === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`tonal-chip ${selected ? 'selected' : ''}`}
+                  onClick={() => setWakingReason(selected ? undefined : opt.id)}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {type === 'carried_end' && (
+        <div className="pref-row">
+          <span className="pref-row-label">Put down awake?</span>
+          <div className="seg-track cols-2 inline-compact" style={{ width: 176 }} role="group" aria-label="Put down drowsy-but-awake">
+            <button
+              type="button"
+              className={`seg-btn ${!putDownAwake ? 'active-accent' : ''}`}
+              onClick={() => setPutDownAwake(false)}
+            >
+              Asleep
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${putDownAwake ? 'active-good' : ''}`}
+              onClick={() => setPutDownAwake(true)}
+            >
+              Drowsy awake
             </button>
           </div>
         </div>
