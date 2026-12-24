@@ -131,7 +131,7 @@ function resolveBathTime(night: SleepNightLog | undefined): SleepNightLog['bathT
 }
 
 export const NIGHT_SCORE_FLOOR_MIN = 300
-export const NIGHT_SCORE_TARGET_MIN = 480
+export const NIGHT_SCORE_TARGET_MIN = 540
 export const NIGHT_SCORE_RANGE_MIN = NIGHT_SCORE_TARGET_MIN - NIGHT_SCORE_FLOOR_MIN
 export const FIRST_SLEEP_DEDUCTION_MIN = 60
 export const NIGHTLY_WAKEUP_DEDUCTION_MIN = 30

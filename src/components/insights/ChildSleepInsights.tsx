@@ -945,11 +945,11 @@ export function ChildSleepInsights({
       <BottomSheet isOpen={formulaOpen} title="How Night Score Works" onClose={() => setFormulaOpen(false)}>
         <div className="sheet-body">
           <p className="sheet-prose">
-            Night Score maps net nightly sleep linearly from <strong>5h (0)</strong> to <strong>8h+ (100)</strong>, recalibrated across all logs and impact models with every entry:
+            Night Score maps net nightly sleep linearly from <strong>5h (0)</strong> to <strong>9h+ (100)</strong>, recalibrated across all logs and impact models with every entry:
           </p>
           <div className="compare-table" style={{ marginTop: 12 }}>
             <div className="compare-row">
-              <span>8h+ net sleep</span>
+              <span>9h+ net sleep</span>
               <span className="mono-num" style={{ color: 'var(--restore-text)' }}>100</span>
             </div>
             <div className="compare-row">
@@ -957,7 +957,7 @@ export function ChildSleepInsights({
               <span className="mono-num">0</span>
             </div>
             <div className="compare-row">
-              <span>Between 5h and 8h</span>
+              <span>Between 5h and 9h</span>
               <span className="mono-num">Linear scale</span>
             </div>
             <div className="compare-row">
