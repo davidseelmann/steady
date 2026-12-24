@@ -74,6 +74,12 @@ export type NightScoreTier = 'great' | 'good' | 'fair' | 'rough'
 export interface NightScoreBreakdown {
   score: number
   tier: NightScoreTier
+  nightSleepMin: number
+  firstSleepDeductionMin: number
+  wakingCount: number
+  wakingDeductionMin: number
+  effectiveSleepMin: number
+  targetSleepMin: number
   scaleMin: number
   walkedWakingCount: number
   soloWakingCount: number

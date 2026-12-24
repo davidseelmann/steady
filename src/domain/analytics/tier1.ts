@@ -2385,7 +2385,7 @@ export function analyzeChildSleepTier1(
     scoredNightsCount > 0 ? Math.max(...scoredCycles.map((c) => c.nightScore)) : null
   const greatNightCount = scoredCycles.filter((c) => c.nightScore >= 85).length
   const straightThroughCount = scoredCycles.filter(
-    (c) => c.nightScoreBreakdown.walkedWakingCount === 0,
+    (c) => c.nightScoreBreakdown.wakingCount === 0,
   ).length
 
   let recent7dAvg: number | null = null
@@ -2452,8 +2452,8 @@ export function analyzeChildSleepTier1(
     const byScoreDesc = [...scoredCycles].sort(
       (a, b) =>
         b.nightScore - a.nightScore ||
-        a.nightScoreBreakdown.walkedWakingCount - b.nightScoreBreakdown.walkedWakingCount ||
-        a.nightScoreBreakdown.bedtimeWalkMin - b.nightScoreBreakdown.bedtimeWalkMin,
+        b.nightScoreBreakdown.effectiveSleepMin - a.nightScoreBreakdown.effectiveSleepMin ||
+        a.nightScoreBreakdown.wakingCount - b.nightScoreBreakdown.wakingCount,
     )
     const k = Math.max(
       2,
@@ -2607,8 +2607,9 @@ export function analyzeChildSleepTier1(
       const loseScores = opts.loseGroup.map((c) => c.nightScore)
       const winAvg = mean(winScores)!
       const loseAvg = mean(loseScores)!
-      const scoreLiftPts = Math.round(winAvg) - Math.round(loseAvg)
-      if (scoreLiftPts < 3) return
+      const scoreDiff = winAvg - loseAvg
+      const scoreLiftPts = Math.round(scoreDiff)
+      if (scoreLiftPts < 2) return
 
       const winWakes = mean(opts.winGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0
       const loseWakes = mean(opts.loseGroup.map((c) => c.nightScoreBreakdown.walkedWakingCount)) ?? 0
@@ -2634,7 +2635,7 @@ export function analyzeChildSleepTier1(
             ? 'promising'
             : 'directional'
 
-      if (scoreLiftPts >= 4) {
+      if (scoreLiftPts >= 2) {
         const ciStr = `[${ci.low >= 0 ? '+' : ''}${ci.low.toFixed(1)}, ${ci.high >= 0 ? '+' : ''}${ci.high.toFixed(1)}]`
         maximizerCandidates.push({
           id: opts.id,
@@ -2660,7 +2661,7 @@ export function analyzeChildSleepTier1(
               perm.pMethod === 'exact'
                 ? 'Two-group score diff + Exact permutation'
                 : 'Two-group score diff + MC permutation',
-            statisticLabel: `Mean diff = +${(winAvg - loseAvg).toFixed(1)} pts`,
+            statisticLabel: `Mean diff = +${scoreDiff.toFixed(1)} pts`,
             pValue: perm.pValue,
             pMethod: perm.pMethod,
             ciLabel: `95% boot CI: ${ciStr} pts`,
@@ -2671,8 +2672,8 @@ export function analyzeChildSleepTier1(
       }
 
       const shrunkLift = Math.max(
-        2,
-        Math.round(scoreLiftPts * (scoredNightsCount / (scoredNightsCount + 4)) * 0.65),
+        1,
+        Math.round(scoreDiff * (scoredNightsCount / (scoredNightsCount + 4)) * 0.7),
       )
       const optimalShare = Math.max(
         0.25,

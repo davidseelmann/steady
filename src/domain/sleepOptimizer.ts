@@ -63,19 +63,17 @@ function zeros(len: number): number[] {
 }
 
 export function scoreTierFor(score: number): SleepNightScoreTier {
-  if (score >= 80) return 'great'
+  if (score >= 85) return 'great'
   if (score >= 65) return 'good'
   if (score >= 45) return 'fair'
   return 'rough'
 }
 
 /**
- * Computes a parent-truthful, effort-aware 0-100 Night Quality Score for a completed night:
- * - Night sleep duration (25 pts): smooth 7h -> 11h+
- * - Overnight awake burden (25 pts): smooth unclipped exponential decay (distinguishes 48m vs 120m!)
- * - Walking / carrying effort (28 pts): overnight walking weighted 1.5x vs bedtime walking 0.8x
- * - Wakings & fragmentation (12 pts): brief <=10m solo resettles penalized lightly (1.5) vs full wakings (3.5)
- * - Consolidation & settling ease (10 pts): longest stretch (6) + bedtime onset ease (4)
+ * Computes the 0-100 Night Score for a completed night:
+ * - Target for 100: 8 hours (480 min) or above of effective nightly sleep
+ * - Subtract 1 hour (60 min) for the first time she falls asleep
+ * - Subtract 30 minutes for every nightly wake-up except the wake-up for the day
  */
 export function computeNightQualityScore(input: {
   totalSleepMin: number
@@ -97,55 +95,19 @@ export function computeNightQualityScore(input: {
     return { score: null, tier: null, breakdown: null }
   }
 
-  // 1. Night sleep duration (max 25): 7h -> 0, 9h -> 12.5, 11h+ -> 25
-  const sleepPts = clamp(((input.totalSleepMin - 420) / 240) * 25, 0, 25)
-
-  // 2. Overnight awake time (max 25): smooth unclipped exponential decay
-  // 0m -> 25, 15m -> 19.0, 30m -> 14.5, 48m -> 10.4, 99m -> 4.1, 120m -> 2.8
-  const awakePts = clamp(25 * Math.exp(-Math.max(0, input.totalAwakeNightMin) / 55), 0, 25)
-
-  // 3. Walking / carrying effort (max 28): overnight pacing hurts 1.5x more than bedtime walking
-  let weightedWalkMin: number
-  if (input.bedtimeWalkingMin !== undefined || input.overnightWalkingMin !== undefined) {
-    const bedW = Math.max(0, input.bedtimeWalkingMin ?? 0)
-    const nightW = Math.max(0, input.overnightWalkingMin ?? 0)
-    weightedWalkMin = bedW * 0.8 + nightW * 1.5
-  } else {
-    weightedWalkMin = Math.max(0, input.totalWalkingMin)
-  }
-  // If marked carried at onset with 0 explicit walking duration logged, count mild effort (12m)
-  if (weightedWalkMin === 0 && input.carriedFirstSleep === true) {
-    weightedWalkMin = 12
-  }
-  // 0m -> 28, 10m -> 22.4, 34m(25b+9n) -> 13.3, 79m(10b+69n) -> 2.3, 118m(28b+90n) -> 0.8
-  const walkingPts = clamp(28 * Math.exp(-weightedWalkMin / 45), 0, 28)
-
-  // 4. Wakings & fragmentation (max 12): brief solo resettles (<=10m, no walking) hurt far less
-  const briefSolo = Math.min(input.nightWakings, Math.max(0, input.briefSoloWakings ?? 0))
-  const assistedWakings = Math.max(0, input.nightWakings - briefSolo)
-  const wakingPts = clamp(12 - assistedWakings * 3.5 - briefSolo * 1.5, 0, 12)
-
-  // 5. Longest stretch (6 pts) + Bedtime onset ease (4 pts) = max 10 pts
-  const stretchPts = clamp(((input.longestStretchMin - 120) / 360) * 6, 0, 6)
-  const onsetPts =
-    input.onsetLatencyMin === null
-      ? 2.5
-      : clamp(4 * Math.exp(-Math.max(0, input.onsetLatencyMin - 15) / 35), 0, 4)
-  const settlingPts = clamp(stretchPts + onsetPts, 0, 10)
-
-  const total = Math.round(
-    clamp(sleepPts + awakePts + walkingPts + wakingPts + settlingPts, 0, 100),
-  )
+  const wakingCount = Math.max(0, input.nightWakings)
+  const effectiveSleepMin = Math.max(0, input.totalSleepMin - 60 - wakingCount * 30)
+  const total = Math.round(clamp((effectiveSleepMin / 480) * 100, 0, 100))
 
   return {
     score: total,
     tier: scoreTierFor(total),
     breakdown: {
-      sleepPts: Math.round(sleepPts * 10) / 10,
-      awakePts: Math.round(awakePts * 10) / 10,
-      walkingPts: Math.round(walkingPts * 10) / 10,
-      wakingPts: Math.round(wakingPts * 10) / 10,
-      settlingPts: Math.round(settlingPts * 10) / 10,
+      sleepPts: Math.round((input.totalSleepMin / 480) * 100 * 10) / 10,
+      awakePts: Math.round((effectiveSleepMin / 480) * 100 * 10) / 10,
+      walkingPts: 0,
+      wakingPts: Math.round(((wakingCount * 30) / 480) * 100 * 10) / 10,
+      settlingPts: Math.round((60 / 480) * 100 * 10) / 10,
     },
   }
 }
@@ -1217,7 +1179,7 @@ export function simulateTonightOutcome(
     walkShift += factor.walkingDeltaMin * orientSign * dir * 0.45
   }
 
-  const predictedScore = Math.round(clamp(fm.baselineScore + scoreShift, 10, 99))
+  const predictedScore = Math.round(clamp(fm.baselineScore + scoreShift, 0, 100))
   const estSleepMin = Math.round(clamp(fm.baselineSleepMin + sleepShift, 420, 750))
   const estWakings = Math.max(0, Math.round((fm.baselineWakings + wakeShift) * 10) / 10)
   const estWalkingMin = Math.max(0, Math.round(baselineWalkingMin + walkShift))

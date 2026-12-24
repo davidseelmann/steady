@@ -176,7 +176,7 @@ export function ChildSleepInsights({
     const weight = active ? 1 - f.optimalShare : -f.optimalShare
     return sum + f.scoreLiftPts * weight
   }, 0)
-  const simProjected = Math.round(Math.max(15, Math.min(100, simBase + simDelta)))
+  const simProjected = Math.round(Math.max(0, Math.min(100, simBase + simDelta)))
   const simDiff = Math.round(simProjected - simBase)
   const simTier: NightScoreTier =
     simProjected >= 85 ? 'great' : simProjected >= 65 ? 'good' : simProjected >= 45 ? 'fair' : 'rough'
@@ -628,9 +628,10 @@ export function ChildSleepInsights({
                 <div className="inline-callout-main">
                   <strong>{formatFriendlyDate(selectedScorePt.dateKey, todayKey)}</strong> ·{' '}
                   <span className="mono-num">{selectedScorePt.score}/100</span> ·{' '}
-                  {selectedScorePt.breakdown.walkedWakingCount} walked wake
-                  {selectedScorePt.breakdown.walkedWakingCount === 1 ? '' : 's'} ·{' '}
-                  {selectedScorePt.breakdown.bedtimeWalkMin}m bed walk
+                  {fmtDur(selectedScorePt.breakdown.nightSleepMin)} sleep ·{' '}
+                  {selectedScorePt.breakdown.wakingCount} wake
+                  {selectedScorePt.breakdown.wakingCount === 1 ? '' : 's'} ·{' '}
+                  {fmtDur(selectedScorePt.breakdown.effectiveSleepMin)} net
                 </div>
                 {onSelectNight && (
                   <button
@@ -944,24 +945,28 @@ export function ChildSleepInsights({
       <BottomSheet isOpen={formulaOpen} title="How Night Score Works" onClose={() => setFormulaOpen(false)}>
         <div className="sheet-body">
           <p className="sheet-prose">
-            Each completed night starts at <strong>100</strong>. Points reflect real parent sleep-effort cost rather than arbitrary bedtime perfection:
+            Night Score tracks net nightly sleep on an <strong>8-hour scale (8h+ = 100)</strong>, recalibrated across all logs and impact models with every entry:
           </p>
           <div className="compare-table" style={{ marginTop: 12 }}>
             <div className="compare-row">
-              <span>Solo wake-ups</span>
-              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>0 penalty</span>
+              <span>Target for 100</span>
+              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>8h+ net sleep</span>
             </div>
             <div className="compare-row">
-              <span>Walked night wakings</span>
-              <span className="mono-num">Awake time + reset tax</span>
+              <span>First time asleep</span>
+              <span className="mono-num">−1h</span>
             </div>
             <div className="compare-row">
-              <span>Bedtime carrying/walking</span>
-              <span className="mono-num">Scaled gently</span>
+              <span>Each nightly wake-up</span>
+              <span className="mono-num">−30m</span>
             </div>
             <div className="compare-row">
-              <span>Pre-walk wait in room</span>
-              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>0 penalty</span>
+              <span>Wake-up for the day</span>
+              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>0m (excluded)</span>
+            </div>
+            <div className="compare-row">
+              <span>Below 8h net</span>
+              <span className="mono-num">Scaled linearly</span>
             </div>
           </div>
         </div>

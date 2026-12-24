@@ -120,7 +120,7 @@ export function HubView({
       return 'Unlocks after 5 days of rhythm'
     }
     const topMaximizer = nightScore.maximizers[0]
-    if (topMaximizer && topMaximizer.scoreLiftPts >= 4) {
+    if (topMaximizer && topMaximizer.scoreLiftPts >= 2) {
       return `${topMaximizer.label} adds +${topMaximizer.scoreLiftPts} pts`
     }
     if (nightScore.avgScore !== null) {

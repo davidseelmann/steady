@@ -130,8 +130,11 @@ function resolveBathTime(night: SleepNightLog | undefined): SleepNightLog['bathT
   return undefined
 }
 
-export const NIGHT_SCORE_SCALE_MIN = 240
-export const WALKED_WAKING_BASE_PENALTY_MIN = 30
+export const NIGHT_SCORE_TARGET_MIN = 480
+export const FIRST_SLEEP_DEDUCTION_MIN = 60
+export const NIGHTLY_WAKEUP_DEDUCTION_MIN = 30
+export const NIGHT_SCORE_SCALE_MIN = NIGHT_SCORE_TARGET_MIN
+export const WALKED_WAKING_BASE_PENALTY_MIN = NIGHTLY_WAKEUP_DEDUCTION_MIN
 export const FALLBACK_BEDTIME_WALK_MIN = 10
 
 export function nightScoreTierFor(score: number): NightScoreTier {
@@ -143,20 +146,33 @@ export function nightScoreTierFor(score: number): NightScoreTier {
 
 export function computeCycleNightScore(input: {
   isCompleteNight: boolean
+  nightSleepMin: number | null
   wakings: Pick<ReconstructedWaking, 'wasoMin' | 'solo'>[]
   bedtimeCarryMin: number
   firstAsleepCarried: boolean | null
   onsetLatencyMin: number | null
   bedtimeWaitBeforeCarryMin: number | null
 }): NightScoreBreakdown | null {
-  if (!input.isCompleteNight) return null
+  if (!input.isCompleteNight || input.nightSleepMin === null || input.nightSleepMin <= 0) {
+    return null
+  }
 
+  const wakingCount = input.wakings.length
+  const firstSleepDeductionMin = FIRST_SLEEP_DEDUCTION_MIN
+  const wakingDeductionMin = wakingCount * NIGHTLY_WAKEUP_DEDUCTION_MIN
+  const effectiveSleepMin = Math.max(
+    0,
+    input.nightSleepMin - firstSleepDeductionMin - wakingDeductionMin,
+  )
+  const rawScore = (effectiveSleepMin / NIGHT_SCORE_TARGET_MIN) * 100
+  const score = Math.round(Math.max(0, Math.min(100, rawScore)))
+  const tier = nightScoreTierFor(score)
+
+  // Retain walking/solo diagnostic metrics for Coach Studio, Blueprint, and waking audits
   const walkedWakings = input.wakings.filter((w) => !w.solo)
   const walkedWakingCount = walkedWakings.length
-  const soloWakingCount = input.wakings.length - walkedWakingCount
+  const soloWakingCount = wakingCount - walkedWakingCount
   const walkedWakeAwakeMin = walkedWakings.reduce((sum, w) => sum + Math.max(0, w.wasoMin), 0)
-  const walkedWakeTaxMin = walkedWakingCount * WALKED_WAKING_BASE_PENALTY_MIN
-  const walkedWakePenaltyMin = walkedWakeAwakeMin + walkedWakeTaxMin
 
   let bedtimeWalkMin = 0
   let bedtimeWalkEstimated = false
@@ -179,25 +195,27 @@ export function computeCycleNightScore(input: {
           ? Math.max(0, input.onsetLatencyMin - bedtimeWalkMin)
           : 0
 
-  const totalPenaltyMin = walkedWakePenaltyMin + bedtimeWalkMin
-  const rawScore = 100 * (1 - totalPenaltyMin / NIGHT_SCORE_SCALE_MIN)
-  const score = Math.round(Math.max(0, Math.min(100, rawScore)))
-  const tier = nightScoreTierFor(score)
-
+  const totalPenaltyMin = firstSleepDeductionMin + wakingDeductionMin
   const walkedWakePtsLost =
-    Math.round((walkedWakePenaltyMin / NIGHT_SCORE_SCALE_MIN) * 100 * 10) / 10
+    Math.round((wakingDeductionMin / NIGHT_SCORE_TARGET_MIN) * 100 * 10) / 10
   const bedtimeWalkPtsLost =
-    Math.round((bedtimeWalkMin / NIGHT_SCORE_SCALE_MIN) * 100 * 10) / 10
+    Math.round((firstSleepDeductionMin / NIGHT_SCORE_TARGET_MIN) * 100 * 10) / 10
 
   return {
     score,
     tier,
-    scaleMin: NIGHT_SCORE_SCALE_MIN,
+    nightSleepMin: input.nightSleepMin,
+    firstSleepDeductionMin,
+    wakingCount,
+    wakingDeductionMin,
+    effectiveSleepMin,
+    targetSleepMin: NIGHT_SCORE_TARGET_MIN,
+    scaleMin: NIGHT_SCORE_TARGET_MIN,
     walkedWakingCount,
     soloWakingCount,
     walkedWakeAwakeMin,
-    walkedWakeTaxMin,
-    walkedWakePenaltyMin,
+    walkedWakeTaxMin: wakingDeductionMin,
+    walkedWakePenaltyMin: wakingDeductionMin,
     walkedWakePtsLost,
     bedtimeWalkMin,
     bedtimeWalkEstimated,
@@ -806,6 +824,7 @@ export function reconstructSleepCycles(
 
     const nightScoreBreakdown = computeCycleNightScore({
       isCompleteNight,
+      nightSleepMin,
       wakings: isCompleteNight ? reconstructedWakings : [],
       bedtimeCarryMin,
       firstAsleepCarried: acc.firstAsleepCarried,
