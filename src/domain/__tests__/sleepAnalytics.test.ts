@@ -436,7 +436,7 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(formatNightMinutes24h(1125)).toBe('06:45')
 
     const greatNight = computeNightQualityScore({
-      totalSleepMin: 675, // 11h 15m -> 615m net -> 100
+      totalSleepMin: 675, // 11h 15m -> 615m net (>= 480m) -> 100
       nightWakings: 0,
       totalAwakeNightMin: 0,
       longestStretchMin: 675,
@@ -445,7 +445,7 @@ describe('Daughter Sleep Analytics Engine', () => {
       totalWalkingMin: 0,
     })
     const roughNight = computeNightQualityScore({
-      totalSleepMin: 390, // 6h 30m, 3 wakes -> 390 - 60 - 90 = 240m net -> 50
+      totalSleepMin: 390, // 6h 30m, 3 wakes -> 390 - 60 - 90 = 240m net (<= 300m) -> 0
       nightWakings: 3,
       totalAwakeNightMin: 60,
       longestStretchMin: 150,
@@ -453,8 +453,17 @@ describe('Daughter Sleep Analytics Engine', () => {
       carriedFirstSleep: true,
       totalWalkingMin: 25,
     })
+    const midNight = computeNightQualityScore({
+      totalSleepMin: 510, // 8h 30m, 2 wakes -> 510 - 60 - 60 = 390m net (6h30m) -> 50
+      nightWakings: 2,
+      totalAwakeNightMin: 40,
+      longestStretchMin: 200,
+      onsetLatencyMin: 25,
+      carriedFirstSleep: false,
+      totalWalkingMin: 0,
+    })
     const solidNight = computeNightQualityScore({
-      totalSleepMin: 540, // 9h, 2 wakes -> 540 - 60 - 60 = 420m net -> 88
+      totalSleepMin: 540, // 9h, 2 wakes -> 540 - 60 - 60 = 420m net (7h) -> 67
       nightWakings: 2,
       totalAwakeNightMin: 42,
       longestStretchMin: 210,
@@ -464,10 +473,12 @@ describe('Daughter Sleep Analytics Engine', () => {
     })
     expect(greatNight.score).toBe(100)
     expect(greatNight.tier).toBe('great')
-    expect(roughNight.score).toBe(50)
-    expect(roughNight.tier).toBe('fair')
-    expect(solidNight.score).toBe(88)
-    expect(solidNight.tier).toBe('great')
+    expect(roughNight.score).toBe(0)
+    expect(roughNight.tier).toBe('rough')
+    expect(midNight.score).toBe(50)
+    expect(midNight.tier).toBe('fair')
+    expect(solidNight.score).toBe(67)
+    expect(solidNight.tier).toBe('good')
 
     const sampleNights = generateSampleSleepNights('2026-12-03')
     const report = computeSleepAnalytics(sampleNights)
@@ -623,13 +634,13 @@ describe('Daughter Sleep Analytics Engine', () => {
     expect(dec03.overnightWalkingMin).toBe(9)
     expect(dec01.overnightWalkingMin).toBe(90)
     expect(dec02.overnightWalkingMin).toBe(70)
-    // Exact 8h effective-sleep scores:
-    // Dec 01: 560m - 60m - 30m = 470m -> 98
-    // Dec 02: 531m - 60m - 30m = 441m -> 92
-    // Dec 03: 569m - 60m - 60m = 449m -> 94
-    expect(dec01.nightScore).toBe(98)
-    expect(dec02.nightScore).toBe(92)
-    expect(dec03.nightScore).toBe(94)
+    // Exact 5h(0) to 8h+(100) linear scores:
+    // Dec 01: 560m - 60m - 30m = 470m -> round(170/180*100) = 94
+    // Dec 02: 531m - 60m - 30m = 441m -> round(141/180*100) = 78
+    // Dec 03: 569m - 60m - 60m = 449m -> round(149/180*100) = 83
+    expect(dec01.nightScore).toBe(94)
+    expect(dec02.nightScore).toBe(78)
+    expect(dec03.nightScore).toBe(83)
 
     // Factor model controllable levers must all be positive-aligned and simulator must agree with Playbook
     const fm = report.factorModel

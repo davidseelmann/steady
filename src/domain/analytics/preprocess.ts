@@ -130,10 +130,12 @@ function resolveBathTime(night: SleepNightLog | undefined): SleepNightLog['bathT
   return undefined
 }
 
+export const NIGHT_SCORE_FLOOR_MIN = 300
 export const NIGHT_SCORE_TARGET_MIN = 480
+export const NIGHT_SCORE_RANGE_MIN = NIGHT_SCORE_TARGET_MIN - NIGHT_SCORE_FLOOR_MIN
 export const FIRST_SLEEP_DEDUCTION_MIN = 60
 export const NIGHTLY_WAKEUP_DEDUCTION_MIN = 30
-export const NIGHT_SCORE_SCALE_MIN = NIGHT_SCORE_TARGET_MIN
+export const NIGHT_SCORE_SCALE_MIN = NIGHT_SCORE_RANGE_MIN
 export const WALKED_WAKING_BASE_PENALTY_MIN = NIGHTLY_WAKEUP_DEDUCTION_MIN
 export const FALLBACK_BEDTIME_WALK_MIN = 10
 
@@ -164,7 +166,7 @@ export function computeCycleNightScore(input: {
     0,
     input.nightSleepMin - firstSleepDeductionMin - wakingDeductionMin,
   )
-  const rawScore = (effectiveSleepMin / NIGHT_SCORE_TARGET_MIN) * 100
+  const rawScore = ((effectiveSleepMin - NIGHT_SCORE_FLOOR_MIN) / NIGHT_SCORE_RANGE_MIN) * 100
   const score = Math.round(Math.max(0, Math.min(100, rawScore)))
   const tier = nightScoreTierFor(score)
 
@@ -197,9 +199,9 @@ export function computeCycleNightScore(input: {
 
   const totalPenaltyMin = firstSleepDeductionMin + wakingDeductionMin
   const walkedWakePtsLost =
-    Math.round((wakingDeductionMin / NIGHT_SCORE_TARGET_MIN) * 100 * 10) / 10
+    Math.round((wakingDeductionMin / NIGHT_SCORE_RANGE_MIN) * 100 * 10) / 10
   const bedtimeWalkPtsLost =
-    Math.round((firstSleepDeductionMin / NIGHT_SCORE_TARGET_MIN) * 100 * 10) / 10
+    Math.round((firstSleepDeductionMin / NIGHT_SCORE_RANGE_MIN) * 100 * 10) / 10
 
   return {
     score,
@@ -210,7 +212,7 @@ export function computeCycleNightScore(input: {
     wakingDeductionMin,
     effectiveSleepMin,
     targetSleepMin: NIGHT_SCORE_TARGET_MIN,
-    scaleMin: NIGHT_SCORE_TARGET_MIN,
+    scaleMin: NIGHT_SCORE_RANGE_MIN,
     walkedWakingCount,
     soloWakingCount,
     walkedWakeAwakeMin,

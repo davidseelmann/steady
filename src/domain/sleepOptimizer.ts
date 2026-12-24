@@ -72,6 +72,7 @@ export function scoreTierFor(score: number): SleepNightScoreTier {
 /**
  * Computes the 0-100 Night Score for a completed night:
  * - Target for 100: 8 hours (480 min) or above of effective nightly sleep
+ * - Floor for 0: 5 hours (300 min) or below of effective nightly sleep (linear between 5h and 8h)
  * - Subtract 1 hour (60 min) for the first time she falls asleep
  * - Subtract 30 minutes for every nightly wake-up except the wake-up for the day
  */
@@ -97,17 +98,17 @@ export function computeNightQualityScore(input: {
 
   const wakingCount = Math.max(0, input.nightWakings)
   const effectiveSleepMin = Math.max(0, input.totalSleepMin - 60 - wakingCount * 30)
-  const total = Math.round(clamp((effectiveSleepMin / 480) * 100, 0, 100))
+  const total = Math.round(clamp(((effectiveSleepMin - 300) / 180) * 100, 0, 100))
 
   return {
     score: total,
     tier: scoreTierFor(total),
     breakdown: {
       sleepPts: Math.round((input.totalSleepMin / 480) * 100 * 10) / 10,
-      awakePts: Math.round((effectiveSleepMin / 480) * 100 * 10) / 10,
+      awakePts: total,
       walkingPts: 0,
-      wakingPts: Math.round(((wakingCount * 30) / 480) * 100 * 10) / 10,
-      settlingPts: Math.round((60 / 480) * 100 * 10) / 10,
+      wakingPts: Math.round(((wakingCount * 30) / 180) * 100 * 10) / 10,
+      settlingPts: Math.round((60 / 180) * 100 * 10) / 10,
     },
   }
 }

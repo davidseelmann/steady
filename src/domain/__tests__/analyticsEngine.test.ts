@@ -1002,12 +1002,12 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     const byKey = new Map(report.cycles.map((c) => [c.dateKey, c]))
 
     expect(byKey.get('2026-11-30')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-01')!.nightScore).toBe(98)
-    expect(byKey.get('2026-12-02')!.nightScore).toBe(92)
+    expect(byKey.get('2026-12-01')!.nightScore).toBe(94)
+    expect(byKey.get('2026-12-02')!.nightScore).toBe(78)
 
     const dec03 = byKey.get('2026-12-03')!
-    expect(dec03.nightScore).toBe(94)
-    expect(dec03.nightScoreTier).toBe('great')
+    expect(dec03.nightScore).toBe(83)
+    expect(dec03.nightScoreTier).toBe('good')
     expect(dec03.nightScoreBreakdown?.nightSleepMin).toBe(569)
     expect(dec03.nightScoreBreakdown?.firstSleepDeductionMin).toBe(60)
     expect(dec03.nightScoreBreakdown?.wakingCount).toBe(2)
@@ -1019,13 +1019,13 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(dec03.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(42)
 
     expect(byKey.get('2026-12-04')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-05')!.nightScore).toBe(95)
+    expect(byKey.get('2026-12-05')!.nightScore).toBe(86)
     expect(byKey.get('2026-12-06')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-07')!.nightScore).toBe(89)
+    expect(byKey.get('2026-12-07')!.nightScore).toBe(72)
     expect(byKey.get('2026-12-08')!.nightScore).toBeNull()
   })
 
-  it('enforces Night Score invariants: 8h+ net = 100, -1h first sleep, -30m every nightly wakeup except morning_wake, linear below 8h, and clamps at 0', () => {
+  it('enforces Night Score invariants: 8h+ net = 100, 5h or less net = 0, linear between 5h and 8h, -1h first sleep, -30m every nightly wakeup except morning_wake', () => {
     const mkNight = (
       dateKey: string,
       events: SleepNightLog['events'],
@@ -1044,13 +1044,13 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       { id: 's3', type: 'morning_wake', timestamp: utcTs('2026-12-02', '07:00') },
     ])
 
-    // 2. Exact 9h 00m (540m) sleep, 0 wakes -> 480m net -> 100
+    // 2. Exact 9h 00m (540m) sleep, 0 wakes -> 480m net (8h) -> 100
     const nExactEight = mkNight('2026-12-03', [
       { id: 'e1', type: 'fell_asleep', timestamp: utcTs('2026-12-03', '22:00'), carried: false },
       { id: 'e2', type: 'morning_wake', timestamp: utcTs('2026-12-04', '07:00') },
     ])
 
-    // 3. 9h 30m (570m) sleep, 1 wake -> 570 - 60 - 30 = 480m net -> 100
+    // 3. 9h 30m (570m) sleep, 1 wake -> 570 - 60 - 30 = 480m net (8h) -> 100
     const nExactWithWake = mkNight('2026-12-05', [
       { id: 'w1', type: 'fell_asleep', timestamp: utcTs('2026-12-05', '21:10'), carried: false },
       { id: 'w2', type: 'woke_up', timestamp: utcTs('2026-12-06', '02:00') },
@@ -1058,13 +1058,13 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       { id: 'w4', type: 'morning_wake', timestamp: utcTs('2026-12-06', '07:00') },
     ])
 
-    // 4. 8h 30m (510m) sleep, 0 wakes -> 450m net -> round(450/480*100) = 94
+    // 4. 8h 30m (510m) sleep, 0 wakes -> 450m net -> round((450-300)/180*100) = 83
     const nShortZeroWake = mkNight('2026-12-07', [
       { id: 'z1', type: 'fell_asleep', timestamp: utcTs('2026-12-07', '22:30'), carried: false },
       { id: 'z2', type: 'morning_wake', timestamp: utcTs('2026-12-08', '07:00') },
     ])
 
-    // 5. 8h 30m (510m) sleep, 2 wakes (1 solo + 1 walked) -> 510 - 60 - 60 = 390m net -> 81
+    // 5. 8h 30m (510m) sleep, 2 wakes (1 solo + 1 walked) -> 510 - 60 - 60 = 390m net (6h30m) -> 50 (midpoint!)
     const nShortTwoWakes = mkNight('2026-12-09', [
       { id: 't1', type: 'fell_asleep', timestamp: utcTs('2026-12-09', '21:50'), carried: false },
       { id: 't2', type: 'woke_up', timestamp: utcTs('2026-12-10', '01:00') },
@@ -1075,18 +1075,24 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       { id: 't7', type: 'morning_wake', timestamp: utcTs('2026-12-10', '07:00') },
     ])
 
-    // 6. Very short night: 1h 30m (90m) sleep, 2 wakes -> 90 - 60 - 60 = clamped 0 -> score 0
-    const nTinyClamped = mkNight('2026-12-11', [
-      { id: 'c1', type: 'fell_asleep', timestamp: utcTs('2026-12-12', '04:50'), carried: false },
-      { id: 'c2', type: 'woke_up', timestamp: utcTs('2026-12-12', '05:20') },
-      { id: 'c3', type: 'fell_asleep', timestamp: utcTs('2026-12-12', '05:30'), carried: false },
-      { id: 'c4', type: 'woke_up', timestamp: utcTs('2026-12-12', '06:00') },
-      { id: 'c5', type: 'fell_asleep', timestamp: utcTs('2026-12-12', '06:30'), carried: false },
-      { id: 'c6', type: 'morning_wake', timestamp: utcTs('2026-12-12', '07:00') },
+    // 6. Exact 5h floor: 6h 00m (360m) sleep, 0 wakes -> 300m net (5h) -> 0
+    const nExactFloor = mkNight('2026-12-11', [
+      { id: 'f1', type: 'fell_asleep', timestamp: utcTs('2026-12-12', '01:00'), carried: false },
+      { id: 'f2', type: 'morning_wake', timestamp: utcTs('2026-12-12', '07:00') },
+    ])
+
+    // 7. Below 5h floor: 1h 30m (90m) sleep, 2 wakes -> 0 net -> score 0
+    const nTinyClamped = mkNight('2026-12-13', [
+      { id: 'c1', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '04:50'), carried: false },
+      { id: 'c2', type: 'woke_up', timestamp: utcTs('2026-12-14', '05:20') },
+      { id: 'c3', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '05:30'), carried: false },
+      { id: 'c4', type: 'woke_up', timestamp: utcTs('2026-12-14', '06:00') },
+      { id: 'c5', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '06:30'), carried: false },
+      { id: 'c6', type: 'morning_wake', timestamp: utcTs('2026-12-14', '07:00') },
     ])
 
     const cycles = reconstructSleepCycles(
-      [nOverEight, nExactEight, nExactWithWake, nShortZeroWake, nShortTwoWakes, nTinyClamped],
+      [nOverEight, nExactEight, nExactWithWake, nShortZeroWake, nShortTwoWakes, nExactFloor, nTinyClamped],
       'utc',
     )
     const byKey = new Map(cycles.map((c) => [c.dateKey, c]))
@@ -1102,11 +1108,11 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     expect(byKey.get('2026-12-05')!.nightScoreBreakdown?.effectiveSleepMin).toBe(480)
     expect(byKey.get('2026-12-05')!.nightScoreBreakdown?.wakingDeductionMin).toBe(30)
 
-    expect(byKey.get('2026-12-07')!.nightScore).toBe(94)
+    expect(byKey.get('2026-12-07')!.nightScore).toBe(83)
     expect(byKey.get('2026-12-07')!.nightScoreBreakdown?.effectiveSleepMin).toBe(450)
 
-    expect(byKey.get('2026-12-09')!.nightScore).toBe(81)
-    expect(byKey.get('2026-12-09')!.nightScoreTier).toBe('good')
+    expect(byKey.get('2026-12-09')!.nightScore).toBe(50)
+    expect(byKey.get('2026-12-09')!.nightScoreTier).toBe('fair')
     expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.wakingCount).toBe(2)
     expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.soloWakingCount).toBe(1)
     expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.walkedWakingCount).toBe(1)
@@ -1114,7 +1120,11 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
 
     expect(byKey.get('2026-12-11')!.nightScore).toBe(0)
     expect(byKey.get('2026-12-11')!.nightScoreTier).toBe('rough')
-    expect(byKey.get('2026-12-11')!.nightScoreBreakdown?.effectiveSleepMin).toBe(0)
+    expect(byKey.get('2026-12-11')!.nightScoreBreakdown?.effectiveSleepMin).toBe(300)
+
+    expect(byKey.get('2026-12-13')!.nightScore).toBe(0)
+    expect(byKey.get('2026-12-13')!.nightScoreTier).toBe('rough')
+    expect(byKey.get('2026-12-13')!.nightScoreBreakdown?.effectiveSleepMin).toBe(0)
   })
 
   it('recalibrates all Night Scores, averages, levers, simulator factors, and Tier 2 models immediately on every new log', () => {
@@ -1124,7 +1134,7 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
       nowMs: utcTs('2026-12-08', '19:16'),
     })
 
-    // Append a rough new completed night (6h 30m sleep + 2 wakes -> 270m net -> score 56)
+    // Append a rough new completed night (6h 30m sleep + 2 wakes -> 270m net <= 300m -> score 0)
     const afterNights: SleepNightLog[] = [
       ...base.sleepNights,
       {
@@ -1154,8 +1164,8 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     // Adding Dec 9 morning_wake also completes the previously open Dec 8 night, recalibrating both
     expect(after.childSleep.nightScore.scoredNights).toBe(before.childSleep.nightScore.scoredNights + 2)
     expect(after.childSleep.nightScore.latestNight?.dateKey).toBe('2026-12-09')
-    // 390m sleep - 60m - 60m = 270m net -> round(270/480*100) = 56
-    expect(after.childSleep.nightScore.latestNight?.score).toBe(56)
+    // 390m sleep - 60m - 60m = 270m net <= 300m (5h floor) -> score 0
+    expect(after.childSleep.nightScore.latestNight?.score).toBe(0)
     expect(after.childSleep.nightScore.avgScore!).toBeLessThan(before.childSleep.nightScore.avgScore!)
     expect(after.childSleep.nightScore.series.length).toBe(before.childSleep.nightScore.series.length + 2)
     expect(after.tier2.models.find((m) => m.id === 'child_night_score')).toBeDefined()
