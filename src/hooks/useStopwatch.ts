@@ -20,16 +20,6 @@ function getSharedAudioContext(): AudioContext | null {
   }
 }
 
-export function triggerSubtleHaptic(ms: number = 14): void {
-  try {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(ms)
-    }
-  } catch {
-    // Ignore on devices without vibration API
-  }
-}
-
 /**
  * Plays a warm, soft singing-bowl harmonic bell using a shared Web Audio API context
  * so iOS Safari never hits concurrent AudioContext limits.
@@ -115,7 +105,6 @@ export function useStopwatch(options: UseStopwatchOptions = {}) {
       if (targetSeconds && targetSeconds > 0 && secs >= targetSeconds && !chimedRef.current) {
         chimedRef.current = true
         playGentleBell()
-        triggerSubtleHaptic(40)
         onTargetReached?.()
       }
     }, 100)

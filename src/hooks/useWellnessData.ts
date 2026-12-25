@@ -42,7 +42,6 @@ import { computePersonalBests, computeWeeklyOverview } from '../domain/progress'
 import { computeCorrelationReport } from '../domain/correlations'
 import { computeSleepAnalytics, sortSleepEvents, truncateToMinute } from '../domain/sleepAnalytics'
 import { runAnalyticsEngine } from '../domain/analytics'
-import { triggerSubtleHaptic } from './useStopwatch'
 
 function createUuid(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -238,7 +237,6 @@ export function useWellnessData() {
       setActivities((prev) =>
         [entry, ...prev].sort((a, b) => b.timestamp - a.timestamp),
       )
-      triggerSubtleHaptic(14)
       showToast(
         targetDateKey === todayKey
           ? `Saved ${entry.label}`
@@ -299,7 +297,6 @@ export function useWellnessData() {
       }
       await putMood(entry)
       setMoods((prev) => [entry, ...prev].sort((a, b) => b.timestamp - a.timestamp))
-      triggerSubtleHaptic(14)
       showToast(
         targetDateKey === todayKey
           ? 'Mood check-in saved'
@@ -470,7 +467,6 @@ export function useWellnessData() {
         ...night,
         events: [...night.events, newEvent],
       })
-      triggerSubtleHaptic(12)
       const label = SLEEP_EVENT_META[input.type].label
       const carriedSuffix =
         (input.type === 'fell_asleep' || input.type === 'nap_start') && input.carried !== undefined
@@ -523,7 +519,6 @@ export function useWellnessData() {
         })
       }
 
-      triggerSubtleHaptic(10)
       if (!options?.silent) {
         showToast('Updated sleep event')
       }
