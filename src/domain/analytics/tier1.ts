@@ -2452,7 +2452,7 @@ export function analyzeChildSleepTier1(
     const byScoreDesc = [...scoredCycles].sort(
       (a, b) =>
         b.nightScore - a.nightScore ||
-        b.nightScoreBreakdown.effectiveSleepMin - a.nightScoreBreakdown.effectiveSleepMin ||
+        b.nightScoreBreakdown.nightSleepMin - a.nightScoreBreakdown.nightSleepMin ||
         a.nightScoreBreakdown.wakingCount - b.nightScoreBreakdown.wakingCount,
     )
     const k = Math.max(

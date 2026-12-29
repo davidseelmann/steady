@@ -631,7 +631,7 @@ export function ChildSleepInsights({
                   {fmtDur(selectedScorePt.breakdown.nightSleepMin)} sleep ·{' '}
                   {selectedScorePt.breakdown.wakingCount} wake
                   {selectedScorePt.breakdown.wakingCount === 1 ? '' : 's'} ·{' '}
-                  {fmtDur(selectedScorePt.breakdown.effectiveSleepMin)} net
+                  −{Math.round(selectedScorePt.breakdown.totalPenaltyPts)} pts
                 </div>
                 {onSelectNight && (
                   <button
@@ -945,32 +945,32 @@ export function ChildSleepInsights({
       <BottomSheet isOpen={formulaOpen} title="How Night Score Works" onClose={() => setFormulaOpen(false)}>
         <div className="sheet-body">
           <p className="sheet-prose">
-            Night Score maps net nightly sleep linearly from <strong>5h (0)</strong> to <strong>9h+ (100)</strong>, recalibrated across all logs and impact models with every entry:
+            Night Score starts at <strong>100</strong> and subtracts simple penalties from sleep timestamps and carrying. 100 means 10h+ of sleep, no wakings, and falling asleep without being carried.
           </p>
           <div className="compare-table" style={{ marginTop: 12 }}>
             <div className="compare-row">
-              <span>9h+ net sleep</span>
-              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>100</span>
+              <span>Start every night at</span>
+              <span className="mono-num">100</span>
             </div>
             <div className="compare-row">
-              <span>5h or less net</span>
-              <span className="mono-num">0</span>
+              <span>Sleep shortfall (below 10h total sleep)</span>
+              <span className="mono-num">−1 per 5 min</span>
             </div>
             <div className="compare-row">
-              <span>Between 5h and 9h</span>
-              <span className="mono-num">Linear scale</span>
+              <span>Each night waking</span>
+              <span className="mono-num">−10</span>
             </div>
             <div className="compare-row">
-              <span>First time asleep</span>
-              <span className="mono-num">−1h</span>
+              <span>Awake overnight</span>
+              <span className="mono-num">−1 per 4 min</span>
             </div>
             <div className="compare-row">
-              <span>Each nightly wake-up</span>
-              <span className="mono-num">−30m</span>
+              <span>Carried to sleep at bedtime</span>
+              <span className="mono-num">−15</span>
             </div>
             <div className="compare-row">
-              <span>Wake-up for the day</span>
-              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>0m (excluded)</span>
+              <span>Each carried resettle overnight</span>
+              <span className="mono-num">−5</span>
             </div>
           </div>
         </div>

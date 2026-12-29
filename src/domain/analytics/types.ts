@@ -74,24 +74,25 @@ export type NightScoreTier = 'great' | 'good' | 'fair' | 'rough'
 export interface NightScoreBreakdown {
   score: number
   tier: NightScoreTier
-  nightSleepMin: number
-  firstSleepDeductionMin: number
+  nightSleepMin: number // Total Night Sleep (TNS), net of WASO
+  wasoMin: number
   wakingCount: number
-  wakingDeductionMin: number
-  effectiveSleepMin: number
+  carriedBed: boolean
+  carriedNightCount: number
+  sleepPenalty: number // P_sleep
+  wakePenalty: number // P_wake
+  carryPenalty: number // P_carry
   targetSleepMin: number
-  scaleMin: number
   walkedWakingCount: number
   soloWakingCount: number
   walkedWakeAwakeMin: number
-  walkedWakeTaxMin: number
-  walkedWakePenaltyMin: number
-  walkedWakePtsLost: number
+  walkedWakePtsLost: number // alias of wakePenalty (legacy consumers)
   bedtimeWalkMin: number
   bedtimeWalkEstimated: boolean
   bedtimePreWalkWaitMin: number
-  bedtimeWalkPtsLost: number
-  totalPenaltyMin: number
+  bedtimeWalkPtsLost: number // alias of carryPenalty (legacy consumers)
+  sleepPtsLost: number
+  totalPenaltyPts: number
 }
 
 export interface CanonicalSleepCycle {

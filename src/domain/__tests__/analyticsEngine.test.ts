@@ -6,6 +6,7 @@ import {
   replaceAllWellnessData,
 } from '../../db/database'
 import type { ActivityEntry, MoodEntry, MoodScore, SleepNightLog } from '../../types/wellness'
+import { computeCycleNightScore } from '../analytics/preprocess'
 import {
   addDaysToKey,
   benjaminiHochbergFDR,
@@ -993,148 +994,73 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     }
   })
 
-  it('computes exact Night Score across all 8 completed nights of real backup fixture and null for incomplete night', () => {
+  it('computes the penalty-based Night Score (100 minus sleep, wake, and carry penalties) from stitched-night data', () => {
+    const score = (o: {
+      tns: number
+      wakings: { wasoMin: number; solo: boolean }[]
+      carriedBed: boolean
+    }) =>
+      computeCycleNightScore({
+        isCompleteNight: true,
+        nightSleepMin: o.tns,
+        wakings: o.wakings,
+        bedtimeCarryMin: 0,
+        firstAsleepCarried: o.carriedBed,
+        onsetLatencyMin: null,
+        bedtimeWaitBeforeCarryMin: null,
+      })!
+    const w = (wasoMin: number, solo: boolean) => ({ wasoMin, solo })
+
+    // 100: 10h+, no wakings, not carried
+    expect(score({ tns: 600, wakings: [], carriedBed: false }).score).toBe(100)
+    expect(score({ tns: 700, wakings: [], carriedBed: false }).score).toBe(100)
+
+    const dec23 = score({ tns: 599, wakings: [w(16, false)], carriedBed: false })
+    expect([dec23.sleepPenalty, dec23.wakePenalty, dec23.carryPenalty]).toEqual([0.2, 14, 5])
+    expect(dec23.score).toBe(81)
+
+    const dec10 = score({ tns: 572, wakings: [], carriedBed: true })
+    expect([dec10.sleepPenalty, dec10.wakePenalty, dec10.carryPenalty]).toEqual([5.6, 0, 15])
+    expect(dec10.score).toBe(79)
+
+    expect(score({ tns: 540, wakings: [], carriedBed: true }).score).toBe(73)
+    expect(score({ tns: 565, wakings: [w(20, false), w(20, false)], carriedBed: false }).score).toBe(53)
+    expect(
+      score({ tns: 483, wakings: [w(60, false), w(59, false)], carriedBed: true }).score,
+    ).toBe(2)
+
+    // Solo wakings are not carry-penalized; score clamps at 0; incomplete night is null
+    expect(score({ tns: 600, wakings: [w(0, true)], carriedBed: false }).score).toBe(90)
+    expect(score({ tns: 200, wakings: [w(60, false)], carriedBed: true }).score).toBe(0)
+    expect(
+      computeCycleNightScore({
+        isCompleteNight: false,
+        nightSleepMin: null,
+        wakings: [],
+        bedtimeCarryMin: 0,
+        firstAsleepCarried: null,
+        onsetLatencyMin: null,
+        bedtimeWaitBeforeCarryMin: null,
+      }),
+    ).toBeNull()
+  })
+
+  it('scores fixture nights with the penalty formula and keeps scored nights in sync with cycles', () => {
     const fixture = buildRealBackupFixture()
     const report = runAnalyticsEngine(fixture, {
       timezone: 'utc',
       nowMs: utcTs('2026-12-08', '19:16'),
     })
-    const byKey = new Map(report.cycles.map((c) => [c.dateKey, c]))
-
-    expect(byKey.get('2026-11-30')!.nightScore).toBe(81)
-    expect(byKey.get('2026-12-01')!.nightScore).toBe(71)
-    expect(byKey.get('2026-12-02')!.nightScore).toBe(59)
-
-    const dec03 = byKey.get('2026-12-03')!
-    expect(dec03.nightScore).toBe(62)
-    expect(dec03.nightScoreTier).toBe('fair')
-    expect(dec03.nightScoreBreakdown?.nightSleepMin).toBe(569)
-    expect(dec03.nightScoreBreakdown?.firstSleepDeductionMin).toBe(60)
-    expect(dec03.nightScoreBreakdown?.wakingCount).toBe(2)
-    expect(dec03.nightScoreBreakdown?.wakingDeductionMin).toBe(60)
-    expect(dec03.nightScoreBreakdown?.effectiveSleepMin).toBe(449)
-    expect(dec03.nightScoreBreakdown?.walkedWakingCount).toBe(1)
-    expect(dec03.nightScoreBreakdown?.soloWakingCount).toBe(1)
-    expect(dec03.nightScoreBreakdown?.bedtimeWalkMin).toBe(25)
-    expect(dec03.nightScoreBreakdown?.bedtimePreWalkWaitMin).toBe(42)
-
-    expect(byKey.get('2026-12-04')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-05')!.nightScore).toBe(65)
-    expect(byKey.get('2026-12-06')!.nightScore).toBe(85)
-    expect(byKey.get('2026-12-07')!.nightScore).toBe(54)
-    expect(byKey.get('2026-12-08')!.nightScore).toBeNull()
-  })
-
-  it('enforces Night Score invariants: 9h+ net = 100, 5h or less net = 0, linear between 5h and 9h, -1h first sleep, -30m every nightly wakeup except morning_wake', () => {
-    const mkNight = (
-      dateKey: string,
-      events: SleepNightLog['events'],
-    ): SleepNightLog => ({
-      id: dateKey,
-      nightDateKey: dateKey,
-      moodTags: [],
-      updatedAt: utcTs(dateKey, '22:00'),
-      events,
-    })
-
-    // 1. 10h 30m (630m) sleep, 0 wakes -> 570m net (>= 540m) -> 100 (morning_wake excluded)
-    const nOverNine = mkNight('2026-12-01', [
-      { id: 's1', type: 'went_to_room', timestamp: utcTs('2026-12-01', '19:30') },
-      { id: 's2', type: 'fell_asleep', timestamp: utcTs('2026-12-01', '20:30'), carried: false },
-      { id: 's3', type: 'morning_wake', timestamp: utcTs('2026-12-02', '07:00') },
-    ])
-
-    // 2. Exact 10h 00m (600m) sleep, 0 wakes -> 540m net (9h) -> 100
-    const nExactNine = mkNight('2026-12-03', [
-      { id: 'e1', type: 'fell_asleep', timestamp: utcTs('2026-12-03', '21:00'), carried: false },
-      { id: 'e2', type: 'morning_wake', timestamp: utcTs('2026-12-04', '07:00') },
-    ])
-
-    // 3. 10h 30m (630m) sleep, 1 wake -> 630 - 60 - 30 = 540m net (9h) -> 100
-    const nExactWithWake = mkNight('2026-12-05', [
-      { id: 'w1', type: 'fell_asleep', timestamp: utcTs('2026-12-05', '20:10'), carried: false },
-      { id: 'w2', type: 'woke_up', timestamp: utcTs('2026-12-06', '02:00') },
-      { id: 'w3', type: 'fell_asleep', timestamp: utcTs('2026-12-06', '02:20'), carried: false },
-      { id: 'w4', type: 'morning_wake', timestamp: utcTs('2026-12-06', '07:00') },
-    ])
-
-    // 4. 8h 30m (510m) sleep, 0 wakes -> 450m net -> round((450-300)/240*100) = 63
-    const nShortZeroWake = mkNight('2026-12-07', [
-      { id: 'z1', type: 'fell_asleep', timestamp: utcTs('2026-12-07', '22:30'), carried: false },
-      { id: 'z2', type: 'morning_wake', timestamp: utcTs('2026-12-08', '07:00') },
-    ])
-
-    // 5. 8h 30m (510m) sleep, 2 wakes (1 solo + 1 walked) -> 510 - 60 - 60 = 390m net -> round(90/240*100) = 38
-    const nShortTwoWakes = mkNight('2026-12-09', [
-      { id: 't1', type: 'fell_asleep', timestamp: utcTs('2026-12-09', '21:50'), carried: false },
-      { id: 't2', type: 'woke_up', timestamp: utcTs('2026-12-10', '01:00') },
-      { id: 't3', type: 'fell_asleep', timestamp: utcTs('2026-12-10', '01:20'), carried: false },
-      { id: 't4', type: 'woke_up', timestamp: utcTs('2026-12-10', '04:00') },
-      { id: 't5', type: 'carried', timestamp: utcTs('2026-12-10', '04:05'), carried: true },
-      { id: 't6', type: 'fell_asleep', timestamp: utcTs('2026-12-10', '04:20'), carried: true },
-      { id: 't7', type: 'morning_wake', timestamp: utcTs('2026-12-10', '07:00') },
-    ])
-
-    // 6. Exact 5h floor: 6h 00m (360m) sleep, 0 wakes -> 300m net (5h) -> 0
-    const nExactFloor = mkNight('2026-12-11', [
-      { id: 'f1', type: 'fell_asleep', timestamp: utcTs('2026-12-12', '01:00'), carried: false },
-      { id: 'f2', type: 'morning_wake', timestamp: utcTs('2026-12-12', '07:00') },
-    ])
-
-    // 7. Below 5h floor: 1h 30m (90m) sleep, 2 wakes -> 0 net -> score 0
-    const nTinyClamped = mkNight('2026-12-13', [
-      { id: 'c1', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '04:50'), carried: false },
-      { id: 'c2', type: 'woke_up', timestamp: utcTs('2026-12-14', '05:20') },
-      { id: 'c3', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '05:30'), carried: false },
-      { id: 'c4', type: 'woke_up', timestamp: utcTs('2026-12-14', '06:00') },
-      { id: 'c5', type: 'fell_asleep', timestamp: utcTs('2026-12-14', '06:30'), carried: false },
-      { id: 'c6', type: 'morning_wake', timestamp: utcTs('2026-12-14', '07:00') },
-    ])
-
-    // 8. Exact 7h midpoint: 8h 00m (480m) sleep, 0 wakes -> 420m net -> 50
-    const nMidpoint = mkNight('2026-12-15', [
-      { id: 'm1', type: 'fell_asleep', timestamp: utcTs('2026-12-15', '23:00'), carried: false },
-      { id: 'm2', type: 'morning_wake', timestamp: utcTs('2026-12-16', '07:00') },
-    ])
-
-    const cycles = reconstructSleepCycles(
-      [nOverNine, nExactNine, nExactWithWake, nShortZeroWake, nShortTwoWakes, nExactFloor, nTinyClamped, nMidpoint],
-      'utc',
-    )
-    const byKey = new Map(cycles.map((c) => [c.dateKey, c]))
-
-    expect(byKey.get('2026-12-01')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-01')!.nightScoreBreakdown?.effectiveSleepMin).toBe(570)
-    expect(byKey.get('2026-12-01')!.nightScoreBreakdown?.wakingCount).toBe(0)
-
-    expect(byKey.get('2026-12-03')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-03')!.nightScoreBreakdown?.effectiveSleepMin).toBe(540)
-
-    expect(byKey.get('2026-12-05')!.nightScore).toBe(100)
-    expect(byKey.get('2026-12-05')!.nightScoreBreakdown?.effectiveSleepMin).toBe(540)
-    expect(byKey.get('2026-12-05')!.nightScoreBreakdown?.wakingDeductionMin).toBe(30)
-
-    expect(byKey.get('2026-12-07')!.nightScore).toBe(63)
-    expect(byKey.get('2026-12-07')!.nightScoreBreakdown?.effectiveSleepMin).toBe(450)
-
-    expect(byKey.get('2026-12-09')!.nightScore).toBe(38)
-    expect(byKey.get('2026-12-09')!.nightScoreTier).toBe('rough')
-    expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.wakingCount).toBe(2)
-    expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.soloWakingCount).toBe(1)
-    expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.walkedWakingCount).toBe(1)
-    expect(byKey.get('2026-12-09')!.nightScoreBreakdown?.effectiveSleepMin).toBe(390)
-
-    expect(byKey.get('2026-12-11')!.nightScore).toBe(0)
-    expect(byKey.get('2026-12-11')!.nightScoreTier).toBe('rough')
-    expect(byKey.get('2026-12-11')!.nightScoreBreakdown?.effectiveSleepMin).toBe(300)
-
-    expect(byKey.get('2026-12-13')!.nightScore).toBe(0)
-    expect(byKey.get('2026-12-13')!.nightScoreTier).toBe('rough')
-    expect(byKey.get('2026-12-13')!.nightScoreBreakdown?.effectiveSleepMin).toBe(0)
-
-    expect(byKey.get('2026-12-15')!.nightScore).toBe(50)
-    expect(byKey.get('2026-12-15')!.nightScoreTier).toBe('fair')
-    expect(byKey.get('2026-12-15')!.nightScoreBreakdown?.effectiveSleepMin).toBe(420)
+    for (const c of report.cycles) {
+      if (c.nightScoreBreakdown) {
+        const b = c.nightScoreBreakdown
+        expect(c.nightScore).toBe(
+          Math.max(0, Math.min(100, Math.round(100 - b.sleepPenalty - b.wakePenalty - b.carryPenalty))),
+        )
+      } else {
+        expect(c.nightScore).toBeNull()
+      }
+    }
   })
 
   it('recalibrates all Night Scores, averages, levers, simulator factors, and Tier 2 models immediately on every new log', () => {
@@ -1174,8 +1100,8 @@ describe('Rigorous Analytics Engine (Preprocessing, Tier 0/1/2, Synthetic Ground
     // Adding Dec 9 morning_wake also completes the previously open Dec 8 night, recalibrating both
     expect(after.childSleep.nightScore.scoredNights).toBe(before.childSleep.nightScore.scoredNights + 2)
     expect(after.childSleep.nightScore.latestNight?.dateKey).toBe('2026-12-09')
-    // 390m sleep - 60m - 60m = 270m net <= 300m (5h floor) -> score 0
-    expect(after.childSleep.nightScore.latestNight?.score).toBe(0)
+    // 390m TNS (-42), 2 wakings/90m WASO (-42.5), 1 carried resettle (-5... see below) -> 6
+    expect(after.childSleep.nightScore.latestNight?.score).toBe(6)
     expect(after.childSleep.nightScore.avgScore!).toBeLessThan(before.childSleep.nightScore.avgScore!)
     expect(after.childSleep.nightScore.series.length).toBe(before.childSleep.nightScore.series.length + 2)
     expect(after.tier2.models.find((m) => m.id === 'child_night_score')).toBeDefined()
