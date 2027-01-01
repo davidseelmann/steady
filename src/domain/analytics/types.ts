@@ -942,6 +942,103 @@ export interface ParentDayToChildNightSummary {
   takeaway: string | null
 }
 
+export type AdaptiveOutcomeId = 'night_score' | 'wakings' | 'night_sleep' | 'settling'
+export type AdaptiveTimeWindow = 'recent' | 'all'
+export type IndicatorDrift = 'rising' | 'fading' | 'steady' | 'new'
+
+export interface AdaptiveScatterPoint {
+  dateKey: string
+  x: number
+  y: number
+  xLabel: string
+  yLabel: string
+  isRecent: boolean
+  isSick: boolean
+}
+
+export interface AdaptiveGroupBar {
+  label: string
+  count: number
+  avgOutcome: number
+  medianOutcome: number
+  isWinner: boolean
+}
+
+export type AdaptiveIndicatorChart =
+  | {
+      kind: 'scatter'
+      xUnit: 'clock' | 'duration' | 'scale'
+      yUnit: 'pts' | 'min' | 'wakes'
+      cutValue: number
+      cutLabel: string
+      optimalMin: number | null
+      optimalMax: number | null
+      points: AdaptiveScatterPoint[]
+    }
+  | {
+      kind: 'groups'
+      yUnit: 'pts' | 'min' | 'wakes'
+      groups: AdaptiveGroupBar[]
+    }
+
+export interface AdaptiveIndicator {
+  id: string
+  variableKey: string
+  label: string
+  actionHeadline: string
+  category: 'timing' | 'nap' | 'routine' | 'context'
+  controllable: boolean
+  impactBadge: string
+  winningLabel: string
+  losingLabel: string
+  winningAvg: number
+  losingAvg: number
+  effectSize: number
+  rho: number
+  recentRho: number | null
+  earlierRho: number | null
+  pValue: number
+  sampleSize: number
+  sampleLabel: string
+  drift: IndicatorDrift
+  driftNote: string | null
+  strengthPct: number
+  adaptiveRankScore: number
+  whyText: string
+  healthyOnlyNote: string | null
+  chart: AdaptiveIndicatorChart
+}
+
+export interface AdaptiveChecklistItem {
+  id: string
+  label: string
+  status: 'on_track' | 'watch' | 'pending'
+  currentLabel: string
+  targetLabel: string
+  impactBadge: string
+}
+
+export interface ScoreLeakBreakdown {
+  avgSleepPtsLost: number
+  avgWakePtsLost: number
+  avgCarryPtsLost: number
+  dominantLeak: 'sleep' | 'wakings' | 'carrying' | 'balanced'
+  recent7dAvg: number | null
+  healthy7dAvg: number | null
+  recentSickCount: number
+  allTimeAvg: number | null
+  trendDelta: number | null
+}
+
+export interface AdaptiveSleepSummary {
+  recentWindowSize: number
+  totalScoredNights: number
+  scoreLeak: ScoreLeakBreakdown
+  todayChecklist: AdaptiveChecklistItem[]
+  driftHeadline: string | null
+  byOutcome: Record<AdaptiveOutcomeId, { recent: AdaptiveIndicator[]; all: AdaptiveIndicator[] }>
+}
+
 export interface ChildSleepAnalysis {
   completeNights: number
   totalCycles: number
@@ -968,6 +1065,7 @@ export interface ChildSleepAnalysis {
   avgWakingsPerNight: number | null
   nightScore: NightScoreAnalysis
   coaching: SleepCoachingSummary
+  adaptive?: AdaptiveSleepSummary
 }
 
 export interface AdultMoodAnalysis {

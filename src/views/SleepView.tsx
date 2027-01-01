@@ -1,29 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { ChevronRight, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type {
-  BathTime,
-  DaySetting,
-  DinnerIntake,
-  MoodScore,
-  NapLocation,
-  ScreenBeforeBed,
   SleepAnalyticsReport,
   SleepEvent,
   SleepEventType,
   SleepNightLog,
-  WindDownStyle,
 } from '../types/wellness'
 import {
-  BATH_TIME_OPTIONS,
-  DAUGHTER_MOOD_OPTIONS,
-  DAY_SETTING_OPTIONS,
-  DINNER_INTAKE_OPTIONS,
-  NAP_LOCATION_OPTIONS,
-  SCREEN_BEFORE_BED_OPTIONS,
-  SLEEP_CONTEXT_TAGS,
   SLEEP_EVENT_META,
   WAKING_REASON_OPTIONS,
-  WIND_DOWN_OPTIONS,
 } from '../db/seedPresets'
 import {
   addDays,
@@ -39,14 +24,12 @@ import {
   flattenSleepEvents,
   getCurrentSleepState,
   getEventIntervalAnnotation,
-  resolveBathTime,
   timestampToTimeInput,
   truncateToMinute,
 } from '../domain/sleepAnalytics'
 import type { RigorousAnalyticsReport } from '../domain/analytics'
 import type { DailySleepForecast } from '../domain/dailyForecast'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
-import { BottomSheet } from '../components/loggers/BottomSheet'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
 import {
   SleepBlockSheet,
@@ -57,6 +40,11 @@ import {
   type FlowWindowHours,
 } from '../components/sleep/DayNightRibbon'
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
+import {
+  DayStateSheet,
+  summarizeDayState,
+  type SleepNightMetaPatch,
+} from '../components/sleep/DayStateSheet'
 
 interface SleepViewProps {
   todayKey: string
@@ -73,27 +61,7 @@ interface SleepViewProps {
     options?: { silent?: boolean },
   ) => Promise<void>
   onRemoveEvent: (eventId: string) => Promise<void>
-  onUpdateNightMeta: (
-    nightDateKey: string,
-    patch: Partial<
-      Pick<
-        SleepNightLog,
-        | 'bedtimeMood'
-        | 'morningMood'
-        | 'isSick'
-        | 'daySetting'
-        | 'dinnerIntake'
-        | 'bathTime'
-        | 'activeDay'
-        | 'screenBeforeBed'
-        | 'bedtimeSnack'
-        | 'napLocation'
-        | 'windDownStyle'
-        | 'moodTags'
-        | 'note'
-      >
-    >,
-  ) => Promise<void>
+  onUpdateNightMeta: (nightDateKey: string, patch: SleepNightMetaPatch) => Promise<void>
   onLoadSampleSleep: () => Promise<void>
   onOpenSleepInsights: () => void
   onBack: () => void
@@ -129,42 +97,6 @@ function formatDividerDate(dateKey: string, todayKey: string): string {
     return `${friendly} · ${full}`
   }
   return full
-}
-
-function summarizeDayState(day: SleepNightLog | null): string {
-  if (!day) return 'Health, dinner, bath, screens & mood'
-  const parts: string[] = []
-  if (day.isSick === true) parts.push('Sick')
-  else if (day.isSick === false) parts.push('Healthy')
-  if (day.daySetting) {
-    const opt = DAY_SETTING_OPTIONS.find((o) => o.id === day.daySetting)
-    if (opt) parts.push(opt.label)
-  }
-  if (day.napLocation) {
-    const opt = NAP_LOCATION_OPTIONS.find((o) => o.id === day.napLocation)
-    if (opt) parts.push(opt.shortLabel)
-  }
-  if (day.dinnerIntake) {
-    const opt = DINNER_INTAKE_OPTIONS.find((o) => o.id === day.dinnerIntake)
-    if (opt) parts.push(`Dinner: ${opt.shortLabel}`)
-  }
-  if (day.bedtimeSnack) parts.push('Snack')
-  const bath = resolveBathTime(day)
-  if (bath) {
-    const opt = BATH_TIME_OPTIONS.find((o) => o.id === bath)
-    if (opt) parts.push(`Bath: ${opt.label}`)
-  }
-  if (day.screenBeforeBed && day.screenBeforeBed !== 'none') {
-    const opt = SCREEN_BEFORE_BED_OPTIONS.find((o) => o.id === day.screenBeforeBed)
-    if (opt) parts.push(opt.shortLabel)
-  }
-  if (day.windDownStyle) {
-    const opt = WIND_DOWN_OPTIONS.find((o) => o.id === day.windDownStyle)
-    if (opt) parts.push(opt.shortLabel)
-  }
-  if (day.morningMood) parts.push(`AM ${day.morningMood}/5`)
-  if (day.bedtimeMood) parts.push(`Bed ${day.bedtimeMood}/5`)
-  return parts.length > 0 ? parts.join(' · ') : 'Health, dinner, bath, screens & mood'
 }
 
 export function SleepView({
@@ -274,13 +206,6 @@ export function SleepView({
 
   const latestScoredNight = rigorousAnalytics.childSleep.nightScore.latestNight
 
-  const [noteDraft, setNoteDraft] = useState(currentStateDay?.note || '')
-  useEffect(() => {
-    setNoteDraft(currentStateDay?.note || '')
-  }, [currentStateDay?.note, stateDateKey])
-
-  const canAdvanceStateDate = stateDateKey < todayKey
-
   const handleDockQuickLog = async (type: SleepEventType, offsetMinutes: number) => {
     const timestamp = truncateToMinute(Date.now() + offsetMinutes * 60_000)
     let carried: boolean | undefined
@@ -338,86 +263,6 @@ export function SleepView({
     } else {
       await onAddEvent(data)
     }
-  }
-
-  const handleToggleMood = async (field: 'bedtimeMood' | 'morningMood', score: MoodScore) => {
-    const currentVal = currentStateDay?.[field]
-    await onUpdateNightMeta(stateDateKey, {
-      [field]: currentVal === score ? undefined : score,
-    })
-  }
-
-  const handleSetBinaryModifier = async (
-    field: 'isSick' | 'activeDay',
-    value: boolean,
-  ) => {
-    const currentVal = currentStateDay?.[field]
-    await onUpdateNightMeta(stateDateKey, {
-      [field]: currentVal === value ? undefined : value,
-    })
-  }
-
-  const handleSetDaySetting = async (setting: DaySetting) => {
-    const currentVal = currentStateDay?.daySetting
-    await onUpdateNightMeta(stateDateKey, {
-      daySetting: currentVal === setting ? undefined : setting,
-    })
-  }
-
-  const handleSetDinnerIntake = async (level: DinnerIntake) => {
-    const currentVal = currentStateDay?.dinnerIntake
-    await onUpdateNightMeta(stateDateKey, {
-      dinnerIntake: currentVal === level ? undefined : level,
-    })
-  }
-
-  const handleSetBathTime = async (time: BathTime) => {
-    const currentVal = resolveBathTime(currentStateDay)
-    await onUpdateNightMeta(stateDateKey, {
-      bathTime: currentVal === time ? undefined : time,
-    })
-  }
-
-  const handleSetScreenBeforeBed = async (val: ScreenBeforeBed) => {
-    const currentVal = currentStateDay?.screenBeforeBed
-    await onUpdateNightMeta(stateDateKey, {
-      screenBeforeBed: currentVal === val ? undefined : val,
-    })
-  }
-
-  const handleSetBedtimeSnack = async (val: boolean) => {
-    const currentVal = currentStateDay?.bedtimeSnack
-    await onUpdateNightMeta(stateDateKey, {
-      bedtimeSnack: currentVal === val ? undefined : val,
-    })
-  }
-
-  const handleSetNapLocation = async (val: NapLocation) => {
-    const currentVal = currentStateDay?.napLocation
-    await onUpdateNightMeta(stateDateKey, {
-      napLocation: currentVal === val ? undefined : val,
-    })
-  }
-
-  const handleSetWindDownStyle = async (val: WindDownStyle) => {
-    const currentVal = currentStateDay?.windDownStyle
-    await onUpdateNightMeta(stateDateKey, {
-      windDownStyle: currentVal === val ? undefined : val,
-    })
-  }
-
-  const handleToggleTag = async (tagId: string) => {
-    const existingTags = currentStateDay?.moodTags || []
-    const nextTags = existingTags.includes(tagId)
-      ? existingTags.filter((t) => t !== tagId)
-      : [...existingTags, tagId]
-    await onUpdateNightMeta(stateDateKey, { moodTags: nextTags })
-  }
-
-  const handleSaveNote = async () => {
-    const trimmed = noteDraft.trim()
-    if (trimmed === (currentStateDay?.note || '')) return
-    await onUpdateNightMeta(stateDateKey, { note: trimmed || undefined })
   }
 
   const dayStateRow = (
@@ -855,332 +700,16 @@ export function SleepView({
         onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
       />
 
-      <BottomSheet
+      <DayStateSheet
         isOpen={dayStateSheetOpen}
-        title="Day State & Mood"
-        onClose={() => {
-          void handleSaveNote()
-          setDayStateSheetOpen(false)
-        }}
-        headerSlot={
-          <div>
-            <div className="sheet-day-switcher">
-              <button
-                type="button"
-                className="step-square-btn"
-                onClick={() => setStateDateKey((d) => addDays(d, -1))}
-                aria-label="Previous day state"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <strong style={{ fontSize: '0.9rem' }}>
-                {formatDividerDate(stateDateKey, todayKey)}
-              </strong>
-              <button
-                type="button"
-                className="step-square-btn"
-                disabled={!canAdvanceStateDate}
-                onClick={() => canAdvanceStateDate && setStateDateKey((d) => addDays(d, 1))}
-                aria-label="Next day state"
-              >
-                <ChevronRight size={18} />
-              </button>
-            </div>
-            {new Date(nowMs).getHours() < 6 && stateDateKey === todayKey && (
-              <p className="sheet-midnight-hint">
-                After midnight: Morning mood here logs the wake-up after last night; Dinner/Bedtime belong to tonight.
-              </p>
-            )}
-          </div>
-        }
-        footer={
-          <button
-            type="button"
-            className="primary-submit-btn"
-            onClick={() => {
-              void handleSaveNote()
-              setDayStateSheetOpen(false)
-            }}
-          >
-            Done
-          </button>
-        }
-      >
-        <div className="day-state-section-kicker">This Morning (after last night)</div>
-        <div>
-          <span className="field-label">Morning wake-up mood</span>
-          <div className="seg-track cols-5">
-            {DAUGHTER_MOOD_OPTIONS.map((opt) => {
-              const selected = currentStateDay?.morningMood === opt.score
-              return (
-                <button
-                  key={`am_${opt.score}`}
-                  type="button"
-                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => handleToggleMood('morningMood', opt.score)}
-                >
-                  <span className="scale-num">{opt.score}</span>
-                  <span className="scale-word">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="pref-list">
-          <div className="pref-row">
-            <span className="pref-row-label">Health</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
-              <button
-                id="day-state-not-sick"
-                type="button"
-                className={`seg-btn ${currentStateDay?.isSick === false ? 'active-good' : ''}`}
-                onClick={() => handleSetBinaryModifier('isSick', false)}
-              >
-                Healthy
-              </button>
-              <button
-                id="day-state-sick"
-                type="button"
-                className={`seg-btn ${currentStateDay?.isSick === true ? 'active-alert' : ''}`}
-                onClick={() => handleSetBinaryModifier('isSick', true)}
-              >
-                Sick
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="day-state-section-kicker">Daytime</div>
-        <div className="pref-list">
-          <div className="pref-row">
-            <span className="pref-row-label">Setting</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
-              {DAY_SETTING_OPTIONS.map((opt) => {
-                const active = currentStateDay?.daySetting === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-setting-${opt.id}`}
-                    type="button"
-                    className={`seg-btn ${active ? (opt.id === 'home' ? 'active-good' : 'active-accent') : ''}`}
-                    onClick={() => handleSetDaySetting(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="pref-row">
-            <span className="pref-row-label">Outdoors</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
-              <button
-                type="button"
-                className={`seg-btn ${currentStateDay?.activeDay === false ? 'active-accent' : ''}`}
-                onClick={() => handleSetBinaryModifier('activeDay', false)}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${currentStateDay?.activeDay === true ? 'active-good' : ''}`}
-                onClick={() => handleSetBinaryModifier('activeDay', true)}
-              >
-                Yes
-              </button>
-            </div>
-          </div>
-
-          <div className="pref-row pref-row-stack">
-            <span className="pref-row-label">Nap Location</span>
-            <div className="seg-track cols-4">
-              {NAP_LOCATION_OPTIONS.map((opt) => {
-                const active = currentStateDay?.napLocation === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-naploc-${opt.id}`}
-                    type="button"
-                    className={`seg-btn compact-tab ${active ? (opt.id === 'car_stroller' ? 'active-alert' : 'active-accent') : ''}`}
-                    onClick={() => handleSetNapLocation(opt.id)}
-                  >
-                    {opt.id === 'car_stroller' ? 'Car' : opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="day-state-section-kicker">Evening &amp; Tonight</div>
-        <div className="pref-list">
-          <div className="pref-row pref-row-stack">
-            <span className="pref-row-label">Dinner</span>
-            <div className="seg-track cols-3">
-              {DINNER_INTAKE_OPTIONS.map((opt) => {
-                const active = currentStateDay?.dinnerIntake === opt.id
-                const activeClass =
-                  opt.id === 'well' ? 'active-good' : opt.id === 'little' ? 'active-alert' : 'active-accent'
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-dinner-${opt.id}`}
-                    type="button"
-                    className={`seg-btn ${active ? activeClass : ''}`}
-                    onClick={() => handleSetDinnerIntake(opt.id)}
-                  >
-                    {opt.id === 'little' ? 'Little' : opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="pref-row">
-            <span className="pref-row-label">Bedtime milk / snack</span>
-            <div className="seg-track cols-2 inline-compact" style={{ width: 176 }}>
-              <button
-                type="button"
-                className={`seg-btn ${currentStateDay?.bedtimeSnack === false ? 'active-accent' : ''}`}
-                onClick={() => handleSetBedtimeSnack(false)}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${currentStateDay?.bedtimeSnack === true ? 'active-good' : ''}`}
-                onClick={() => handleSetBedtimeSnack(true)}
-              >
-                Yes
-              </button>
-            </div>
-          </div>
-
-          <div className="pref-row pref-row-stack">
-            <span className="pref-row-label">Bath</span>
-            <div className="seg-track cols-3">
-              {BATH_TIME_OPTIONS.map((opt) => {
-                const active = resolveBathTime(currentStateDay) === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-bath-${opt.id}`}
-                    type="button"
-                    className={`seg-btn ${active ? (opt.id === 'afternoon' ? 'active-good' : 'active-accent') : ''}`}
-                    onClick={() => handleSetBathTime(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="pref-row pref-row-stack">
-            <span className="pref-row-label">Evening Screens</span>
-            <div className="seg-track cols-3">
-              {SCREEN_BEFORE_BED_OPTIONS.map((opt) => {
-                const active = currentStateDay?.screenBeforeBed === opt.id
-                const activeClass =
-                  opt.id === 'none' ? 'active-good' : opt.id === 'late' ? 'active-alert' : 'active-accent'
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-screen-${opt.id}`}
-                    type="button"
-                    className={`seg-btn ${active ? activeClass : ''}`}
-                    onClick={() => handleSetScreenBeforeBed(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="pref-row pref-row-stack">
-            <span className="pref-row-label">Wind-Down</span>
-            <div className="seg-track cols-4">
-              {WIND_DOWN_OPTIONS.map((opt) => {
-                const active = currentStateDay?.windDownStyle === opt.id
-                const activeClass =
-                  opt.id === 'calm_books' || opt.id === 'massage' ? 'active-good' : 'active-accent'
-                return (
-                  <button
-                    key={opt.id}
-                    id={`day-state-winddown-${opt.id}`}
-                    type="button"
-                    className={`seg-btn compact-tab ${active ? activeClass : ''}`}
-                    onClick={() => handleSetWindDownStyle(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <span className="field-label">Tonight’s bedtime mood</span>
-          <div className="seg-track cols-5">
-            {DAUGHTER_MOOD_OPTIONS.map((opt) => {
-              const selected = currentStateDay?.bedtimeMood === opt.score
-              return (
-                <button
-                  key={`bed_${opt.score}`}
-                  type="button"
-                  className={`seg-btn scale-seg ${selected ? 'active-accent' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => handleToggleMood('bedtimeMood', opt.score)}
-                >
-                  <span className="scale-num">{opt.score}</span>
-                  <span className="scale-word">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="day-state-section-kicker">Context &amp; Note</div>
-        <div>
-          <span className="field-label">Tags</span>
-          <div className="chip-group">
-            {SLEEP_CONTEXT_TAGS.map((tag) => {
-              const active = currentStateDay?.moodTags.includes(tag.id) ?? false
-              return (
-                <button
-                  key={tag.id}
-                  type="button"
-                  className={`tonal-chip ${active ? 'selected' : ''}`}
-                  onClick={() => handleToggleTag(tag.id)}
-                >
-                  {tag.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div>
-          <label className="field-label" htmlFor="sleep-night-note">
-            Note
-          </label>
-          <input
-            id="sleep-night-note"
-            type="text"
-            className="text-input"
-            placeholder="Stroller nap, teething, massage..."
-            value={noteDraft}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onBlur={handleSaveNote}
-            maxLength={120}
-          />
-        </div>
-      </BottomSheet>
+        todayKey={todayKey}
+        dateKey={stateDateKey}
+        dayLog={currentStateDay}
+        nowMs={nowMs}
+        onChangeDateKey={setStateDateKey}
+        onUpdateNightMeta={onUpdateNightMeta}
+        onClose={() => setDayStateSheetOpen(false)}
+      />
 
       <SleepBlockSheet
         block={selectedBlock}

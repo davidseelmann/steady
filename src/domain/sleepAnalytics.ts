@@ -783,6 +783,37 @@ export function getCurrentSleepState(
 }
 
 /**
+ * Returns the 1–2 most likely next sleep event buttons to highlight on the Home quick-log grid.
+ * Reflects real night flow (`went_to_room` -> `carried`/`fell_asleep`, `carried` -> `fell_asleep`,
+ * `woke_up` -> `carried`/`fell_asleep`, early morning `asleep_night` -> `morning_wake` & `woke_up`)
+ * without altering `getCurrentSleepState` for existing dock callers and tests.
+ */
+export function getHomeQuickHighlightTypes(
+  liveState: LiveSleepState,
+  nowMs: number = Date.now(),
+): SleepEventType[] {
+  const nowHour = new Date(nowMs).getHours()
+  switch (liveState.phase) {
+    case 'napping':
+      return ['nap_end']
+    case 'walking':
+      return ['fell_asleep']
+    case 'in_room':
+    case 'awake_night':
+      return ['carried', 'fell_asleep']
+    case 'asleep_night':
+      if (nowHour >= 5 && nowHour < 11 && (liveState.elapsedMin ?? 0) >= 60) {
+        return ['morning_wake', 'woke_up']
+      }
+      return ['woke_up']
+    case 'morning_up':
+    case 'awake_day':
+    default:
+      return liveState.suggestedPrimary === 'went_to_room' ? ['went_to_room'] : ['nap_start']
+  }
+}
+
+/**
  * Extracts the final morning wake-up timestamp from a night log (used to calculate the next day's WW1).
  */
 export function extractMorningWakeTimestamp(night: SleepNightLog | null | undefined): number | null {

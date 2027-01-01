@@ -1,20 +1,22 @@
 import { useMemo, useState } from 'react'
 import {
   ArrowUpRight,
-  ChevronDown,
+  Check,
   ChevronRight,
   ChevronUp,
   HelpCircle,
 } from 'lucide-react'
 import {
   formatMinutesAsDuration,
+  type AdaptiveIndicator,
+  type AdaptiveOutcomeId,
+  type AdaptiveScatterPoint,
+  type AdaptiveTimeWindow,
   type CanonicalSleepCycle,
   type NightScorePoint,
   type NightScoreSimulatorFactor,
   type NightScoreTier,
   type RigorousAnalyticsReport,
-  type SleepPressurePoint,
-  type TrackedFactorStatus,
 } from '../../domain/analytics'
 import { formatFriendlyDate, getRecentDateKeys } from '../../domain/dateUtils'
 import { BottomSheet } from '../loggers/BottomSheet'
@@ -27,12 +29,29 @@ interface ChildSleepInsightsProps {
   onLoadSampleData?: () => void
 }
 
-type LabTab = 'levers' | 'simulator' | 'blueprint' | 'coach'
-type ChartTab = 'bedtime' | 'wakings' | 'daily' | 'setting' | 'models'
+type DeepToolTab = 'sim' | 'wakings' | 'coach'
+
+const OUTCOME_TABS: { id: AdaptiveOutcomeId; label: string }[] = [
+  { id: 'night_score', label: 'Night Score' },
+  { id: 'wakings', label: 'Wakings' },
+  { id: 'night_sleep', label: 'Night Sleep' },
+  { id: 'settling', label: 'Settling' },
+]
 
 function fmtDur(min: number | null | undefined): string {
   if (min === null || min === undefined || !Number.isFinite(min)) return '—'
   return formatMinutesAsDuration(Math.round(min))
+}
+
+function fmtClockShort(minFromMidnight: number): string {
+  const tot = ((Math.round(minFromMidnight) % 1440) + 1440) % 1440
+  return `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`
+}
+
+function fmtOutcomeValue(val: number, unit: 'pts' | 'min' | 'wakes'): string {
+  if (unit === 'pts') return `${Math.round(val)}`
+  if (unit === 'wakes') return `${Math.round(val * 10) / 10}`
+  return val >= 60 ? fmtDur(val) : `${Math.round(val)}m`
 }
 
 function tierColor(tier: NightScoreTier): string {
@@ -61,23 +80,265 @@ function tierLabel(tier: NightScoreTier): string {
   }
 }
 
-function factorBadge(status: TrackedFactorStatus['status']): string {
-  switch (status) {
-    case 'strong':
-      return 'Strong'
-    case 'promising':
-      return 'Promising'
-    case 'confounded':
-      return 'Overlaps'
-    case 'steady':
-      return 'Steady'
-    case 'needs_data':
-      return 'Need data'
-  }
+function scoreToTier(score: number): NightScoreTier {
+  if (score >= 85) return 'great'
+  if (score >= 65) return 'good'
+  if (score >= 45) return 'fair'
+  return 'rough'
 }
 
 function shortDate(dateKey: string): string {
   return dateKey.slice(8)
+}
+
+function driftBadgeInfo(ind: AdaptiveIndicator): { text: string; cls: string } | null {
+  if (ind.drift === 'rising') return { text: '↑ Rising', cls: 'drift-rising' }
+  if (ind.drift === 'fading') return { text: '↓ Fading', cls: 'drift-fading' }
+  if (ind.drift === 'new') return { text: 'New', cls: 'drift-new' }
+  if (!ind.controllable) return { text: 'Context', cls: 'drift-context' }
+  return null
+}
+
+function AdaptiveIndicatorChartView({
+  indicator,
+  todayKey,
+  onSelectNight,
+}: {
+  indicator: AdaptiveIndicator
+  todayKey: string
+  onSelectNight?: (nightDateKey: string) => void
+}) {
+  const [selectedPtKey, setSelectedPtKey] = useState<string | null>(null)
+  const { chart } = indicator
+
+  if (chart.kind === 'groups') {
+    const maxVal = Math.max(
+      1,
+      ...chart.groups.map((g) => g.avgOutcome),
+    )
+    return (
+      <div className="adaptive-group-chart">
+        {chart.groups.map((g) => {
+          const widthPct = Math.max(6, Math.round((Math.max(0, g.avgOutcome) / maxVal) * 100))
+          return (
+            <div key={g.label} className={`ag-row ${g.isWinner ? 'is-winner' : ''}`}>
+              <div className="ag-head">
+                <span className="ag-label">
+                  {g.label}
+                  <span className="ag-count mono-num"> ({g.count}n)</span>
+                </span>
+                <span className="ag-val mono-num">
+                  avg {fmtOutcomeValue(g.avgOutcome, chart.yUnit)}
+                  {chart.yUnit === 'pts' ? '/100' : chart.yUnit === 'wakes' ? ' wakes' : ''}
+                </span>
+              </div>
+              <div className="ag-track">
+                <div className="ag-fill" style={{ width: `${widthPct}%` }} />
+              </div>
+            </div>
+          )
+        })}
+        <p className="adaptive-chart-note">
+          {indicator.whyText}
+          {indicator.healthyOnlyNote ? ` · ${indicator.healthyOnlyNote}` : ''}
+        </p>
+      </div>
+    )
+  }
+
+  const pts = chart.points
+  if (pts.length === 0) return null
+
+  const left = 38
+  const right = 324
+  const top = 22
+  const bottom = 148
+  const plotW = right - left
+  const plotH = bottom - top
+
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  const rawXMin = Math.min(...xs)
+  const rawXMax = Math.max(...xs)
+  const xPad = Math.max(1, (rawXMax - rawXMin) * 0.1)
+  const xMin = rawXMin - xPad
+  const xMax = Math.max(xMin + 2, rawXMax + xPad)
+
+  const yMin = chart.yUnit === 'pts' ? 0 : Math.min(0, Math.min(...ys))
+  const yMax =
+    chart.yUnit === 'pts'
+      ? 100
+      : Math.max(chart.yUnit === 'wakes' ? 4 : 30, Math.ceil((Math.max(...ys) * 1.12) / (chart.yUnit === 'wakes' ? 1 : 15)) * (chart.yUnit === 'wakes' ? 1 : 15))
+
+  const toX = (v: number) => left + ((v - xMin) / (xMax - xMin)) * plotW
+  const toY = (v: number) => bottom - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / Math.max(1, yMax - yMin)) * plotH
+
+  const fmtXTick = (v: number) => {
+    if (chart.xUnit === 'clock') return fmtClockShort(v)
+    if (chart.xUnit === 'scale') return `${Math.round(v)}`
+    return v >= 60 ? `${(v / 60).toFixed(1)}h` : `${Math.round(v)}m`
+  }
+
+  const optX1 = chart.optimalMin !== null ? Math.max(left, Math.min(right, toX(chart.optimalMin))) : null
+  const optX2 = chart.optimalMax !== null ? Math.max(left, Math.min(right, toX(chart.optimalMax))) : null
+  const cutX = Math.max(left, Math.min(right, toX(chart.cutValue)))
+
+  const selectedPt: AdaptiveScatterPoint | null =
+    selectedPtKey ? pts.find((p) => p.dateKey === selectedPtKey) ?? null : null
+
+  return (
+    <div className="adaptive-scatter-wrap">
+      <svg
+        className="chart-svg"
+        viewBox="0 0 340 176"
+        role="img"
+        aria-label={`${indicator.label} scatter chart`}
+      >
+        {optX1 !== null && optX2 !== null && (
+          <>
+            <rect
+              x={Math.min(optX1, optX2)}
+              y={top}
+              width={Math.max(6, Math.abs(optX2 - optX1))}
+              height={plotH}
+              fill="var(--restore-soft)"
+              rx="4"
+            />
+            <text
+              x={(optX1 + optX2) / 2}
+              y={top - 7}
+              textAnchor="middle"
+              fontSize="8.5"
+              fontWeight="600"
+              fill="var(--restore-text)"
+            >
+              Better zone
+            </text>
+          </>
+        )}
+
+        <line
+          x1={cutX}
+          y1={top}
+          x2={cutX}
+          y2={bottom}
+          stroke="var(--restore-solid)"
+          strokeWidth="1.2"
+          strokeDasharray="3 3"
+          opacity="0.7"
+        />
+
+        {[yMin, Math.round((yMin + yMax) / 2), yMax].map((tick) => (
+          <g key={tick}>
+            <line
+              x1={left}
+              y1={toY(tick)}
+              x2={right}
+              y2={toY(tick)}
+              stroke={tick === yMin ? 'var(--rule-strong)' : 'var(--rule)'}
+              strokeWidth="1"
+            />
+            <text
+              x={left - 6}
+              y={toY(tick) + 3}
+              textAnchor="end"
+              fontSize="8.8"
+              fontFamily="var(--font-mono)"
+              fill="var(--ink-muted)"
+            >
+              {fmtOutcomeValue(tick, chart.yUnit)}
+            </text>
+          </g>
+        ))}
+
+        {[rawXMin, (rawXMin + rawXMax) / 2, rawXMax].map((tick, idx) => (
+          <text
+            key={idx}
+            x={toX(tick)}
+            y={bottom + 16}
+            textAnchor="middle"
+            fontSize="8.8"
+            fontFamily="var(--font-mono)"
+            fill="var(--ink-muted)"
+          >
+            {fmtXTick(tick)}
+          </text>
+        ))}
+
+        {pts.map((pt) => {
+          const cx = toX(pt.x)
+          const cy = toY(pt.y)
+          const sel = selectedPtKey === pt.dateKey
+          const fill = pt.isSick
+            ? 'var(--danger-solid)'
+            : pt.isRecent
+              ? 'var(--sleep-solid)'
+              : 'var(--ink-muted)'
+          return (
+            <g
+              key={pt.dateKey}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedPtKey(sel ? null : pt.dateKey)}
+            >
+              {sel && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r="9"
+                  fill="none"
+                  stroke="var(--ink-primary)"
+                  strokeWidth="1.8"
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={sel ? 6 : pt.isRecent ? 5 : 4}
+                fill={fill}
+                opacity={pt.isRecent || pt.isSick || sel ? 0.94 : 0.42}
+                stroke="var(--bg-canvas)"
+                strokeWidth="1.4"
+              />
+              <circle cx={cx} cy={cy} r="13" fill="transparent" />
+            </g>
+          )
+        })}
+      </svg>
+
+      <div className="adaptive-scatter-legend">
+        <span><i className="legend-dot" style={{ background: 'var(--sleep-solid)' }} /> Recent</span>
+        <span><i className="legend-dot" style={{ background: 'var(--ink-muted)', opacity: 0.5 }} /> Earlier</span>
+        {pts.some((p) => p.isSick) && (
+          <span><i className="legend-dot" style={{ background: 'var(--danger-solid)' }} /> Sick</span>
+        )}
+        <span className="mono-num">Split: {chart.cutLabel}</span>
+      </div>
+
+      <p className="adaptive-chart-note">
+        {indicator.whyText}
+        {indicator.healthyOnlyNote ? ` · ${indicator.healthyOnlyNote}` : ''}
+      </p>
+
+      {selectedPt && (
+        <div className="inline-callout">
+          <div className="inline-callout-main">
+            <strong>{formatFriendlyDate(selectedPt.dateKey, todayKey)}</strong> · {selectedPt.xLabel} →{' '}
+            <span className="mono-num">{selectedPt.yLabel}</span>
+            {selectedPt.isSick ? ' (Sick)' : ''}
+          </div>
+          {onSelectNight && (
+            <button
+              type="button"
+              className="callout-open-btn"
+              onClick={() => onSelectNight(selectedPt.dateKey)}
+            >
+              Open <ArrowUpRight size={13} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ChildSleepInsights({
@@ -90,29 +351,24 @@ export function ChildSleepInsights({
   const {
     tonightPlan,
     nightScore,
-    sleepPressure,
     wakingClock,
     wakingPhenotypes,
     associationAudit,
     sleepDebt,
-    circadianSplit,
     coaching,
-    napNightBuckets,
-    settingComparison,
-    recommendations,
-    trackedFactors,
+    adaptive,
     wakingDriverThresholdMin,
   } = childSleep
 
-  const [labTab, setLabTab] = useState<LabTab>('levers')
-  const [chartTab, setChartTab] = useState<ChartTab>('bedtime')
+  const [windowMode, setWindowMode] = useState<AdaptiveTimeWindow>('recent')
+  const [outcome, setOutcome] = useState<AdaptiveOutcomeId>('night_score')
+  const [selectedIndKey, setSelectedIndKey] = useState<string | null>(null)
+  const [showAllIndicators, setShowAllIndicators] = useState(false)
+  const [deepTool, setDeepTool] = useState<DeepToolTab | null>(null)
   const [selectedScoreKey, setSelectedScoreKey] = useState<string | null>(null)
-  const [selectedBedtimeKey, setSelectedBedtimeKey] = useState<string | null>(null)
   const [selectedDailyKey, setSelectedDailyKey] = useState<string | null>(null)
-  const [openLeverId, setOpenLeverId] = useState<string | null>(null)
   const [simOverrides, setSimOverrides] = useState<Record<string, boolean>>({})
   const [formulaOpen, setFormulaOpen] = useState(false)
-  const [factorsOpen, setFactorsOpen] = useState(false)
 
   const recentKeys14 = useMemo(() => getRecentDateKeys(todayKey, 14), [todayKey])
   const scoreByKey = useMemo(() => {
@@ -126,6 +382,18 @@ export function ChildSleepInsights({
     return map
   }, [cycles])
 
+  const activeIndicators: AdaptiveIndicator[] = useMemo(() => {
+    if (!adaptive) return []
+    const primary = adaptive.byOutcome[outcome][windowMode]
+    if (primary.length > 0) return primary
+    return adaptive.byOutcome[outcome].all
+  }, [adaptive, outcome, windowMode])
+
+  const selectedIndicator = useMemo(() => {
+    if (activeIndicators.length === 0) return null
+    return activeIndicators.find((i) => i.variableKey === selectedIndKey) ?? activeIndicators[0]
+  }, [activeIndicators, selectedIndKey])
+
   if (childSleep.totalCycles === 0) {
     return (
       <section className="band" aria-label="Sleep insights empty state">
@@ -133,7 +401,7 @@ export function ChildSleepInsights({
           <span className="section-kicker tnum">0 / 5 nights</span>
           <h2 className="empty-state-title">Sleep patterns unlock at 5 nights</h2>
           <p className="empty-state-text">
-            Log wake times, naps, bedtime, and night wakings to reveal her best bedtime window and top Night Score levers.
+            Log wake times, naps, bedtime, and night wakings to see what drives the best nights right now.
           </p>
           {onLoadSampleData && (
             <button type="button" className="secondary-btn" onClick={onLoadSampleData}>
@@ -146,26 +414,34 @@ export function ChildSleepInsights({
   }
 
   const latestScore = nightScore.latestNight
-  const heroScore = nightScore.avgScore ?? latestScore?.score ?? null
-  const heroTier: NightScoreTier =
-    heroScore === null
-      ? 'good'
-      : heroScore >= 85
-        ? 'great'
-        : heroScore >= 65
-          ? 'good'
-          : heroScore >= 45
-            ? 'fair'
-            : 'rough'
+  const scoreLeak = adaptive?.scoreLeak
+  const heroScore =
+    scoreLeak?.recent7dAvg !== null && scoreLeak?.recent7dAvg !== undefined && nightScore.scoredNights >= 4
+      ? scoreLeak.recent7dAvg
+      : nightScore.avgScore ?? latestScore?.score ?? null
+  const heroTier: NightScoreTier = heroScore === null ? 'good' : scoreToTier(heroScore)
+  const heroDelta = scoreLeak?.trendDelta ?? nightScore.trendDelta
 
-  const dialR = 38
+  const dialR = 36
   const dialC = 2 * Math.PI * dialR
-  const dialOffset = heroScore !== null ? dialC * (1 - Math.min(100, Math.max(0, heroScore)) / 100) : dialC
+  const dialOffset =
+    heroScore !== null ? dialC * (1 - Math.min(100, Math.max(0, heroScore)) / 100) : dialC
 
   const selectedScorePt = selectedScoreKey ? scoreByKey.get(selectedScoreKey) ?? null : null
-  const selectedBedtimePt: SleepPressurePoint | null =
-    sleepPressure.points.find((p) => p.dateKey === selectedBedtimeKey) ?? null
   const selectedDailyCycle = selectedDailyKey ? cycleByKey.get(selectedDailyKey) ?? null : null
+
+  const totalLeak = scoreLeak
+    ? Math.max(0.1, scoreLeak.avgSleepPtsLost + scoreLeak.avgWakePtsLost + scoreLeak.avgCarryPtsLost)
+    : 1
+  const sleepLeakPct = scoreLeak ? Math.round((scoreLeak.avgSleepPtsLost / totalLeak) * 100) : 0
+  const wakeLeakPct = scoreLeak ? Math.round((scoreLeak.avgWakePtsLost / totalLeak) * 100) : 0
+  const carryLeakPct = Math.max(0, 100 - sleepLeakPct - wakeLeakPct)
+
+  const pointsToPlot = recentKeys14.some((k) => scoreByKey.has(k))
+    ? recentKeys14.map((k) => ({ dateKey: k, pt: scoreByKey.get(k) ?? null }))
+    : nightScore.series.slice(-14).map((pt) => ({ dateKey: pt.dateKey, pt }))
+
+  const visibleIndicators = showAllIndicators ? activeIndicators : activeIndicators.slice(0, 5)
 
   // Interactive simulator projection
   const simFactors = nightScore.simulatorFactors
@@ -178,145 +454,29 @@ export function ChildSleepInsights({
   }, 0)
   const simProjected = Math.round(Math.max(0, Math.min(100, simBase + simDelta)))
   const simDiff = Math.round(simProjected - simBase)
-  const simTier: NightScoreTier =
-    simProjected >= 85 ? 'great' : simProjected >= 65 ? 'good' : simProjected >= 45 ? 'fair' : 'rough'
+  const simTier = scoreToTier(simProjected)
 
-  // Top actionable levers (combine maximizers + non-overlapping recommendations, max 5)
-  const topLevers = useMemo(() => {
-    const items: {
-      id: string
-      title: string
-      badge: string
-      tone: 'positive' | 'negative' | 'neutral'
-      why: string
-      proof: string
-      sample: string
-    }[] = []
-
-    for (const m of nightScore.maximizers.slice(0, 4)) {
-      items.push({
-        id: `max_${m.id}`,
-        title: m.action,
-        badge: `+${m.scoreLiftPts} pts`,
-        tone: 'positive',
-        why: m.whyText,
-        proof: `${m.winningLabel} (${m.winningAvgScore}) vs ${m.losingLabel} (${m.losingAvgScore})`,
-        sample: m.sampleLabel,
-      })
-    }
-
-    if (items.length < 4) {
-      for (const rec of recommendations) {
-        if (items.some((i) => i.title.toLowerCase() === rec.action.toLowerCase())) continue
-        items.push({
-          id: `rec_${rec.id}`,
-          title: rec.action,
-          badge: rec.impactBadge,
-          tone: rec.tone,
-          why: rec.whyText || rec.proofLine,
-          proof: rec.proofLine,
-          sample: rec.sampleLabel,
-        })
-        if (items.length >= 4) break
-      }
-    }
-    return items
-  }, [nightScore.maximizers, recommendations])
-
-  const pointsToPlot = recentKeys14.some((k) => scoreByKey.has(k))
-    ? recentKeys14.map((k) => ({ dateKey: k, pt: scoreByKey.get(k) ?? null }))
-    : nightScore.series.slice(-14).map((pt) => ({ dateKey: pt.dateKey, pt }))
-
-  const renderBedtimeChart = () => {
-    const pts = sleepPressure.points
-    if (pts.length === 0) {
-      return <p className="compact-empty-note">Log nap end and bedtime room entry to plot settling latency.</p>
-    }
-    const left = 36
-    const right = 326
-    const top = 20
-    const bottom = 148
-    const plotW = right - left
-    const plotH = bottom - top
-
-    const optMin = sleepPressure.optimalRoomEntryMin
-    const optMax = sleepPressure.optimalRoomEntryMax
-    const xs = pts.map((p) => p.ww2ToRoomMin)
-    if (optMin !== null) xs.push(optMin)
-    if (optMax !== null) xs.push(optMax)
-    const xMin = Math.floor((Math.min(...xs) - 15) / 30) * 30
-    const xMax = Math.max(xMin + 60, Math.ceil((Math.max(...xs) + 15) / 30) * 30)
-    const yMax = Math.max(60, Math.ceil((Math.max(30, ...pts.map((p) => p.onsetLatencyMin)) + 10) / 30) * 30)
-
-    const toX = (v: number) => left + ((v - xMin) / (xMax - xMin)) * plotW
-    const toY = (v: number) => bottom - (Math.max(0, Math.min(v, yMax)) / yMax) * plotH
-    const zoneX1 = optMin !== null ? Math.max(left, Math.min(right, toX(optMin))) : null
-    const zoneX2 = optMax !== null ? Math.max(left, Math.min(right, toX(optMax))) : null
-
-    return (
-      <>
-        <svg className="chart-svg" viewBox="0 0 340 176" role="img" aria-label="Post-nap wake vs bedtime settling latency">
-          {zoneX1 !== null && zoneX2 !== null && (
-            <>
-              <rect x={zoneX1} y={top} width={Math.max(4, zoneX2 - zoneX1)} height={plotH} fill="var(--restore-soft)" rx="4" />
-              <text x={(zoneX1 + zoneX2) / 2} y={top - 6} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--restore-text)">
-                Sweet spot
-              </text>
-            </>
-          )}
-          {[0, Math.round(yMax / 2), yMax].map((tick) => (
-            <g key={tick}>
-              <line x1={left} y1={toY(tick)} x2={right} y2={toY(tick)} stroke={tick === 0 ? 'var(--rule-strong)' : 'var(--rule)'} strokeWidth="1" />
-              <text x={left - 6} y={toY(tick) + 3} textAnchor="end" fontSize="9" fontFamily="var(--font-mono)" fill="var(--ink-muted)">
-                {tick}m
-              </text>
-            </g>
-          ))}
-          {[xMin, Math.round((xMin + xMax) / 2), xMax].map((tick) => (
-            <text key={tick} x={toX(tick)} y={bottom + 16} textAnchor="middle" fontSize="9" fontFamily="var(--font-mono)" fill="var(--ink-muted)">
-              {(tick / 60).toFixed(1)}h
-            </text>
-          ))}
-          {pts.map((pt) => {
-            const cx = toX(pt.ww2ToRoomMin)
-            const cy = toY(pt.onsetLatencyMin)
-            const sel = selectedBedtimeKey === pt.dateKey
-            const fill = pt.onsetLatencyMin <= 30 ? 'var(--restore-solid)' : pt.onsetLatencyMin >= 55 ? 'var(--danger-solid)' : 'var(--sleep-solid)'
-            return (
-              <g key={pt.dateKey} style={{ cursor: 'pointer' }} onClick={() => setSelectedBedtimeKey(sel ? null : pt.dateKey)}>
-                {sel && <circle cx={cx} cy={cy} r="9" fill="none" stroke="var(--ink-primary)" strokeWidth="1.8" />}
-                <circle cx={cx} cy={cy} r={sel ? 6 : 5} fill={fill} opacity={0.92} stroke="var(--bg-canvas)" strokeWidth="1.5" />
-                <circle cx={cx} cy={cy} r="14" fill="transparent" />
-              </g>
-            )
-          })}
-        </svg>
-        <p className="chart-caption">
-          Hours awake after nap (horizontal) vs. minutes to fall asleep (vertical).
-        </p>
-        {selectedBedtimePt && (
-          <div className="inline-callout">
-            <div className="inline-callout-main">
-              <strong>{formatFriendlyDate(selectedBedtimePt.dateKey, todayKey)}</strong> · {fmtDur(selectedBedtimePt.ww2ToRoomMin)} after nap · settled in {fmtDur(selectedBedtimePt.onsetLatencyMin)}
-            </div>
-            {onSelectNight && (
-              <button type="button" className="callout-open-btn" onClick={() => onSelectNight(selectedBedtimePt.dateKey)}>
-                Open <ArrowUpRight size={13} />
-              </button>
-            )}
-          </div>
-        )}
-      </>
-    )
+  const handleSwitchOutcome = (next: AdaptiveOutcomeId) => {
+    setOutcome(next)
+    setSelectedIndKey(null)
+    setShowAllIndicators(false)
   }
 
-  const renderWakingsChart = () => {
-    if (wakingClock.buckets.length === 0) {
-      return <p className="compact-empty-note">Overnight waking times will cluster here once logged.</p>
-    }
+  const handleSwitchWindow = (next: AdaptiveTimeWindow) => {
+    setWindowMode(next)
+    setSelectedIndKey(null)
+    setShowAllIndicators(false)
+  }
+
+  const renderWakingsAndDaily = () => {
     const maxCount = Math.max(1, ...wakingClock.buckets.map((b) => b.count))
+    const recent = recentKeys14.map((k) => ({ dateKey: k, cycle: cycleByKey.get(k) ?? null }))
+    const maxH = 14 * 60
+    const budgetMin = sleepDebt?.personal24hBudgetMin ?? null
+    const budgetPct = budgetMin !== null ? Math.min(96, Math.max(20, (budgetMin / maxH) * 100)) : null
+
     return (
-      <>
+      <div className="deep-tool-stack">
         {wakingPhenotypes && wakingPhenotypes.totalWakings > 0 && (
           <div className="pheno-block">
             <div className="pheno-grid">
@@ -346,185 +506,86 @@ export function ChildSleepInsights({
           </div>
         )}
 
-        <div className="waking-clock-bars">
-          {wakingClock.buckets.map((b) => {
-            const pct = (b.count / maxCount) * 100
-            return (
-              <div key={b.hourLabel} className="wc-col">
-                <span className="wc-count mono-num">{b.count > 0 ? b.count : ''}</span>
-                <div className="wc-track">
-                  <div
-                    className={`wc-fill ${b.splitCount > 0 ? 'is-split' : ''}`}
-                    style={{ height: b.count > 0 ? `${Math.max(12, pct)}%` : '2px' }}
-                  />
-                </div>
-                <span className="wc-hour mono-num">{b.hourLabel.slice(0, 2)}</span>
-              </div>
-            )
-          })}
-        </div>
-        <p className="chart-caption">
-          {wakingClock.peakWindowLabel
-            ? `Most wakings happen around ${wakingClock.peakWindowLabel} (${wakingClock.peakWindowSharePct ?? 0}% of total).`
-            : `${wakingClock.zeroWakingNights} straight-through nights logged out of ${wakingClock.completeNights}.`}
-          {wakingDriverThresholdMin !== null ? ` Calmest nights clear ${fmtDur(wakingDriverThresholdMin)}+ day awake.` : ''}
-        </p>
-      </>
-    )
-  }
-
-  const renderDailyChart = () => {
-    const recent = recentKeys14.map((k) => ({ dateKey: k, cycle: cycleByKey.get(k) ?? null }))
-    const hasAny = recent.some((r) => r.cycle && ((r.cycle.nightSleepMin ?? 0) > 0 || r.cycle.totalNapMin > 0))
-    if (!hasAny) {
-      return <p className="compact-empty-note">Complete nights and naps will appear as stacked bars.</p>
-    }
-    const maxH = 14 * 60
-    const budgetMin = sleepDebt?.personal24hBudgetMin ?? null
-    const budgetPct = budgetMin !== null ? Math.min(96, Math.max(20, (budgetMin / maxH) * 100)) : null
-    return (
-      <>
-        {sleepDebt && (sleepDebt.latest2DayDebtMin !== null || sleepDebt.latestPreBed24hLoadMin !== null) && (
-          <div className="debt-strip">
-            <div className="debt-strip-main">
-              <span className="debt-kicker">2-Day Sleep Balance</span>
-              <span className={`debt-badge mono-num ${sleepDebt.latest2DayDebtMin !== null && sleepDebt.latest2DayDebtMin >= 45 ? 'is-deficit' : ''}`}>
-                {sleepDebt.statusLabel}
-              </span>
-            </div>
-            {sleepDebt.takeaway && <p className="debt-copy">{sleepDebt.takeaway}</p>}
-          </div>
-        )}
-        <div className="daily-stack-wrap">
-          {budgetPct !== null && budgetMin !== null && (
-            <div className="daily-budget-line" style={{ bottom: `calc(${budgetPct}% + 18px)` }} aria-hidden="true">
-              <span className="daily-budget-tag mono-num">Avg {fmtDur(budgetMin)}</span>
-            </div>
-          )}
-          <div className="daily-stack-bars">
-            {recent.map(({ dateKey, cycle }) => {
-              const night = cycle?.nightSleepMin ?? 0
-              const nap = cycle?.totalNapMin ?? 0
-              const nightPct = Math.min(100, (night / maxH) * 100)
-              const napPct = Math.min(100 - nightPct, (nap / maxH) * 100)
-              const sel = selectedDailyKey === dateKey
-              return (
-                <button
-                  key={dateKey}
-                  type="button"
-                  className={`ds-col ${sel ? 'selected' : ''}`}
-                  onClick={() => setSelectedDailyKey(sel ? null : dateKey)}
-                  aria-label={`${formatFriendlyDate(dateKey, todayKey)}: ${fmtDur(night)} night, ${fmtDur(nap)} nap`}
-                >
-                  <div className="ds-track">
-                    {nap > 0 && <div className="ds-seg nap" style={{ height: `${napPct}%` }} />}
-                    {night > 0 && <div className="ds-seg night" style={{ height: `${nightPct}%` }} />}
+        {wakingClock.buckets.length > 0 && (
+          <div>
+            <span className="field-label">Overnight Waking Hours</span>
+            <div className="waking-clock-bars">
+              {wakingClock.buckets.map((b) => {
+                const pct = (b.count / maxCount) * 100
+                return (
+                  <div key={b.hourLabel} className="wc-col">
+                    <span className="wc-count mono-num">{b.count > 0 ? b.count : ''}</span>
+                    <div className="wc-track">
+                      <div
+                        className={`wc-fill ${b.splitCount > 0 ? 'is-split' : ''}`}
+                        style={{ height: b.count > 0 ? `${Math.max(12, pct)}%` : '2px' }}
+                      />
+                    </div>
+                    <span className="wc-hour mono-num">{b.hourLabel.slice(0, 2)}</span>
                   </div>
-                  <span className="ds-lbl mono-num">{dateKey.slice(8)}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className="chart-legend-inline">
-          <span><i className="legend-dot" style={{ background: 'var(--sleep-solid)' }} /> Night</span>
-          <span><i className="legend-dot" style={{ background: 'var(--restore-solid)' }} /> Nap</span>
-          {budgetMin !== null && (
-            <span><i className="legend-dash" /> 24h avg</span>
-          )}
-        </div>
-        {selectedDailyCycle && (
-          <div className="inline-callout">
-            <div className="inline-callout-main">
-              <strong>{formatFriendlyDate(selectedDailyCycle.dateKey, todayKey)}</strong> · Night {fmtDur(selectedDailyCycle.nightSleepMin)} · Nap {fmtDur(selectedDailyCycle.totalNapMin)}
-              {selectedDailyCycle.sleepEfficiencyPct ? ` · ${selectedDailyCycle.sleepEfficiencyPct}% eff` : ''}
+                )
+              })}
             </div>
-            {onSelectNight && (
-              <button type="button" className="callout-open-btn" onClick={() => onSelectNight(selectedDailyCycle.dateKey)}>
-                Open <ArrowUpRight size={13} />
-              </button>
-            )}
+            <p className="chart-caption">
+              {wakingClock.peakWindowLabel
+                ? `Most wakings happen around ${wakingClock.peakWindowLabel} (${wakingClock.peakWindowSharePct ?? 0}% of total).`
+                : `${wakingClock.zeroWakingNights} straight-through nights out of ${wakingClock.completeNights}.`}
+              {wakingDriverThresholdMin !== null ? ` Calmest nights clear ${fmtDur(wakingDriverThresholdMin)}+ day awake.` : ''}
+            </p>
           </div>
         )}
-      </>
-    )
-  }
 
-  const renderSettingChart = () => {
-    const dc = settingComparison?.daycare
-    const hm = settingComparison?.home
-    const hasSetting = dc && hm && (dc.count > 0 || hm.count > 0)
-    const hasCirc = circadianSplit && circadianSplit.weekday.count > 0 && circadianSplit.weekend.count > 0
-    const hasBuckets = napNightBuckets.length > 0
-    if (!hasSetting && !hasCirc && !hasBuckets) {
-      return <p className="compact-empty-note">Tag days as Home or Daycare inside Day State to compare their sleep impact.</p>
-    }
-    return (
-      <div className="setting-explorer">
-        {hasSetting && dc && hm && (
-          <div className="compare-table">
-            <div className="compare-head">
-              <span>Daycare vs Home</span>
-              <span>Home ({hm.count})</span>
-              <span>Daycare ({dc.count})</span>
-            </div>
-            <div className="compare-row">
-              <span>Nap</span>
-              <span className="mono-num">{fmtDur(hm.medianNapMin)}</span>
-              <span className="mono-num">{fmtDur(dc.medianNapMin)}</span>
-            </div>
-            <div className="compare-row">
-              <span>Night sleep</span>
-              <span className="mono-num">{fmtDur(hm.medianNightSleepMin)}</span>
-              <span className="mono-num">{fmtDur(dc.medianNightSleepMin)}</span>
-            </div>
-            <div className="compare-row">
-              <span>Night awake</span>
-              <span className="mono-num">{fmtDur(hm.medianWasoMin)}</span>
-              <span className="mono-num">{fmtDur(dc.medianWasoMin)}</span>
-            </div>
-          </div>
-        )}
-        {settingComparison?.takeaway && <p className="chart-caption">{settingComparison.takeaway}</p>}
-
-        {hasCirc && circadianSplit && (
-          <div className="compare-table" style={{ marginTop: 12 }}>
-            <div className="compare-head">
-              <span>Weekday vs Weekend</span>
-              <span>Wkday ({circadianSplit.weekday.count})</span>
-              <span>Wkend ({circadianSplit.weekend.count})</span>
-            </div>
-            <div className="compare-row">
-              <span>Night Score</span>
-              <span className="mono-num">{circadianSplit.weekday.avgScore ?? '—'}</span>
-              <span className="mono-num" style={{ color: 'var(--restore-text)' }}>
-                {circadianSplit.weekend.avgScore ?? '—'}
-              </span>
-            </div>
-            <div className="compare-row">
-              <span>Night awake</span>
-              <span className="mono-num">{fmtDur(circadianSplit.weekday.medianWasoMin)}</span>
-              <span className="mono-num">{fmtDur(circadianSplit.weekend.medianWasoMin)}</span>
-            </div>
-            <div className="compare-row">
-              <span>Daytime nap</span>
-              <span className="mono-num">{fmtDur(circadianSplit.weekday.medianNapMin)}</span>
-              <span className="mono-num">{fmtDur(circadianSplit.weekend.medianNapMin)}</span>
-            </div>
-          </div>
-        )}
-        {circadianSplit?.takeaway && <p className="chart-caption">{circadianSplit.takeaway}</p>}
-
-        {hasBuckets && (
-          <div className="bucket-rows">
-            {napNightBuckets.map((b) => (
-              <div key={b.id} className="bucket-row">
-                <span className="bucket-lbl">{b.label}</span>
-                <span className="mono-num bucket-val">
-                  {fmtDur(b.medianNightSleepMin)} night · {fmtDur(b.medianWasoMin)} awake
-                </span>
+        {recent.some((r) => r.cycle && ((r.cycle.nightSleepMin ?? 0) > 0 || r.cycle.totalNapMin > 0)) && (
+          <div>
+            <span className="field-label">14-Day Night + Nap Totals</span>
+            <div className="daily-stack-wrap">
+              {budgetPct !== null && budgetMin !== null && (
+                <div className="daily-budget-line" style={{ bottom: `calc(${budgetPct}% + 18px)` }} aria-hidden="true">
+                  <span className="daily-budget-tag mono-num">Avg {fmtDur(budgetMin)}</span>
+                </div>
+              )}
+              <div className="daily-stack-bars">
+                {recent.map(({ dateKey, cycle }) => {
+                  const night = cycle?.nightSleepMin ?? 0
+                  const nap = cycle?.totalNapMin ?? 0
+                  const nightPct = Math.min(100, (night / maxH) * 100)
+                  const napPct = Math.min(100 - nightPct, (nap / maxH) * 100)
+                  const sel = selectedDailyKey === dateKey
+                  return (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      className={`ds-col ${sel ? 'selected' : ''}`}
+                      onClick={() => setSelectedDailyKey(sel ? null : dateKey)}
+                      aria-label={`${formatFriendlyDate(dateKey, todayKey)}: ${fmtDur(night)} night, ${fmtDur(nap)} nap`}
+                    >
+                      <div className="ds-track">
+                        {nap > 0 && <div className="ds-seg nap" style={{ height: `${napPct}%` }} />}
+                        {night > 0 && <div className="ds-seg night" style={{ height: `${nightPct}%` }} />}
+                      </div>
+                      <span className="ds-lbl mono-num">{dateKey.slice(8)}</span>
+                    </button>
+                  )
+                })}
               </div>
-            ))}
+            </div>
+            <div className="chart-legend-inline">
+              <span><i className="legend-dot" style={{ background: 'var(--sleep-solid)' }} /> Night</span>
+              <span><i className="legend-dot" style={{ background: 'var(--restore-solid)' }} /> Nap</span>
+              {budgetMin !== null && <span><i className="legend-dash" /> 24h avg</span>}
+            </div>
+            {selectedDailyCycle && (
+              <div className="inline-callout">
+                <div className="inline-callout-main">
+                  <strong>{formatFriendlyDate(selectedDailyCycle.dateKey, todayKey)}</strong> · Night {fmtDur(selectedDailyCycle.nightSleepMin)} · Nap {fmtDur(selectedDailyCycle.totalNapMin)}
+                </div>
+                {onSelectNight && (
+                  <button type="button" className="callout-open-btn" onClick={() => onSelectNight(selectedDailyCycle.dateKey)}>
+                    Open <ArrowUpRight size={13} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -533,8 +594,8 @@ export function ChildSleepInsights({
 
   return (
     <>
-      {/* STAGE 1: Unified Night Score Dial + Tonight + 14-Night Sparkline */}
-      <section className="insight-hero-stage" aria-label="Night score and tonight target">
+      {/* STAGE 1: Tonight & Recent Pulse (Important Info FIRST) */}
+      <section className="insight-hero-stage" aria-label="Recent night score and tonight plan">
         <div className="score-hero-top">
           <div className="score-dial-wrap">
             <svg className="score-dial-svg" viewBox="0 0 96 96" aria-hidden="true">
@@ -560,40 +621,80 @@ export function ChildSleepInsights({
 
           <div className="score-hero-copy">
             <div className="score-hero-kicker-row">
-              <span className="section-kicker">Night Score · Avg</span>
-              <button
-                id="night-score-help-btn"
-                type="button"
-                className="icon-subtle-btn"
-                onClick={() => setFormulaOpen(true)}
-                aria-label="How Night Score works"
-              >
-                <HelpCircle size={15} />
-              </button>
+              <span className="section-kicker">
+                {nightScore.scoredNights >= 4 ? 'Last 7 Nights' : 'Night Score'}
+              </span>
+              <div className="hero-top-actions">
+                {latestScore && (
+                  <button
+                    type="button"
+                    className={`score-mini-btn tier-${latestScore.tier}`}
+                    onClick={() => setSelectedScoreKey(latestScore.dateKey)}
+                  >
+                    <span className="score-mini-label">Last</span>
+                    <span className="mono-num">{latestScore.score}</span>
+                  </button>
+                )}
+                <button
+                  id="night-score-help-btn"
+                  type="button"
+                  className="icon-subtle-btn"
+                  onClick={() => setFormulaOpen(true)}
+                  aria-label="How Night Score works"
+                >
+                  <HelpCircle size={15} />
+                </button>
+              </div>
             </div>
+
             <div className="score-hero-headline">
               {tonightPlan ? tonightPlan.headline : 'Building tonight’s target'}
             </div>
+            {tonightPlan?.subline && (
+              <div className="score-hero-subline">{tonightPlan.subline}</div>
+            )}
             <div className="score-hero-meta tnum">
-              {nightScore.recent7dAvg !== null ? `7d avg ${nightScore.recent7dAvg}` : `${nightScore.scoredNights} scored`}
-              {nightScore.trendDelta !== null && nightScore.trendDelta !== 0 && (
-                <span className={`hero-delta ${nightScore.trendDelta > 0 ? 'pos' : 'neg'}`}>
+              {scoreLeak?.allTimeAvg !== null && scoreLeak?.allTimeAvg !== undefined
+                ? `All-time avg ${scoreLeak.allTimeAvg}`
+                : `${nightScore.scoredNights} scored`}
+              {heroDelta !== null && heroDelta !== 0 && (
+                <span className={`hero-delta ${heroDelta > 0 ? 'pos' : 'neg'}`}>
                   {' '}
-                  ({nightScore.trendDelta > 0 ? `+${nightScore.trendDelta}` : nightScore.trendDelta} vs prior)
+                  ({heroDelta > 0 ? `+${heroDelta}` : heroDelta} vs prior)
                 </span>
               )}
               {nightScore.straightThroughCount > 0 ? ` · ${nightScore.straightThroughCount} zero-wake` : ''}
             </div>
-            {sleepDebt && (sleepDebt.latestPreBed24hLoadMin !== null || sleepDebt.latest2DayDebtMin !== null) && (
-              <div className="hero-budget-note mono-num">
-                {sleepDebt.personal24hBudgetMin !== null ? `24h budget ~${fmtDur(sleepDebt.personal24hBudgetMin)}` : ''}
-                {sleepDebt.latest2DayDebtMin !== null ? ` · ${sleepDebt.statusLabel}` : ''}
+
+            {scoreLeak && scoreLeak.recentSickCount > 0 && scoreLeak.healthy7dAvg !== null && (
+              <div className="sick-callout-pill">
+                Healthy 7d avg: <strong className="mono-num">{scoreLeak.healthy7dAvg}</strong>
+                <span> ({scoreLeak.recentSickCount} sick night{scoreLeak.recentSickCount === 1 ? '' : 's'} in last 7)</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Embedded 14-night spark-bars */}
+        {/* 3-segment Where Points Go bar */}
+        {scoreLeak && nightScore.scoredNights > 0 && (
+          <div className="leak-bar-wrap" aria-label="Average points lost per night over last 7 nights">
+            <div className="leak-bar-head">
+              <span className="leak-bar-kicker">Where points go (7d avg)</span>
+              <span className="leak-bar-values mono-num">
+                <span className="lk-sleep">Sleep −{scoreLeak.avgSleepPtsLost}</span>
+                <span className="lk-wake">Wakes −{scoreLeak.avgWakePtsLost}</span>
+                <span className="lk-carry">Carry −{scoreLeak.avgCarryPtsLost}</span>
+              </span>
+            </div>
+            <div className="leak-bar-track" aria-hidden="true">
+              {sleepLeakPct > 0 && <span className="leak-seg seg-sleep" style={{ width: `${sleepLeakPct}%` }} />}
+              {wakeLeakPct > 0 && <span className="leak-seg seg-wake" style={{ width: `${wakeLeakPct}%` }} />}
+              {carryLeakPct > 0 && <span className="leak-seg seg-carry" style={{ width: `${carryLeakPct}%` }} />}
+            </div>
+          </div>
+        )}
+
+        {/* 14-night spark-bars */}
         {nightScore.series.length > 0 && (
           <div className="spark-chart-block">
             <div className="spark-14-bars" role="group" aria-label="14-night score history">
@@ -605,14 +706,17 @@ export function ChildSleepInsights({
                     type="button"
                     className={`spark-bar-col ${selected ? 'selected' : ''}`}
                     onClick={() => pt && setSelectedScoreKey(selected ? null : dateKey)}
-                    aria-label={pt ? `${formatFriendlyDate(dateKey, todayKey)}: ${pt.score}/100` : `${dateKey}: no score`}
+                    aria-label={pt ? `${formatFriendlyDate(dateKey, todayKey)}: ${pt.score}/100${pt.isSick ? ' (sick)' : ''}` : `${dateKey}: no score`}
                   >
                     <div className="spark-bar-track">
                       {pt ? (
-                        <div
-                          className={`spark-bar-fill tier-${pt.tier}`}
-                          style={{ height: `${Math.max(10, pt.score)}%` }}
-                        />
+                        <>
+                          <div
+                            className={`spark-bar-fill tier-${pt.tier}`}
+                            style={{ height: `${Math.max(10, pt.score)}%` }}
+                          />
+                          {pt.isSick && <span className="spark-sick-dot" aria-hidden="true" />}
+                        </>
                       ) : (
                         <div className="spark-bar-empty" />
                       )}
@@ -628,9 +732,10 @@ export function ChildSleepInsights({
                 <div className="inline-callout-main">
                   <strong>{formatFriendlyDate(selectedScorePt.dateKey, todayKey)}</strong> ·{' '}
                   <span className="mono-num">{selectedScorePt.score}/100</span> ·{' '}
-                  {fmtDur(selectedScorePt.breakdown.nightSleepMin)} sleep ·{' '}
+                  {fmtDur(selectedScorePt.breakdown.nightSleepMin)} ·{' '}
                   {selectedScorePt.breakdown.wakingCount} wake
-                  {selectedScorePt.breakdown.wakingCount === 1 ? '' : 's'} ·{' '}
+                  {selectedScorePt.breakdown.wakingCount === 1 ? '' : 's'}
+                  {selectedScorePt.isSick ? ' · Sick' : ''} ·{' '}
                   −{Math.round(selectedScorePt.breakdown.totalPenaltyPts)} pts
                 </div>
                 {onSelectNight && (
@@ -646,159 +751,246 @@ export function ChildSleepInsights({
             )}
           </div>
         )}
+
+        {/* Tonight's Live Checklist */}
+        {adaptive && adaptive.todayChecklist.length > 0 && (
+          <div className="checklist-strip" aria-label="Tonight checklist">
+            <span className="checklist-kicker">Tonight’s Top Checklist</span>
+            <div className="checklist-grid">
+              {adaptive.todayChecklist.map((item) => (
+                <div key={item.id} className={`checklist-pill status-${item.status}`}>
+                  <span className="chk-dot" aria-hidden="true">
+                    {item.status === 'on_track' ? <Check size={10} strokeWidth={3} /> : null}
+                  </span>
+                  <div className="chk-copy">
+                    <span className="chk-lbl">{item.label}</span>
+                    <span className="chk-meta mono-num">
+                      {item.status === 'pending' ? item.targetLabel : `${item.currentLabel} · ${item.targetLabel}`}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* STAGE 2: Interactive Sleep Lab (4-tab studio: Levers | Sim | Plan | Coach) */}
-      <section className="band" aria-label="Sleep optimization lab">
-        <div className="section-header">
-          <h2 className="section-kicker">Sleep Lab</h2>
-        </div>
-        <div className="seg-track cols-4" role="tablist" aria-label="Sleep lab mode" style={{ marginBottom: 14 }}>
-          {(
-            [
-              { id: 'levers', label: 'Levers' },
-              { id: 'simulator', label: 'Sim' },
-              { id: 'blueprint', label: 'Plan' },
-              { id: 'coach', label: 'Coach' },
-            ] as { id: LabTab; label: string }[]
-          ).map((t) => (
+      {/* STAGE 2: What Matters Most Right Now (Adaptive Drivers + Inline Chart) */}
+      <section className="band" aria-label="Adaptive sleep drivers">
+        <div className="adaptive-head">
+          <h2 className="section-kicker">What Matters Most</h2>
+          <div className="seg-track cols-2 inline-compact adaptive-window-seg" role="tablist" aria-label="Analysis window">
             <button
-              key={t.id}
-              id={`lab-tab-${t.id}`}
+              id="adaptive-window-recent"
               type="button"
               role="tab"
-              aria-selected={labTab === t.id}
-              className={`seg-btn ${labTab === t.id ? 'active' : ''}`}
-              onClick={() => setLabTab(t.id)}
+              aria-selected={windowMode === 'recent'}
+              className={`seg-btn ${windowMode === 'recent' ? 'active' : ''}`}
+              onClick={() => handleSwitchWindow('recent')}
+            >
+              Recent{adaptive && adaptive.totalScoredNights >= 14 ? ` (${adaptive.recentWindowSize}n)` : ''}
+            </button>
+            <button
+              id="adaptive-window-all"
+              type="button"
+              role="tab"
+              aria-selected={windowMode === 'all'}
+              className={`seg-btn ${windowMode === 'all' ? 'active' : ''}`}
+              onClick={() => handleSwitchWindow('all')}
+            >
+              All Time
+            </button>
+          </div>
+        </div>
+
+        <div className="tab-pill-strip" role="tablist" aria-label="Sleep outcome selector">
+          {OUTCOME_TABS.map((t) => (
+            <button
+              key={t.id}
+              id={`adaptive-outcome-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={outcome === t.id}
+              className={`tab-pill-btn ${outcome === t.id ? 'active' : ''}`}
+              onClick={() => handleSwitchOutcome(t.id)}
             >
               {t.label}
             </button>
           ))}
         </div>
 
-        {labTab === 'levers' && (
-          topLevers.length === 0 ? (
-            <p className="compact-empty-note">
-              Keep logging nights to surface high-impact bedtime and waking levers ({nightScore.scoredNights}/5 nights).
-            </p>
-          ) : (
-            <div className="accordion-list">
-              {topLevers.map((lev) => {
-                const open = openLeverId === lev.id
-                return (
-                  <div key={lev.id} className="accordion-row">
-                    <button
-                      type="button"
-                      className="accordion-head"
-                      onClick={() => setOpenLeverId(open ? null : lev.id)}
-                      aria-expanded={open}
-                    >
-                      <span className="accordion-title">{lev.title}</span>
-                      <span className="accordion-right">
-                        <span className={`impact-tag tone-${lev.tone} mono-num`}>{lev.badge}</span>
-                        {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                      </span>
-                    </button>
-                    {open && (
-                      <div className="accordion-body">
-                        <p>{lev.why}</p>
-                        <div className="accordion-proof mono-num">
-                          <span>{lev.proof}</span>
-                          <span>{lev.sample}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )
+        {adaptive?.driftHeadline && outcome === 'night_score' && (
+          <p className="adaptive-drift-banner">{adaptive.driftHeadline}</p>
         )}
 
-        {labTab === 'simulator' && (
-          simFactors.length === 0 ? (
-            <p className="compact-empty-note">
-              The interactive What-If Simulator unlocks once 5+ scored nights reveal controllable levers.
-            </p>
-          ) : (
-            <div className="sim-studio">
-              <div className="sim-score-banner">
-                <div className="sim-banner-left">
-                  <span className="field-label" style={{ marginBottom: 2 }}>Projected Tonight</span>
-                  <span className="sim-base-line tnum">
-                    Baseline {Math.round(simBase)}
-                    {simDiff !== 0 ? ` · ${simDiff > 0 ? `+${simDiff}` : simDiff} pts` : ' · neutral'}
-                  </span>
-                  {Object.keys(simOverrides).length > 0 && (
-                    <button
-                      type="button"
-                      className="sim-reset-btn"
-                      onClick={() => setSimOverrides({})}
-                    >
-                      Reset to today
-                    </button>
+        {activeIndicators.length === 0 ? (
+          <p className="compact-empty-note">
+            Keep logging nights to rank what moves {OUTCOME_TABS.find((t) => t.id === outcome)?.label.toLowerCase()} ({nightScore.scoredNights}/5 nights).
+          </p>
+        ) : (
+          <div className="adaptive-list">
+            {visibleIndicators.map((ind, idx) => {
+              const isSelected = selectedIndicator?.variableKey === ind.variableKey
+              const badge = driftBadgeInfo(ind)
+              return (
+                <div key={ind.id} className={`adaptive-card ${isSelected ? 'is-selected' : ''}`}>
+                  <button
+                    id={`adaptive-card-${ind.variableKey}`}
+                    type="button"
+                    className="adaptive-card-head"
+                    aria-expanded={isSelected}
+                    onClick={() => setSelectedIndKey(ind.variableKey)}
+                  >
+                    <div className="adaptive-card-top">
+                      <span className="adaptive-rank mono-num">{idx + 1}</span>
+                      <span className="adaptive-action">{ind.actionHeadline}</span>
+                      <span className={`impact-tag mono-num ${ind.controllable ? 'tone-positive' : 'tone-neutral'}`}>
+                        {ind.impactBadge}
+                      </span>
+                    </div>
+
+                    <div className="adaptive-card-sub">
+                      <span className="adaptive-var-label">{ind.label}</span>
+                      <span className="adaptive-badges">
+                        {badge && <span className={`drift-chip ${badge.cls}`}>{badge.text}</span>}
+                        <span className="adaptive-sample mono-num">{ind.sampleLabel}</span>
+                      </span>
+                    </div>
+
+                    <div className="adaptive-strength-track" aria-hidden="true">
+                      <div
+                        className={`adaptive-strength-fill ${ind.controllable ? '' : 'is-context'}`}
+                        style={{ width: `${ind.strengthPct}%` }}
+                      />
+                    </div>
+                  </button>
+
+                  {isSelected && (
+                    <div className="adaptive-card-body">
+                      {ind.driftNote && <div className="adaptive-drift-note">{ind.driftNote}</div>}
+                      <AdaptiveIndicatorChartView
+                        indicator={ind}
+                        todayKey={todayKey}
+                        onSelectNight={onSelectNight}
+                      />
+                    </div>
                   )}
                 </div>
-                <span className={`sim-big-score tier-${simTier} tnum`}>{simProjected}</span>
-              </div>
+              )
+            })}
 
-              <div className="sim-toggle-list">
-                {simFactors.map((f) => {
-                  const isOn = getSimOn(f)
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`sim-toggle-row ${isOn ? 'is-on' : ''}`}
-                      onClick={() => setSimOverrides((p) => ({ ...p, [f.id]: !isOn }))}
-                      aria-pressed={isOn}
-                    >
-                      <div className="sim-toggle-copy">
-                        <span className="sim-toggle-label">{f.label}</span>
-                        <span className="sim-toggle-sub">
-                          {isOn ? f.optimalLabel : f.offTargetLabel}
-                          {f.todayNote ? ` · ${f.todayNote}` : ''}
-                        </span>
-                      </div>
-                      <div className="sim-toggle-right">
-                        <span className="mono-num sim-pts">+{f.scoreLiftPts}</span>
-                        <span className={`ios-switch ${isOn ? 'on' : ''}`} aria-hidden="true">
-                          <span className="ios-switch-thumb" />
-                        </span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )
+            {activeIndicators.length > 5 && (
+              <button
+                type="button"
+                className="quiet-link-row"
+                onClick={() => setShowAllIndicators((v) => !v)}
+              >
+                <span>
+                  {showAllIndicators
+                    ? 'Show top 5 only'
+                    : `Show all ${activeIndicators.length} indicators`}
+                </span>
+                {showAllIndicators ? <ChevronUp size={15} /> : <ChevronRight size={15} />}
+              </button>
+            )}
+          </div>
         )}
+      </section>
 
-        {labTab === 'blueprint' && (
-          !nightScore.blueprint || nightScore.blueprint.rows.length === 0 ? (
-            <p className="compact-empty-note">
-              More scored nights needed to compare your best vs. toughest nights.
-            </p>
-          ) : (
-            <div className="compare-table">
-              <div className="compare-head">
-                <span>Pattern</span>
-                <span style={{ color: 'var(--restore-text)' }}>Best ({nightScore.blueprint.bestAvgScore})</span>
-                <span>Tough ({nightScore.blueprint.roughAvgScore})</span>
-              </div>
-              {nightScore.blueprint.rows.map((row) => (
-                <div key={row.id} className="compare-row">
-                  <span>{row.label}</span>
-                  <span className="mono-num" style={{ color: 'var(--restore-text)' }}>{row.bestValue}</span>
-                  <span className="mono-num">{row.roughValue}</span>
+      {/* STAGE 3: Deeper Tools (Clean Progressive Disclosure) */}
+      <section className="band" aria-label="Deeper sleep tools">
+        <div className="section-header">
+          <h2 className="section-kicker">Deeper Tools</h2>
+        </div>
+        <div className="seg-track cols-3" role="tablist" aria-label="Deeper tools">
+          {(
+            [
+              { id: 'sim', label: 'What-If Sim' },
+              { id: 'wakings', label: 'Wakings & Daily' },
+              { id: 'coach', label: 'Coach & Models' },
+            ] as { id: DeepToolTab; label: string }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              id={`deep-tool-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={deepTool === t.id}
+              className={`seg-btn ${deepTool === t.id ? 'active' : ''}`}
+              onClick={() => setDeepTool((prev) => (prev === t.id ? null : t.id))}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {deepTool === 'sim' && (
+          <div className="deep-tool-panel">
+            {simFactors.length === 0 ? (
+              <p className="compact-empty-note">
+                Unlocks once 5+ scored nights reveal controllable levers.
+              </p>
+            ) : (
+              <div className="sim-studio">
+                <div className="sim-score-banner">
+                  <div className="sim-banner-left">
+                    <span className="field-label" style={{ marginBottom: 2 }}>Projected Tonight</span>
+                    <span className="sim-base-line tnum">
+                      Baseline {Math.round(simBase)}
+                      {simDiff !== 0 ? ` · ${simDiff > 0 ? `+${simDiff}` : simDiff} pts` : ' · neutral'}
+                    </span>
+                    {Object.keys(simOverrides).length > 0 && (
+                      <button
+                        type="button"
+                        className="sim-reset-btn"
+                        onClick={() => setSimOverrides({})}
+                      >
+                        Reset to today
+                      </button>
+                    )}
+                  </div>
+                  <span className={`sim-big-score tier-${simTier} tnum`}>{simProjected}</span>
                 </div>
-              ))}
-            </div>
-          )
+
+                <div className="sim-toggle-list">
+                  {simFactors.map((f) => {
+                    const isOn = getSimOn(f)
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`sim-toggle-row ${isOn ? 'is-on' : ''}`}
+                        onClick={() => setSimOverrides((p) => ({ ...p, [f.id]: !isOn }))}
+                        aria-pressed={isOn}
+                      >
+                        <div className="sim-toggle-copy">
+                          <span className="sim-toggle-label">{f.label}</span>
+                          <span className="sim-toggle-sub">
+                            {isOn ? f.optimalLabel : f.offTargetLabel}
+                            {f.todayNote ? ` · ${f.todayNote}` : ''}
+                          </span>
+                        </div>
+                        <div className="sim-toggle-right">
+                          <span className="mono-num sim-pts">+{f.scoreLiftPts}</span>
+                          <span className={`ios-switch ${isOn ? 'on' : ''}`} aria-hidden="true">
+                            <span className="ios-switch-thumb" />
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
-        {labTab === 'coach' && (
-          <div className="coach-studio">
+        {deepTool === 'wakings' && (
+          <div className="deep-tool-panel">{renderWakingsAndDaily()}</div>
+        )}
+
+        {deepTool === 'coach' && (
+          <div className="deep-tool-panel coach-studio">
             {associationAudit && (associationAudit.napTotal > 0 || associationAudit.bedtimeTotal > 0) && (
               <div className="coach-block">
                 <div className="coach-card-head">
@@ -844,11 +1036,6 @@ export function ChildSleepInsights({
                     </div>
                   ))}
                 </div>
-                {associationAudit.overnightMedianWaitMin !== null && (
-                  <p className="coach-sub-meta mono-num">
-                    Median pause before walking: {associationAudit.bedtimeMedianWaitMin ?? '—'}m bedtime · {associationAudit.overnightMedianWaitMin}m overnight
-                  </p>
-                )}
                 {associationAudit.takeaway && <p className="coach-copy">{associationAudit.takeaway}</p>}
               </div>
             )}
@@ -884,60 +1071,16 @@ export function ChildSleepInsights({
               </div>
             )}
 
-            {!associationAudit && coaching.anchors.length === 0 && !coaching.experiment && (
-              <p className="compact-empty-note">Log 4+ complete nights to unlock Sleep Coach diagnostics and your 5-night test.</p>
-            )}
+            <div className="chart-canvas" style={{ padding: 0 }}>
+              <Tier2ModelsSection tier2={report.tier2} scope="sleep" />
+            </div>
           </div>
         )}
-      </section>
 
-      {/* STAGE 3: Unified Deep Chart Explorer (scrollable pills prevent mobile squeezing) */}
-      <section className="band" aria-label="Deep sleep explorer">
-        <div className="section-header">
-          <h2 className="section-kicker">Explore Data</h2>
-        </div>
-        <div className="tab-pill-strip" role="tablist" aria-label="Sleep chart selector">
-          {(
-            [
-              { id: 'bedtime', label: 'Bedtime' },
-              { id: 'wakings', label: 'Wakings' },
-              { id: 'daily', label: 'Daily' },
-              { id: 'setting', label: 'Setting' },
-              { id: 'models', label: 'Models' },
-            ] as { id: ChartTab; label: string }[]
-          ).map((t) => (
-            <button
-              key={t.id}
-              id={`sleep-chart-${t.id}`}
-              type="button"
-              role="tab"
-              aria-selected={chartTab === t.id}
-              className={`tab-pill-btn ${chartTab === t.id ? 'active' : ''}`}
-              onClick={() => setChartTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="chart-canvas">
-          {chartTab === 'bedtime' && renderBedtimeChart()}
-          {chartTab === 'wakings' && renderWakingsChart()}
-          {chartTab === 'daily' && renderDailyChart()}
-          {chartTab === 'setting' && renderSettingChart()}
-          {chartTab === 'models' && <Tier2ModelsSection tier2={report.tier2} scope="sleep" />}
-        </div>
-
-        {trackedFactors.length > 0 && (
-          <button
-            id="open-tracked-factors-btn"
-            type="button"
-            className="quiet-link-row"
-            onClick={() => setFactorsOpen(true)}
-          >
-            <span>All tracked factors ({trackedFactors.length})</span>
-            <ChevronRight size={15} />
-          </button>
+        {deepTool === null && (
+          <p className="deep-tool-hint">
+            Tap any tool above for the simulator, waking hours, daily totals, or coach models.
+          </p>
         )}
       </section>
 
@@ -972,23 +1115,6 @@ export function ChildSleepInsights({
               <span>Each carried resettle overnight</span>
               <span className="mono-num">−5</span>
             </div>
-          </div>
-        </div>
-      </BottomSheet>
-
-      {/* All Tracked Factors Sheet */}
-      <BottomSheet isOpen={factorsOpen} title="All Tracked Factors" onClose={() => setFactorsOpen(false)}>
-        <div className="sheet-body">
-          <div className="factor-status-list">
-            {trackedFactors.map((f) => (
-              <div key={f.id} className="factor-status-row">
-                <div className="factor-status-main">
-                  <span className="factor-status-name">{f.label}</span>
-                  <span className="factor-status-detail">{f.detail}</span>
-                </div>
-                <span className={`status-chip status-${f.status}`}>{factorBadge(f.status)}</span>
-              </div>
-            ))}
           </div>
         </div>
       </BottomSheet>

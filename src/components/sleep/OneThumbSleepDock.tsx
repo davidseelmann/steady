@@ -64,7 +64,21 @@ export function OneThumbSleepDock({
   const [padOpen, setPadOpen] = useState(false)
   const [offsetMin, setOffsetMin] = useState(0)
 
-  const PrimaryIcon = iconForType(liveState.suggestedPrimary)
+  // In real usage, carrying almost always transitions directly to falling asleep rather than carried_end
+  const swapWalkingOrder =
+    liveState.phase === 'walking' &&
+    liveState.suggestedPrimary === 'carried_end' &&
+    liveState.suggestedSecondary === 'fell_asleep'
+  const primaryType = swapWalkingOrder ? 'fell_asleep' : liveState.suggestedPrimary
+  const primaryLabel = swapWalkingOrder
+    ? liveState.suggestedSecondaryLabel || 'Fell Asleep'
+    : liveState.suggestedPrimary === 'carried_end'
+      ? 'Put Down Awake'
+      : liveState.suggestedPrimaryLabel
+  const secondaryType = swapWalkingOrder ? 'carried_end' : liveState.suggestedSecondary
+  const secondaryLabel = swapWalkingOrder ? 'Put Down Awake' : liveState.suggestedSecondaryLabel
+
+  const PrimaryIcon = iconForType(primaryType)
   const stampedPreviewTime = formatTime24h(truncateToMinute(nowMs + offsetMin * 60_000))
 
   const handleTapEvent = async (type: SleepEventType) => {
@@ -80,35 +94,32 @@ export function OneThumbSleepDock({
           id="thumb-primary-action"
           type="button"
           className={`dock-primary-btn ${
-            liveState.suggestedPrimary === 'carried_end' ||
-            liveState.suggestedPrimary === 'carried'
-              ? 'is-walking'
-              : ''
+            primaryType === 'carried_end' || primaryType === 'carried' ? 'is-walking' : ''
           }`}
-          onClick={() => handleTapEvent(liveState.suggestedPrimary)}
+          onClick={() => handleTapEvent(primaryType)}
         >
           <PrimaryIcon size={16} />
           <span>
-            {liveState.suggestedPrimary === 'carried_end'
-              ? 'Put Down Awake'
-              : liveState.suggestedPrimaryLabel}
-            {liveState.suggestedPrimary === 'fell_asleep' ||
-            liveState.suggestedPrimary === 'nap_start'
+            {primaryLabel}
+            {!swapWalkingOrder &&
+            (primaryType === 'fell_asleep' || primaryType === 'nap_start')
               ? carriedMode
                 ? ' · Walked'
                 : ' · Solo'
-              : ''}
+              : swapWalkingOrder
+                ? ' · Walked'
+                : ''}
           </span>
         </button>
 
-        {liveState.suggestedSecondary && (
+        {secondaryType && (
           <button
             id="thumb-secondary-action"
             type="button"
             className="dock-secondary-btn"
-            onClick={() => handleTapEvent(liveState.suggestedSecondary!)}
+            onClick={() => handleTapEvent(secondaryType)}
           >
-            <span>{liveState.suggestedSecondaryLabel}</span>
+            <span>{secondaryLabel}</span>
           </button>
         )}
 

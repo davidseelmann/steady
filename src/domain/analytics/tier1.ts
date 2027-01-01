@@ -1,4 +1,5 @@
 import type { MoodEntry } from '../../types/wellness'
+import { computeAdaptiveSleepSummary } from './adaptive'
 import { addDaysToKey, diffMinutesTruncated, getClockMinutes, getDateParts } from './preprocess'
 import {
   bootstrapGroupDiffCI,
@@ -3592,6 +3593,8 @@ export function analyzeChildSleepTier1(
     takeaway: circTakeaway,
   }
 
+  const adaptive = computeAdaptiveSleepSummary(cycles, { timezone: tz, seed: seedBase })
+
   return {
     completeNights: completed.length,
     totalCycles: cycles.length,
@@ -3618,6 +3621,7 @@ export function analyzeChildSleepTier1(
     avgWakingsPerNight,
     nightScore,
     coaching,
+    adaptive,
   }
 }
 

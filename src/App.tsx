@@ -134,7 +134,7 @@ export function App() {
     [store.todayKey, store.sleepNights, store.sleepAnalytics, store.rigorousAnalytics, liveSleepState, nowMs],
   )
 
-  const handleQuickLogSleepFromHub = async (type: SleepEventType) => {
+  const handleQuickLogSleepFromHub = async (type: SleepEventType, offsetMinutes = 0) => {
     const carried =
       type === 'fell_asleep'
         ? liveSleepState.phase === 'walking'
@@ -147,7 +147,7 @@ export function App() {
             : undefined
     await store.addSleepEvent({
       type,
-      timestamp: truncateToMinute(Date.now()),
+      timestamp: truncateToMinute(Date.now() + offsetMinutes * 60_000),
       carried,
     })
   }
@@ -210,6 +210,7 @@ export function App() {
             navigate(dest)
           }}
           onQuickLogSleep={handleQuickLogSleepFromHub}
+          onUpdateSleepNightMeta={store.updateSleepNightMeta}
           onLoadSampleData={store.loadDemoData}
           onOpenSettings={() => navigate('settings')}
         />

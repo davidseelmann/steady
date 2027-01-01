@@ -31,7 +31,12 @@ import {
   generateSampleDataset,
   generateSampleSleepNights,
 } from '../db/seedPresets'
-import { formatFriendlyDate, parseLocalDateKey, toLocalDateKey } from '../domain/dateUtils'
+import {
+  formatFriendlyDate,
+  formatTime24h,
+  parseLocalDateKey,
+  toLocalDateKey,
+} from '../domain/dateUtils'
 import { computeStreakSummary } from '../domain/streaks'
 import {
   computeLevelSummary,
@@ -474,7 +479,20 @@ export function useWellnessData() {
             ? ' (Walked)'
             : ' (By herself)'
           : ''
-      showToast(`Logged ${label}${carriedSuffix}`)
+      const timeSuffix = formatTime24h(normalizedTs)
+      const createdId = newEvent.id
+      const createdKey = targetDateKey
+      showToast(`Logged ${label}${carriedSuffix} · ${timeSuffix}`, {
+        label: 'Undo',
+        fn: () => {
+          const currentNight = sleepNightsRef.current.find((n) => n.nightDateKey === createdKey)
+          if (!currentNight) return
+          void upsertSleepNight({
+            ...currentNight,
+            events: currentNight.events.filter((ev) => ev.id !== createdId),
+          })
+        },
+      })
       return newEvent
     },
     [getOrCreateNight, upsertSleepNight, showToast],
