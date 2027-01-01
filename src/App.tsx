@@ -12,7 +12,6 @@ import { ExerciseView } from './views/ExerciseView'
 import { MoodView } from './views/MoodView'
 import { InsightsView, type InsightsLens } from './views/InsightsView'
 import { SettingsView } from './views/SettingsView'
-import { TabBar } from './components/layout/TabBar'
 import { flattenSleepEvents, getCurrentSleepState, truncateToMinute } from './domain/sleepAnalytics'
 import { computeDailySleepForecast } from './domain/dailyForecast'
 import type { ActivityCategory, ActivityEntry, SleepEventType } from './types/wellness'
@@ -104,12 +103,12 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
   }, [route])
 
-  // Sync status-bar color with active theme
+  // Sync Android Chrome status-bar color with active theme
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
     if (!meta) return
     const resolvedTheme = document.documentElement.getAttribute('data-theme')
-    meta.setAttribute('content', resolvedTheme === 'light' ? '#F2F2F7' : '#000000')
+    meta.setAttribute('content', resolvedTheme === 'light' ? '#F5F6F8' : '#060709')
   }, [store.settings.theme])
 
   const allSortedSleepEvents = useMemo(
@@ -135,11 +134,7 @@ export function App() {
     [store.todayKey, store.sleepNights, store.sleepAnalytics, store.rigorousAnalytics, liveSleepState, nowMs],
   )
 
-  const handleQuickLogSleepFromHub = async (
-    type: SleepEventType,
-    offsetMinutes = 0,
-    customTimestamp?: number,
-  ) => {
+  const handleQuickLogSleepFromHub = async (type: SleepEventType, offsetMinutes = 0) => {
     const carried =
       type === 'fell_asleep'
         ? liveSleepState.phase === 'walking'
@@ -150,13 +145,9 @@ export function App() {
           : type === 'nap_start'
             ? false
             : undefined
-    const timestamp =
-      customTimestamp !== undefined
-        ? truncateToMinute(customTimestamp)
-        : truncateToMinute(Date.now() + offsetMinutes * 60_000)
     await store.addSleepEvent({
       type,
-      timestamp,
+      timestamp: truncateToMinute(Date.now() + offsetMinutes * 60_000),
       carried,
     })
   }
@@ -198,7 +189,7 @@ export function App() {
     return <div className="app-shell" data-view="hub" aria-busy="true" />
   }
 
-  const showTabBar = route === 'hub' || route === 'sleep' || route === 'insights'
+  const toastDockClass = route === 'sleep' ? 'above-sleep-dock' : ''
 
   return (
     <div className="app-shell" data-view={route}>
@@ -214,13 +205,11 @@ export function App() {
           rigorousAnalytics={store.rigorousAnalytics}
           forecast={dailyForecast}
           liveState={liveSleepState}
-          nowMs={nowMs}
           onNavigate={(dest) => {
             if (dest === 'insights') setInsightsLens('tonight')
             navigate(dest)
           }}
           onQuickLogSleep={handleQuickLogSleepFromHub}
-          onAddSleepEvent={store.addSleepEvent}
           onUpdateSleepNightMeta={store.updateSleepNightMeta}
           onLoadSampleData={store.loadDemoData}
           onOpenSettings={() => navigate('settings')}
@@ -245,6 +234,7 @@ export function App() {
             setInsightsLens('tonight')
             navigate('insights')
           }}
+          onBack={goHome}
         />
       )}
 
@@ -297,6 +287,7 @@ export function App() {
           initialLens={insightsLens}
           onLoadSampleData={store.loadDemoData}
           onSelectNight={handleSelectNightFromInsights}
+          onBack={goHome}
         />
       )}
 
@@ -318,16 +309,6 @@ export function App() {
           onImportBackup={store.importBackup}
           onErrorToast={store.showToast}
           onBack={() => navigate(prevRoute)}
-        />
-      )}
-
-      {showTabBar && (
-        <TabBar
-          activeTab={route}
-          onSelectTab={(tab) => {
-            if (tab === 'insights') setInsightsLens('tonight')
-            navigate(tab)
-          }}
         />
       )}
 
@@ -389,7 +370,7 @@ export function App() {
 
       {store.toast && (
         <div
-          className="toast-banner"
+          className={`toast-banner ${toastDockClass}`}
           role="status"
           aria-live="polite"
           onClick={() => store.dismissToast()}

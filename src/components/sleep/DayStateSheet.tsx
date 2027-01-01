@@ -244,7 +244,7 @@ export function DayStateSheet({
   return (
     <BottomSheet
       isOpen={isOpen}
-      title="Daily Context"
+      title="Today’s Context"
       onClose={handleClose}
       headerSlot={
         <div>

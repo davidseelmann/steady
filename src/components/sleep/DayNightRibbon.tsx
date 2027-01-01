@@ -644,11 +644,11 @@ export function DayNightRibbon({
                 Sleep
               </span>
               <span className="legend-swatch">
-                <span className="swatch-box" style={{ background: 'var(--nap-solid)' }} />
+                <span className="swatch-box" style={{ background: 'var(--restore-solid)' }} />
                 Nap
               </span>
               <span className="legend-swatch">
-                <span className="swatch-box" style={{ background: 'var(--danger-solid)' }} />
+                <span className="swatch-box" style={{ background: 'var(--move-solid)' }} />
                 Walking
               </span>
               <span className="legend-swatch">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getCurrentSleepState, getHomeQuickHighlightTypes, getSmartSleepActions } from '../sleepAnalytics'
+import { getCurrentSleepState, getHomeQuickHighlightTypes } from '../sleepAnalytics'
 import { addDaysToKey, runAnalyticsEngine } from '../analytics'
 import type { SleepNightLog } from '../../types/wellness'
 
@@ -157,70 +157,6 @@ describe('getHomeQuickHighlightTypes', () => {
       'morning_wake',
       'woke_up',
     ])
-
-    // Empty state suggests morning wake, never Start Nap
-    const emptyState = getCurrentSleepState([], null, new Date(2027, 0, 1, 9, 0, 0).getTime())
-    expect(emptyState.suggestedPrimary).toBe('morning_wake')
-    expect(getHomeQuickHighlightTypes(emptyState, new Date(2027, 0, 1, 9, 0, 0).getTime())).toEqual([
-      'morning_wake',
-    ])
-  })
-})
-
-describe('getSmartSleepActions', () => {
-  it('returns context-aware Primary + Secondary actions and omits WW jargon', () => {
-    const morningNow = new Date(2027, 0, 1, 9, 0, 0).getTime()
-    const emptyState = getCurrentSleepState([], null, morningNow)
-    const emptyActions = getSmartSleepActions(emptyState, false, false, morningNow)
-    expect(emptyActions.primary).toEqual({ type: 'morning_wake', label: 'Up for the Day' })
-    expect(emptyActions.secondary).toEqual({ type: 'nap_start', label: 'Start Nap' })
-
-    const morningUp = getCurrentSleepState(
-      [{ id: 'mw', type: 'morning_wake', timestamp: new Date(2027, 0, 1, 7, 0, 0).getTime() }],
-      null,
-      new Date(2027, 0, 1, 10, 0, 0).getTime(),
-    )
-    expect(morningUp.statusLabel).not.toContain('WW')
-    expect(morningUp.statusLabel).toBe('Awake 3h')
-    const awakeActions = getSmartSleepActions(
-      morningUp,
-      true,
-      true,
-      new Date(2027, 0, 1, 10, 0, 0).getTime(),
-    )
-    expect(awakeActions.primary.type).toBe('nap_start')
-    expect(awakeActions.secondary.type).toBe('went_to_room')
-
-    const tNap = new Date(2027, 0, 1, 13, 0, 0).getTime()
-    const napping = getCurrentSleepState(
-      [{ id: 'ns', type: 'nap_start', timestamp: tNap }],
-      null,
-      tNap + 45 * 60_000,
-    )
-    expect(getSmartSleepActions(napping, true, true, tNap + 45 * 60_000).primary).toEqual({
-      type: 'nap_end',
-      label: 'End Nap',
-    })
-
-    const tRoom = new Date(2027, 0, 1, 19, 30, 0).getTime()
-    const inRoom = getCurrentSleepState(
-      [{ id: 'rm', type: 'went_to_room', timestamp: tRoom }],
-      null,
-      tRoom + 5 * 60_000,
-    )
-    expect(getSmartSleepActions(inRoom, true, true, tRoom + 5 * 60_000).primary.type).toBe('fell_asleep')
-
-    const walking = getCurrentSleepState(
-      [
-        { id: 'rm', type: 'went_to_room', timestamp: tRoom },
-        { id: 'wk', type: 'carried', timestamp: tRoom + 2 * 60_000, carried: true },
-      ],
-      null,
-      tRoom + 8 * 60_000,
-    )
-    const walkActions = getSmartSleepActions(walking, true, true, tRoom + 8 * 60_000)
-    expect(walkActions.primary).toEqual({ type: 'fell_asleep', label: 'Fell Asleep' })
-    expect(walkActions.secondary).toEqual({ type: 'carried_end', label: 'Put Down Awake' })
   })
 })
 

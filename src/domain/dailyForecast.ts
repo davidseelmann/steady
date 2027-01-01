@@ -45,7 +45,6 @@ export interface DailySleepForecast {
     napTotalMin: number
     morningWakeTs: number | null
     dayOutlook: string | null
-    dayOutlookShort: string | null
     tone: 'good' | 'caution' | 'neutral'
   }
   sleepLoadNote?: string | null
@@ -217,9 +216,8 @@ export function computeDailySleepForecast(input: {
   let elapsedLabel: string | null = null
 
   if (!hasAnyEvents) {
-    statusHeadline =
-      nowHour < 12 ? 'Good morning' : nowHour < 18 ? 'Good afternoon' : 'Good evening'
-    elapsedLabel = 'Tap below when baby wakes to build today’s schedule'
+    statusHeadline = 'No sleep logs yet'
+    elapsedLabel = 'Log morning wake or nap to forecast the day'
   } else {
     switch (liveState.phase) {
       case 'napping':
@@ -233,7 +231,7 @@ export function computeDailySleepForecast(input: {
           liveState.elapsedMin !== null ? fmtDurShort(liveState.elapsedMin) : 'Overnight'
         break
       case 'walking':
-        statusHeadline = 'Walking'
+        statusHeadline = 'Walking / Settling'
         elapsedLabel =
           liveState.elapsedMin !== null ? fmtDurShort(liveState.elapsedMin) : 'In progress'
         break
@@ -264,8 +262,8 @@ export function computeDailySleepForecast(input: {
   // 1. Best Nap Forecast
   let bestNap: DailySleepForecast['bestNap'] = {
     status: 'none',
-    windowLabel: hasAnyEvents ? 'Waiting for wake' : 'Waiting for wake',
-    detail: hasAnyEvents ? 'Tap Up for the Day to project nap' : 'Builds today’s nap window',
+    windowLabel: 'Log wake time',
+    detail: hasAnyEvents ? 'Tap morning wake to project nap' : 'Unlocks after first morning wake',
     targetStartTs: null,
     targetEndTs: null,
     wakeByTs: null,
@@ -284,8 +282,8 @@ export function computeDailySleepForecast(input: {
       windowLabel: `Wake by ${formatTime24h(roundTo5Min(wakeByTs))}`,
       detail:
         remainingMin > 0
-          ? `${fmtDurShort(liveNapElapsedMin)} in · ~${fmtDurShort(remainingMin)} left (target ~${fmtDurShort(capMin)})`
-          : `${fmtDurShort(liveNapElapsedMin)} in · past ~${fmtDurShort(capMin)} target`,
+          ? `${fmtDurShort(liveNapElapsedMin)} in · ~${fmtDurShort(remainingMin)} left (${fmtDurShort(capMin)} cap)`
+          : `${fmtDurShort(liveNapElapsedMin)} in · past ${fmtDurShort(capMin)} cap`,
       targetStartTs: openNapStartTs,
       targetEndTs: wakeByTs,
       wakeByTs,
@@ -310,10 +308,10 @@ export function computeDailySleepForecast(input: {
     const minsUntil = Math.round((startTs - nowMs) / 60_000)
     const timingNote =
       minsUntil > 15
-        ? `In ${fmtDurShort(minsUntil)} · target ~${fmtDurShort(recommendedCapMin)} nap`
+        ? `In ${fmtDurShort(minsUntil)} · WW1 ${fmtDurShort(ww1Lo)}+ · cap ≤${fmtDurShort(recommendedCapMin)}`
         : minsUntil >= -30
-          ? `Window open · target ~${fmtDurShort(recommendedCapMin)} nap`
-          : `Target ~${fmtDurShort(recommendedCapMin)} nap`
+          ? `Window open · cap ≤${fmtDurShort(recommendedCapMin)}`
+          : `Cap ≤${fmtDurShort(recommendedCapMin)} to protect night`
     bestNap = {
       status: 'upcoming',
       windowLabel: formatRange(startTs, endTs),
@@ -332,8 +330,8 @@ export function computeDailySleepForecast(input: {
       ? `${fmtDurShort(histOptRoomLo)}–${fmtDurShort(histOptRoomHi)}`
       : '—',
     detail: hasAnyEvents
-      ? 'Typical awake time after nap'
-      : 'Updates after morning wake',
+      ? 'Optimal awake time after nap'
+      : 'Unlocks as you log daily rhythm',
     roomStartTs: null,
     roomEndTs: null,
     expectedAsleepTs: null,
@@ -451,30 +449,23 @@ export function computeDailySleepForecast(input: {
 
   let tone: DailySleepForecast['dayProgress']['tone'] = 'neutral'
   let dayOutlook: string | null = null
-  let dayOutlookShort: string | null = null
 
   if (plan?.dateKey === todayKey && plan.statusNote) {
     dayOutlook = plan.statusNote
     tone = plan.statusTone
-    if (tone === 'good') dayOutlookShort = 'On track for bedtime'
-    else if (tone === 'caution') dayOutlookShort = 'Short on awake time'
   } else if (computedDayAwakeMin !== null && calmTargetMin !== null) {
     if (computedDayAwakeMin >= calmTargetMin) {
       tone = 'good'
-      dayOutlook = `On track · ${fmtDurShort(computedDayAwakeMin)} total awake today`
-      dayOutlookShort = 'On track for bedtime'
+      dayOutlook = `On track for ${fmtDurShort(computedDayAwakeMin)} awake · clears ${fmtDurShort(calmTargetMin)} mark`
     } else {
       tone = 'caution'
       const shortBy = Math.round(calmTargetMin - computedDayAwakeMin)
-      dayOutlook = `${fmtDurShort(shortBy)} short of ${fmtDurShort(calmTargetMin)} awake target`
-      dayOutlookShort = 'Short on awake time'
+      dayOutlook = `${fmtDurShort(shortBy)} short of her ${fmtDurShort(calmTargetMin)} calm-night awake target`
     }
   } else if (bestNap.status === 'live' && bestNap.wakeByTs) {
     dayOutlook = `Wake by ${formatTime24h(roundTo5Min(bestNap.wakeByTs))} to protect tonight’s sleep pressure`
-    dayOutlookShort = `Wake by ${formatTime24h(roundTo5Min(bestNap.wakeByTs))}`
   } else if (hasAnyEvents && todayMorningWakeTs === null) {
-    dayOutlook = 'Tap Up for the Day when baby wakes for live nap & bedtime timing'
-    dayOutlookShort = null
+    dayOutlook = 'Tap Morning wake when she starts the day for live nap & bedtime timing'
   }
 
   // 4. Build normalized 06:00 -> 24:00 circadian arc spans
@@ -587,7 +578,6 @@ export function computeDailySleepForecast(input: {
       napTotalMin: todayNapTotalMin,
       morningWakeTs: todayMorningWakeTs,
       dayOutlook,
-      dayOutlookShort,
       tone,
     },
     sleepLoadNote: rigorousAnalytics.childSleep.sleepDebt?.takeaway ?? null,

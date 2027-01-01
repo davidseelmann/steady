@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { ChevronRight, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type {
   ActivityEntry,
   DailyRingsStatus,
   MoodEntry,
-  SleepEvent,
   SleepEventType,
   SleepNightLog,
   StreakSummary,
@@ -14,14 +13,7 @@ import type { DailySleepForecast } from '../domain/dailyForecast'
 import type { LiveSleepState } from '../domain/sleepAnalytics'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
 import { CircadianDayArc } from '../components/home/CircadianDayArc'
-import {
-  DayStateSheet,
-  getDayStateCompletion,
-  summarizeDayState,
-  type SleepNightMetaPatch,
-} from '../components/sleep/DayStateSheet'
-import { SleepQuickSheet } from '../components/sleep/SleepQuickSheet'
-import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
+import { DayStateSheet, type SleepNightMetaPatch } from '../components/sleep/DayStateSheet'
 
 export type HubDestination = 'sleep' | 'exercise' | 'mood' | 'insights'
 
@@ -36,10 +28,8 @@ interface HubViewProps {
   rigorousAnalytics: RigorousAnalyticsReport
   forecast: DailySleepForecast
   liveState: LiveSleepState
-  nowMs?: number
   onNavigate: (dest: HubDestination) => void
-  onQuickLogSleep: (type: SleepEventType, offsetMinutes: number, customTimestamp?: number) => Promise<void>
-  onAddSleepEvent: (input: Omit<SleepEvent, 'id'>) => Promise<unknown>
+  onQuickLogSleep: (type: SleepEventType, offsetMinutes: number) => Promise<void>
   onUpdateSleepNightMeta: (nightDateKey: string, patch: SleepNightMetaPatch) => Promise<void>
   onLoadSampleData: () => Promise<void>
   onOpenSettings: () => void
@@ -79,19 +69,14 @@ export function HubView({
   rigorousAnalytics,
   forecast,
   liveState,
-  nowMs = Date.now(),
   onNavigate,
   onQuickLogSleep,
-  onAddSleepEvent,
   onUpdateSleepNightMeta,
   onLoadSampleData,
   onOpenSettings,
 }: HubViewProps) {
   const [dayStateOpen, setDayStateOpen] = useState(false)
   const [stateDateKey, setStateDateKey] = useState(todayKey)
-  const [quickSheetOpen, setQuickSheetOpen] = useState(false)
-  const [manualSheetOpen, setManualSheetOpen] = useState(false)
-  const [carriedMode, setCarriedMode] = useState(false)
 
   const todayActivities = activities.filter((a) => a.dateKey === todayKey)
   const todayMoods = moods.filter((m) => m.dateKey === todayKey)
@@ -102,16 +87,20 @@ export function HubView({
   const todayDayState = sleepNights.find((n) => n.nightDateKey === todayKey) ?? null
   const activeSheetDayState = sleepNights.find((n) => n.nightDateKey === stateDateKey) ?? null
 
-  const { nightScore } = rigorousAnalytics.childSleep
+  const { nightScore, adaptive } = rigorousAnalytics.childSleep
   const latestScore = nightScore.latestNight
+  const recentScores = nightScore.series.slice(-7)
 
-  const completion = getDayStateCompletion(todayDayState)
-  const contextSummary =
-    completion.filled === 0
-      ? 'Log health, dinner, bath & mood'
-      : completion.missingLabels.length > 0 && completion.filled < completion.total
-        ? `${summarizeDayState(todayDayState)} · +${completion.missingLabels.slice(0, 2).join(', ')}`
-        : summarizeDayState(todayDayState)
+  const sleepSubtitle = (() => {
+    if (sleepNights.length === 0) return 'Log wake, naps & bedtime'
+    const parts: string[] = ['Sleep log & timeline']
+    if (forecast.todayNapTotalMin > 0) {
+      const h = Math.floor(forecast.todayNapTotalMin / 60)
+      const m = forecast.todayNapTotalMin % 60
+      parts.push(`${h > 0 ? `${h}h ` : ''}${m}m nap today`)
+    }
+    return parts.join(' · ')
+  })()
 
   const exerciseReadout =
     todayActivities.length > 0
@@ -132,7 +121,32 @@ export function HubView({
     ? ENERGY_LABELS[latestMood.energy]
     : 'Mood & energy log'
 
-  // Radial progress fraction for Exercise card (Move + Restore)
+  const insightsLine = (() => {
+    if (rigorousAnalytics.completeSleepCycles === 0 && rigorousAnalytics.adultMoodDays === 0) {
+      return 'Unlocks after 5 days of rhythm'
+    }
+    const topAdaptive = adaptive?.byOutcome.night_score.recent.find((i) => i.controllable)
+      ?? adaptive?.byOutcome.night_score.recent[0]
+    if (topAdaptive) {
+      const driftTag =
+        topAdaptive.drift === 'rising'
+          ? ' · ↑ rising'
+          : topAdaptive.drift === 'new'
+            ? ' · new'
+            : ''
+      return `Top: ${topAdaptive.label} (${topAdaptive.impactBadge})${driftTag}`
+    }
+    const topMaximizer = nightScore.maximizers[0]
+    if (topMaximizer && topMaximizer.scoreLiftPts >= 2) {
+      return `${topMaximizer.label} adds +${topMaximizer.scoreLiftPts} pts`
+    }
+    if (nightScore.avgScore !== null) {
+      return `Avg ${nightScore.avgScore}/100 · adaptive patterns`
+    }
+    return `${rigorousAnalytics.completeSleepCycles} nights · ${rigorousAnalytics.adultMoodDays} mood days`
+  })()
+
+  // Radial progress fraction for Exercise portal (Move + Restore)
   const exDoneCount = (todayRings.moveDone ? 1 : 0) + (todayRings.restoreDone ? 1 : 0)
   const ringCircumference = 2 * Math.PI * 16
   const ringOffset = ringCircumference * (1 - exDoneCount / 2)
@@ -149,46 +163,79 @@ export function HubView({
         onOpenSettings={onOpenSettings}
       />
 
-      <main className="view-container animate-view hub-main has-tab-bar">
+      <main className="view-container animate-view hub-main">
         <CircadianDayArc
           forecast={forecast}
           liveState={liveState}
+          todayDayState={todayDayState}
           latestNightScore={latestScore}
-          nowMs={nowMs}
           onQuickLog={onQuickLogSleep}
           onOpenSleep={() => onNavigate('sleep')}
+          onOpenDayState={() => {
+            setStateDateKey(todayKey)
+            setDayStateOpen(true)
+          }}
           onOpenInsights={() => onNavigate('insights')}
-          onOpenMoreActions={() => setQuickSheetOpen(true)}
         />
 
-        {/* Unified Daily Rhythm Section (Daily Context + Parent Wellness) */}
-        <section className="portal-stack" aria-label="Daily Rhythm">
-          <h2 className="portal-section-label">Daily Rhythm</h2>
-
+        <nav className="portal-stack" aria-label="Choose workspace">
+          {/* Portal 1: Baby Sleep log & timeline */}
           <button
-            id="hub-day-state-btn"
+            id="portal-sleep-btn"
             type="button"
-            className="home-context-card"
-            onClick={() => {
-              setStateDateKey(todayKey)
-              setDayStateOpen(true)
-            }}
+            className="portal portal-sleep"
+            onClick={() => onNavigate('sleep')}
           >
-            <span className="home-context-icon" aria-hidden="true">
-              <SlidersHorizontal size={16} strokeWidth={2} />
-            </span>
-            <span className="home-context-copy">
-              <span className="home-context-title">
-                Daily Context
-                <span className="home-context-count mono-num">
-                  {completion.filled}/{completion.total}
+            <div className="portal-top-row">
+              <div className="portal-copy">
+                <span className="portal-title">Baby Sleep</span>
+                <span className="portal-meta tnum">{sleepSubtitle}</span>
+              </div>
+              <div className="portal-right">
+                {latestScore && (
+                  <span className={`portal-score-chip tier-${latestScore.tier} mono-num`}>
+                    {latestScore.score}
+                  </span>
+                )}
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={16} />
                 </span>
-              </span>
-              <span className="home-context-sub">{contextSummary}</span>
-            </span>
-            <ChevronRight size={16} strokeWidth={2.2} className="home-context-chev" aria-hidden="true" />
+              </div>
+            </div>
           </button>
 
+          {/* Portal 2: Adaptive Insights */}
+          <button
+            id="portal-insights-btn"
+            type="button"
+            className="portal portal-insights"
+            onClick={() => onNavigate('insights')}
+          >
+            <div className="portal-top-row">
+              <div className="portal-copy">
+                <span className="portal-title">Insights</span>
+                <span className="portal-meta">{insightsLine}</span>
+              </div>
+              <div className="portal-right">
+                {recentScores.length > 0 && (
+                  <div className="mini-spark-bars" aria-hidden="true">
+                    {recentScores.map((pt) => (
+                      <span
+                        key={pt.dateKey}
+                        className={`mini-spark-bar tier-${pt.tier}`}
+                        style={{ height: `${Math.max(24, pt.score)}%` }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={16} />
+                </span>
+              </div>
+            </div>
+          </button>
+
+          {/* Portals 3 & 4: Exercise & Mood */}
           <div className="portal-pair">
             <button
               id="portal-exercise-btn"
@@ -203,23 +250,25 @@ export function HubView({
                     cy="20"
                     r="16"
                     fill="none"
-                    stroke="var(--wellness-exercise-track)"
-                    strokeWidth="3.4"
+                    stroke="var(--move-track)"
+                    strokeWidth="3.2"
                   />
                   <circle
                     cx="20"
                     cy="20"
                     r="16"
                     fill="none"
-                    stroke="var(--wellness-exercise-solid)"
-                    strokeWidth="3.4"
+                    stroke={exDoneCount === 2 ? 'var(--restore-solid)' : 'var(--move-solid)'}
+                    strokeWidth="3.2"
                     strokeLinecap="round"
                     strokeDasharray={ringCircumference}
                     strokeDashoffset={exDoneCount === 0 ? ringCircumference * 0.92 : ringOffset}
                     transform="rotate(-90 20 20)"
                   />
                 </svg>
-                <ChevronRight size={15} strokeWidth={2.2} className="ios-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={15} />
+                </span>
               </div>
               <div className="portal-copy">
                 <span className="portal-title">Exercise</span>
@@ -243,7 +292,9 @@ export function HubView({
                     />
                   ))}
                 </div>
-                <ChevronRight size={15} strokeWidth={2.2} className="ios-chevron" aria-hidden="true" />
+                <span className="portal-arrow-badge" aria-hidden="true">
+                  <ChevronRight size={15} />
+                </span>
               </div>
               <div className="portal-copy">
                 <span className="portal-title">Mood</span>
@@ -252,7 +303,7 @@ export function HubView({
               </div>
             </button>
           </div>
-        </section>
+        </nav>
 
         {isCompletelyEmpty && (
           <div className="hub-empty-cta">
@@ -267,29 +318,6 @@ export function HubView({
           </div>
         )}
       </main>
-
-      <SleepQuickSheet
-        isOpen={quickSheetOpen}
-        nowMs={nowMs}
-        carriedMode={carriedMode}
-        onSetCarriedMode={setCarriedMode}
-        onQuickLog={async (type, offsetMin) => {
-          await onQuickLogSleep(type, offsetMin)
-        }}
-        onOpenManualAdd={() => setManualSheetOpen(true)}
-        onClose={() => setQuickSheetOpen(false)}
-      />
-
-      <SleepEventSheet
-        isOpen={manualSheetOpen}
-        editingEvent={null}
-        defaultType={liveState.suggestedPrimary}
-        defaultCarried={carriedMode}
-        onSave={async (data) => {
-          await onAddSleepEvent(data)
-        }}
-        onClose={() => setManualSheetOpen(false)}
-      />
 
       <DayStateSheet
         isOpen={dayStateOpen}

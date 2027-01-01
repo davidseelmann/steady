@@ -89,7 +89,7 @@ export const SLEEP_EVENT_META: Record<
     hint: 'Daytime nap ended',
   },
   went_to_room: {
-    label: 'Put in room',
+    label: 'Went to room',
     shortLabel: 'In room',
     hint: 'Bedtime started',
   },
@@ -99,9 +99,9 @@ export const SLEEP_EVENT_META: Record<
     hint: 'Carrying / walking baby',
   },
   carried_end: {
-    label: 'Put down awake',
-    shortLabel: 'Put down',
-    hint: 'Stopped walking',
+    label: 'Stopped walking',
+    shortLabel: 'Walk stop',
+    hint: 'Put down / stopped walking',
   },
   fell_asleep: {
     label: 'Fell asleep',
@@ -115,8 +115,8 @@ export const SLEEP_EVENT_META: Record<
   },
   morning_wake: {
     label: 'Up for the day',
-    shortLabel: 'Up for day',
-    hint: 'Started the day',
+    shortLabel: 'Morning up',
+    hint: 'Final wake-up',
   },
 }
 

@@ -178,7 +178,8 @@ function buildFeatureSpecs(cycles: CanonicalSleepCycle[]): FeatureSpec[] {
       formatX: fmtDur,
       formatLowGroup: (cut) => `≤ ${fmtDur(cut)}`,
       formatHighGroup: (cut) => `> ${fmtDur(cut)}`,
-      actionForWinner: (_hi, cut) => `Target ~${fmtDur(cut)} nap`,
+      actionForWinner: (hi, cut) =>
+        hi ? `Protect a ${fmtDur(cut)}+ nap` : `Cap daytime nap near ${fmtDur(cut)}`,
     },
     {
       kind: 'continuous',
