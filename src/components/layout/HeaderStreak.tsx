@@ -9,6 +9,7 @@ interface HeaderStreakProps {
   showGreeting?: boolean
   showStreak?: boolean
   streak?: StreakSummary
+  centerSlot?: ReactNode
   rightSlot?: ReactNode
   onStreakClick?: () => void
   onOpenSettings?: () => void
@@ -23,11 +24,12 @@ export function HeaderStreak({
   showGreeting = false,
   showStreak = false,
   streak,
+  centerSlot,
   rightSlot,
   onStreakClick,
   onOpenSettings,
   onBack,
-  backLabel = 'Home',
+  backLabel = 'Today',
 }: HeaderStreakProps) {
   const todayFormatted = new Date().toLocaleDateString(undefined, {
     weekday: 'short',
@@ -73,12 +75,13 @@ export function HeaderStreak({
         ) : (
           <div className="brand-greeting">
             {eyebrow && <span className="brand-eyebrow">{eyebrow}</span>}
-            <h1 className="page-title">{title}</h1>
+            <h1 className={`page-title ${centerSlot ? 'is-compact' : ''}`}>{title}</h1>
           </div>
         )}
       </div>
 
       {onBack && <h1 className="header-center-title">{title}</h1>}
+      {!onBack && centerSlot && <div className="header-center-slot">{centerSlot}</div>}
 
       <div className="header-right">
         {rightSlot}

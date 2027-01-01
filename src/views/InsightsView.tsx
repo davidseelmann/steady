@@ -18,7 +18,7 @@ interface InsightsViewProps {
   initialLens?: InsightsLens
   onLoadSampleData: () => void
   onSelectNight: (nightDateKey: string) => void
-  onBack: () => void
+  onBack?: () => void
 }
 
 export function InsightsView({
@@ -55,7 +55,7 @@ export function InsightsView({
         rightSlot={sampleBadge ? <span className="header-meta-pill mono-num">{sampleBadge}</span> : undefined}
       />
 
-      <main className="view-container animate-view">
+      <main className={`view-container animate-view ${onBack ? '' : 'has-tab-bar'}`}>
         {!isCompletelyEmpty && (
           <div className="subtab-bar">
             <div className="seg-track cols-3" role="tablist" aria-label="Insights lens">

@@ -590,17 +590,30 @@ export function getCurrentSleepState(
         ? diffMinutesExact(prevMorningWakeTs, normNowMs)
         : null
     const validWw = wwMin !== null && wwMin <= 16 * 60 ? wwMin : null
+    if (validWw === null) {
+      return {
+        phase: 'awake_day',
+        statusLabel: 'Ready for morning wake',
+        sinceTs: prevMorningWakeTs,
+        elapsedMin: null,
+        currentWakeWindowMin: null,
+        suggestedPrimary: 'morning_wake',
+        suggestedPrimaryLabel: 'Up for the Day',
+        suggestedSecondary: 'nap_start',
+        suggestedSecondaryLabel: 'Start Nap',
+      }
+    }
     const isBedtimeHours = nowHour >= 17 || nowHour < 5
     return {
       phase: 'awake_day',
-      statusLabel: validWw !== null ? `Awake · WW ${formatSleepDuration(validWw)}` : 'Awake',
+      statusLabel: `Awake ${formatSleepDuration(validWw)}`,
       sinceTs: prevMorningWakeTs,
       elapsedMin: validWw,
       currentWakeWindowMin: validWw,
       suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
-      suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+      suggestedPrimaryLabel: isBedtimeHours ? 'In Room' : 'Start Nap',
       suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
-      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
+      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'In Room',
     }
   }
 
@@ -612,14 +625,14 @@ export function getCurrentSleepState(
   if (last.type === 'nap_start') {
     return {
       phase: 'napping',
-      statusLabel: elapsedMin !== null ? `Napping · ${formatSleepDuration(elapsedMin)}` : 'Napping',
+      statusLabel: elapsedMin !== null ? `Napping ${formatSleepDuration(elapsedMin)}` : 'Napping',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: 'nap_end',
-      suggestedPrimaryLabel: 'Woke from Nap',
+      suggestedPrimaryLabel: 'End Nap',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Carried',
+      suggestedSecondaryLabel: 'Walking',
     }
   }
 
@@ -628,14 +641,14 @@ export function getCurrentSleepState(
     return {
       phase: 'awake_day',
       statusLabel:
-        elapsedMin !== null ? `Awake · WW ${formatSleepDuration(elapsedMin)}` : 'Awake after nap',
+        elapsedMin !== null ? `Awake ${formatSleepDuration(elapsedMin)}` : 'Awake after nap',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: elapsedMin,
       suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
-      suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+      suggestedPrimaryLabel: isBedtimeHours ? 'In Room' : 'Start Nap',
       suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
-      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
+      suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'In Room',
     }
   }
 
@@ -649,14 +662,14 @@ export function getCurrentSleepState(
     return {
       phase: 'in_room',
       statusLabel:
-        elapsedMin !== null ? `In room · ${formatSleepDuration(elapsedMin)}` : 'In room',
+        elapsedMin !== null ? `In room ${formatSleepDuration(elapsedMin)}` : 'In room',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: wwMin !== null && wwMin <= 16 * 60 ? wwMin : null,
       suggestedPrimary: 'fell_asleep',
       suggestedPrimaryLabel: 'Fell Asleep',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Start Walking',
+      suggestedSecondaryLabel: 'Walking',
     }
   }
 
@@ -669,12 +682,12 @@ export function getCurrentSleepState(
     return {
       phase: 'walking',
       statusLabel:
-        elapsedMin !== null ? `Walking · ${formatSleepDuration(elapsedMin)}` : 'Walking',
+        elapsedMin !== null ? `Walking ${formatSleepDuration(elapsedMin)}` : 'Walking',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: 'carried_end',
-      suggestedPrimaryLabel: 'Stop Walking',
+      suggestedPrimaryLabel: 'Put Down Awake',
       suggestedSecondary: 'fell_asleep',
       suggestedSecondaryLabel: isMiddleOfNight ? 'Back Asleep' : 'Fell Asleep',
     }
@@ -690,15 +703,15 @@ export function getCurrentSleepState(
         phase: 'awake_night',
         statusLabel:
           elapsedMin !== null
-            ? `Awake (not walking) · ${formatSleepDuration(elapsedMin)}`
-            : 'Awake (not walking)',
+            ? `Awake overnight ${formatSleepDuration(elapsedMin)}`
+            : 'Awake overnight',
         sinceTs: last.timestamp,
         elapsedMin,
         currentWakeWindowMin: null,
         suggestedPrimary: 'fell_asleep',
         suggestedPrimaryLabel: 'Back Asleep',
         suggestedSecondary: 'carried',
-        suggestedSecondaryLabel: 'Walk Again',
+        suggestedSecondaryLabel: 'Walking',
       }
     }
     if (prevNonWalk?.type === 'went_to_room') {
@@ -706,15 +719,15 @@ export function getCurrentSleepState(
         phase: 'in_room',
         statusLabel:
           elapsedMin !== null
-            ? `In room (not walking) · ${formatSleepDuration(elapsedMin)}`
-            : 'In room (not walking)',
+            ? `In room ${formatSleepDuration(elapsedMin)}`
+            : 'In room',
         sinceTs: last.timestamp,
         elapsedMin,
         currentWakeWindowMin: null,
         suggestedPrimary: 'fell_asleep',
         suggestedPrimaryLabel: 'Fell Asleep',
         suggestedSecondary: 'carried',
-        suggestedSecondaryLabel: 'Walk Again',
+        suggestedSecondaryLabel: 'Walking',
       }
     }
     const isBedtimeHours = nowHour >= 17 || nowHour < 5
@@ -722,15 +735,15 @@ export function getCurrentSleepState(
       phase: 'awake_day',
       statusLabel:
         elapsedMin !== null
-          ? `Awake (not walking) · ${formatSleepDuration(elapsedMin)}`
-          : 'Awake (not walking)',
+          ? `Awake ${formatSleepDuration(elapsedMin)}`
+          : 'Awake',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: isBedtimeHours ? 'fell_asleep' : 'nap_start',
       suggestedPrimaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Start Nap',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Walk Again',
+      suggestedSecondaryLabel: 'Walking',
     }
   }
 
@@ -739,14 +752,14 @@ export function getCurrentSleepState(
     return {
       phase: 'asleep_night',
       statusLabel:
-        elapsedMin !== null ? `Asleep · ${formatSleepDuration(elapsedMin)}` : 'Asleep',
+        elapsedMin !== null ? `Asleep ${formatSleepDuration(elapsedMin)}` : 'Asleep',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: isMorningHours ? 'morning_wake' : 'woke_up',
-      suggestedPrimaryLabel: isMorningHours ? 'Up for Day' : 'Woke Up',
+      suggestedPrimaryLabel: isMorningHours ? 'Up for the Day' : 'Woke Up',
       suggestedSecondary: isMorningHours ? 'woke_up' : 'morning_wake',
-      suggestedSecondaryLabel: isMorningHours ? 'Woke Up' : 'Up for Day',
+      suggestedSecondaryLabel: isMorningHours ? 'Woke Up' : 'Up for the Day',
     }
   }
 
@@ -754,14 +767,14 @@ export function getCurrentSleepState(
     return {
       phase: 'awake_night',
       statusLabel:
-        elapsedMin !== null ? `Awake (night) · ${formatSleepDuration(elapsedMin)}` : 'Awake (night)',
+        elapsedMin !== null ? `Awake overnight ${formatSleepDuration(elapsedMin)}` : 'Awake overnight',
       sinceTs: last.timestamp,
       elapsedMin,
       currentWakeWindowMin: null,
       suggestedPrimary: 'fell_asleep',
       suggestedPrimaryLabel: 'Back Asleep',
       suggestedSecondary: 'carried',
-      suggestedSecondaryLabel: 'Start Walking',
+      suggestedSecondaryLabel: 'Walking',
     }
   }
 
@@ -771,14 +784,100 @@ export function getCurrentSleepState(
   return {
     phase: 'morning_up',
     statusLabel:
-      validWw !== null ? `Awake · WW ${formatSleepDuration(validWw)}` : 'Up for the day',
+      validWw !== null ? `Awake ${formatSleepDuration(validWw)}` : 'Up for the day',
     sinceTs: last.timestamp,
     elapsedMin: validWw,
     currentWakeWindowMin: validWw,
     suggestedPrimary: isBedtimeHours ? 'went_to_room' : 'nap_start',
-    suggestedPrimaryLabel: isBedtimeHours ? 'Went to Room' : 'Start Nap',
+    suggestedPrimaryLabel: isBedtimeHours ? 'In Room' : 'Start Nap',
     suggestedSecondary: isBedtimeHours ? 'fell_asleep' : 'went_to_room',
-    suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'Bedtime',
+    suggestedSecondaryLabel: isBedtimeHours ? 'Fell Asleep' : 'In Room',
+  }
+}
+
+export interface SmartSleepAction {
+  type: SleepEventType
+  label: string
+  isWalkingTone?: boolean
+}
+
+export interface SmartSleepActions {
+  primary: SmartSleepAction
+  secondary: SmartSleepAction
+}
+
+/**
+ * Single source of truth for the state-machine Primary + Secondary quick sleep actions
+ * shared across Home (`Today`) and the `Sleep` floating dock.
+ */
+export function getSmartSleepActions(
+  liveState: LiveSleepState,
+  hasAnyEvents: boolean,
+  hasTodayMorningWake: boolean,
+  nowMs: number = Date.now(),
+): SmartSleepActions {
+  if (!hasAnyEvents) {
+    return {
+      primary: { type: 'morning_wake', label: 'Up for the Day' },
+      secondary: { type: 'nap_start', label: 'Start Nap' },
+    }
+  }
+
+  const nowHour = new Date(nowMs).getHours()
+  switch (liveState.phase) {
+    case 'napping':
+      return {
+        primary: { type: 'nap_end', label: 'End Nap' },
+        secondary: { type: 'carried', label: 'Walking', isWalkingTone: true },
+      }
+    case 'in_room':
+      return {
+        primary: { type: 'fell_asleep', label: 'Fell Asleep' },
+        secondary: { type: 'carried', label: 'Walking', isWalkingTone: true },
+      }
+    case 'walking':
+      return {
+        primary: {
+          type: 'fell_asleep',
+          label: liveState.suggestedSecondaryLabel === 'Back Asleep' ? 'Back Asleep' : 'Fell Asleep',
+        },
+        secondary: { type: 'carried_end', label: 'Put Down Awake' },
+      }
+    case 'awake_night':
+      return {
+        primary: { type: 'fell_asleep', label: 'Back Asleep' },
+        secondary: { type: 'carried', label: 'Walking', isWalkingTone: true },
+      }
+    case 'asleep_night':
+      if (nowHour >= 5 && nowHour < 11 && (liveState.elapsedMin ?? 0) >= 60) {
+        return {
+          primary: { type: 'morning_wake', label: 'Up for the Day' },
+          secondary: { type: 'woke_up', label: 'Woke Up' },
+        }
+      }
+      return {
+        primary: { type: 'woke_up', label: 'Woke Up' },
+        secondary: { type: 'morning_wake', label: 'Up for the Day' },
+      }
+    case 'morning_up':
+    case 'awake_day':
+    default:
+      if (!hasTodayMorningWake && nowHour >= 5 && nowHour < 12) {
+        return {
+          primary: { type: 'morning_wake', label: 'Up for the Day' },
+          secondary: { type: 'nap_start', label: 'Start Nap' },
+        }
+      }
+      if (liveState.suggestedPrimary === 'went_to_room') {
+        return {
+          primary: { type: 'went_to_room', label: 'In Room' },
+          secondary: { type: 'fell_asleep', label: 'Fell Asleep' },
+        }
+      }
+      return {
+        primary: { type: 'nap_start', label: 'Start Nap' },
+        secondary: { type: 'went_to_room', label: 'In Room' },
+      }
   }
 }
 
@@ -793,6 +892,9 @@ export function getHomeQuickHighlightTypes(
   nowMs: number = Date.now(),
 ): SleepEventType[] {
   const nowHour = new Date(nowMs).getHours()
+  if (!liveState.sinceTs) {
+    return ['morning_wake']
+  }
   switch (liveState.phase) {
     case 'napping':
       return ['nap_end']

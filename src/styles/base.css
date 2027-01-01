@@ -76,11 +76,17 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--sleep-solid);
+  outline: 2px solid var(--interactive-solid);
   outline-offset: 2px;
 }
 
 .tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-num {
+  font-family: var(--font-rounded);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -103,42 +109,6 @@ button:disabled {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
 }
 
-/* Ambient top wash tuned per active destination */
-.app-shell::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: var(--app-max-width);
-  height: 420px;
-  pointer-events: none;
-  z-index: 0;
-  background: var(--wash-hub);
-  transition: opacity 280ms ease;
-}
-
-.app-shell[data-view='sleep']::before {
-  background: var(--wash-sleep);
-}
-
-.app-shell[data-view='exercise']::before {
-  background: var(--wash-exercise);
-}
-
-.app-shell[data-view='mood']::before {
-  background: var(--wash-mood);
-}
-
-.app-shell[data-view='insights']::before {
-  background: var(--wash-insights);
-}
-
-.app-shell[data-view='settings']::before {
-  background: none;
-}
-
 .app-shell > * {
   position: relative;
   z-index: 1;
@@ -157,6 +127,10 @@ button:disabled {
   flex-direction: column;
 }
 
+.view-container.has-tab-bar {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+}
+
 .view-container.has-sleep-dock {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 108px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 154px);
 }

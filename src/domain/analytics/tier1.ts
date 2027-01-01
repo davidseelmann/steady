@@ -1749,10 +1749,10 @@ export function analyzeChildSleepTier1(
       if (awakeMin !== null && wakingDriverThresholdMin !== null) {
         if (awakeMin >= wakingDriverThresholdMin) {
           statusTone = 'good'
-          statusNote = `${fmtDur(awakeMin)} day awake — clears her ${fmtDur(wakingDriverThresholdMin)} calm-night mark.`
+          statusNote = `On track · ${fmtDur(awakeMin)} total awake today.`
         } else {
           statusTone = 'caution'
-          statusNote = `${fmtDur(awakeMin)} day awake (under ${fmtDur(wakingDriverThresholdMin)}) — higher chance of a night waking.`
+          statusNote = `${fmtDur(awakeMin)} awake today — under ${fmtDur(wakingDriverThresholdMin)} target.`
         }
       }
       tonightPlan = {
@@ -1813,16 +1813,16 @@ export function analyzeChildSleepTier1(
       if (projectedDayAwakeMin !== null && wakingDriverThresholdMin !== null) {
         if (projectedDayAwakeMin < wakingDriverThresholdMin) {
           statusTone = 'caution'
-          statusNote = `Day awake hits ${fmtDur(projectedDayAwakeMin)} at room time — push toward ${fmtClockTs(targetRoomEndTs)} to clear ${fmtDur(wakingDriverThresholdMin)}+.`
+          statusNote = `${fmtDur(projectedDayAwakeMin)} awake by bedtime — aim toward ${fmtClockTs(targetRoomEndTs)} to reach ${fmtDur(wakingDriverThresholdMin)}.`
         } else if (estNight !== null && nightMed !== null && estNight <= nightMed - 20) {
           statusTone = 'good'
-          statusNote = `${fmtDur(projectedDayAwakeMin)} day awake by room time (on track) · Long nap usually means ~${fmtDur(estNight)} night.`
+          statusNote = `On track · ${fmtDur(projectedDayAwakeMin)} total awake today. Long nap usually means ~${fmtDur(estNight)} night.`
         } else if (estNight !== null && nightMed !== null && estNight >= nightMed + 25) {
           statusTone = 'good'
           statusNote = `Short nap boosts sleep pressure — expect an earlier bedtime & longer night (~${fmtDur(estNight)}).`
         } else {
           statusTone = 'good'
-          statusNote = `${fmtDur(projectedDayAwakeMin)} day awake by room time — clears her ${fmtDur(wakingDriverThresholdMin)} calm-night threshold.`
+          statusNote = `On track · ${fmtDur(projectedDayAwakeMin)} total awake today.`
         }
       } else if (estNight !== null && nightMed !== null && estNight <= nightMed - 20) {
         statusTone = 'neutral'
@@ -1891,9 +1891,9 @@ export function analyzeChildSleepTier1(
         recommendedNapCapMin = clampedCap
         if (openNapStartTs !== null) {
           recommendedNapWakeByTs = openNapStartTs + clampedCap * 60_000
-          napCapGuidance = `Nap running — wake by ${fmtClockTs(recommendedNapWakeByTs)} (~${fmtDur(clampedCap)} cap) to hit ${fmtDur(dayAwakeTarget)}+ day awake`
+          napCapGuidance = `Nap running — wake by ${fmtClockTs(recommendedNapWakeByTs)} (target ~${fmtDur(clampedCap)}) to hit ${fmtDur(dayAwakeTarget)}+ day awake`
         } else {
-          napCapGuidance = `Aim for ≤${fmtDur(clampedCap)} nap today so she clears ${fmtDur(dayAwakeTarget)}+ awake before bed`
+          napCapGuidance = `Target ~${fmtDur(clampedCap)} nap today to hit ${fmtDur(dayAwakeTarget)}+ awake before bed`
         }
       }
 

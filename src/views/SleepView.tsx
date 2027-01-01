@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
+import {
+  CheckCircle2,
+  ChevronRight,
+  Pencil,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react'
 import type {
   SleepAnalyticsReport,
   SleepEvent,
@@ -22,6 +28,7 @@ import {
   dateAndTimeToTimestamp,
   extractContinuousFlow,
   flattenSleepEvents,
+  formatSleepDuration,
   getCurrentSleepState,
   getEventIntervalAnnotation,
   timestampToTimeInput,
@@ -30,6 +37,7 @@ import {
 import type { RigorousAnalyticsReport } from '../domain/analytics'
 import type { DailySleepForecast } from '../domain/dailyForecast'
 import { HeaderStreak } from '../components/layout/HeaderStreak'
+import { BottomSheet } from '../components/loggers/BottomSheet'
 import { SleepEventSheet } from '../components/sleep/SleepEventSheet'
 import {
   SleepBlockSheet,
@@ -42,7 +50,7 @@ import {
 import { OneThumbSleepDock } from '../components/sleep/OneThumbSleepDock'
 import {
   DayStateSheet,
-  summarizeDayState,
+  getDayStateCompletion,
   type SleepNightMetaPatch,
 } from '../components/sleep/DayStateSheet'
 
@@ -64,17 +72,16 @@ interface SleepViewProps {
   onUpdateNightMeta: (nightDateKey: string, patch: SleepNightMetaPatch) => Promise<void>
   onLoadSampleSleep: () => Promise<void>
   onOpenSleepInsights: () => void
-  onBack: () => void
+  onBack?: () => void
 }
 
 type SleepMode = 'log' | 'timeline'
 type FeedFilter = 'all' | 'naps' | 'night'
 
 function getEventToneClass(type: SleepEventType): string {
-  if (type === 'nap_start') return 'sleep'
-  if (type === 'nap_end') return 'reflect'
-  if (type === 'carried' || type === 'carried_end') return 'move'
-  if (type === 'fell_asleep') return 'sleep'
+  if (type === 'nap_start' || type === 'nap_end') return 'nap'
+  if (type === 'carried' || type === 'carried_end') return 'danger'
+  if (type === 'went_to_room' || type === 'fell_asleep') return 'sleep'
   if (type === 'woke_up') return 'reflect'
   if (type === 'morning_wake') return 'restore'
   return 'sleep'
@@ -89,14 +96,23 @@ function findPairedNapStart(allSortedEvents: SleepEvent[], fullIdx: number): Sle
   return null
 }
 
-function formatDividerDate(dateKey: string, todayKey: string): string {
+function formatGroupDividerLabel(
+  part: 'day' | 'night',
+  dateKey: string,
+  todayKey: string,
+): string {
   const friendly = formatFriendlyDate(dateKey, todayKey)
   const dt = parseLocalDateKey(dateKey)
-  const full = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-  if (friendly === 'Today' || friendly === 'Yesterday') {
-    return `${friendly} · ${full}`
+  const shortDate = dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+  if (part === 'night') {
+    if (friendly === 'Yesterday') return `Last Night · ${shortDate}`
+    if (friendly === 'Today') return `Tonight · ${shortDate}`
+    return `${shortDate} · Night`
   }
-  return full
+  if (friendly === 'Today' || friendly === 'Yesterday') {
+    return `${friendly} · ${shortDate}`
+  }
+  return shortDate
 }
 
 export function SleepView({
@@ -119,16 +135,28 @@ export function SleepView({
   const [windowHours, setWindowHours] = useState<FlowWindowHours>(24)
   const [shiftHours, setShiftHours] = useState<number>(0)
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all')
-  const [visibleCount, setVisibleCount] = useState<number>(18)
+  const [visibleCount, setVisibleCount] = useState<number>(20)
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null)
   const [carriedMode, setCarriedMode] = useState<boolean>(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [dayStateSheetOpen, setDayStateSheetOpen] = useState(false)
+  const [forecastSheetOpen, setForecastSheetOpen] = useState(false)
   const [sheetDefaultType, setSheetDefaultType] = useState<SleepEventType>('fell_asleep')
   const [editingEvent, setEditingEvent] = useState<SleepEvent | null>(null)
   const [selectedBlock, setSelectedBlock] = useState<TimelineBlockSelection | null>(null)
   const [stateDateKey, setStateDateKey] = useState<string>(todayKey)
   const [nowMs, setNowMs] = useState(() => Date.now())
+
+  // Lightweight horizontal swipe-to-delete state (locks only when dx > dy so vertical scroll is smooth)
+  const [swipedEventId, setSwipedEventId] = useState<string | null>(null)
+  const [dragState, setDragState] = useState<{ id: string; offsetX: number } | null>(null)
+  const swipeRef = useRef<{
+    id: string
+    startX: number
+    startY: number
+    locked: 'h' | 'v' | null
+    baseOffset: number
+  } | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
@@ -187,6 +215,35 @@ export function SleepView({
     [filteredFeedEvents, visibleCount],
   )
 
+  // Group events into inset-grouped sections by day/night cycle
+  const groupedSections = useMemo(() => {
+    const groups: {
+      groupId: string
+      part: 'day' | 'night'
+      cycleKey: string
+      events: SleepEvent[]
+    }[] = []
+
+    for (const ev of shownFeedEvents) {
+      const evDateKey = toLocalDateKey(new Date(ev.timestamp))
+      const disp = displayCycles.get(ev.id) ?? {
+        cycleKey: evDateKey,
+        part:
+          ev.type === 'nap_start' || ev.type === 'nap_end' || ev.type === 'morning_wake'
+            ? ('day' as const)
+            : ('night' as const),
+      }
+      const groupId = `${disp.part}:${disp.cycleKey}`
+      const last = groups[groups.length - 1]
+      if (last && last.groupId === groupId) {
+        last.events.push(ev)
+      } else {
+        groups.push({ groupId, part: disp.part, cycleKey: disp.cycleKey, events: [ev] })
+      }
+    }
+    return groups
+  }, [shownFeedEvents, displayCycles])
+
   const chronologicalIndexById = useMemo(() => {
     const map = new Map<string, number>()
     allSortedEvents.forEach((ev, idx) => map.set(ev.id, idx))
@@ -197,6 +254,7 @@ export function SleepView({
     () => sleepNights.find((n) => n.nightDateKey === stateDateKey) || null,
     [sleepNights, stateDateKey],
   )
+  const dayStateCompletion = getDayStateCompletion(currentStateDay)
 
   const cycleByDateKey = useMemo(() => {
     const map = new Map<string, (typeof rigorousAnalytics.cycles)[number]>()
@@ -265,48 +323,104 @@ export function SleepView({
     }
   }
 
-  const dayStateRow = (
+  const handleRowTouchStart = (id: string, e: React.TouchEvent) => {
+    const touch = e.touches[0]
+    if (!touch) return
+    if (swipedEventId && swipedEventId !== id) {
+      setSwipedEventId(null)
+    }
+    swipeRef.current = {
+      id,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      locked: null,
+      baseOffset: swipedEventId === id ? -84 : 0,
+    }
+  }
+
+  const handleRowTouchMove = (e: React.TouchEvent) => {
+    const s = swipeRef.current
+    const touch = e.touches[0]
+    if (!s || !touch) return
+    const dx = touch.clientX - s.startX
+    const dy = touch.clientY - s.startY
+    if (s.locked === null) {
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+        s.locked = 'h'
+      } else if (Math.abs(dy) > 12) {
+        s.locked = 'v'
+      }
+    }
+    if (s.locked === 'h') {
+      const next = Math.max(-92, Math.min(0, s.baseOffset + dx))
+      setDragState({ id: s.id, offsetX: next })
+    }
+  }
+
+  const handleRowTouchEnd = () => {
+    const s = swipeRef.current
+    if (s && s.locked === 'h' && dragState && dragState.id === s.id) {
+      setSwipedEventId(dragState.offsetX <= -42 ? s.id : null)
+    }
+    setDragState(null)
+    swipeRef.current = null
+  }
+
+  const modeSwitcher = (
+    <div className="seg-track cols-2 is-header-compact" role="tablist" aria-label="Sleep view mode">
+      <button
+        id="sleep-mode-log"
+        type="button"
+        role="tab"
+        aria-selected={activeMode === 'log'}
+        className={`seg-btn ${activeMode === 'log' ? 'active' : ''}`}
+        onClick={() => setActiveMode('log')}
+      >
+        Log
+      </button>
+      <button
+        id="sleep-mode-timeline"
+        type="button"
+        role="tab"
+        aria-selected={activeMode === 'timeline'}
+        className={`seg-btn ${activeMode === 'timeline' ? 'active' : ''}`}
+        onClick={() => setActiveMode('timeline')}
+      >
+        Timeline
+      </button>
+    </div>
+  )
+
+  const contextHeaderBtn = (
     <button
       id="open-day-state-sheet-btn"
       type="button"
-      className="day-state-row"
+      className="header-context-chip"
       onClick={() => setDayStateSheetOpen(true)}
+      aria-label={`Daily Context (${dayStateCompletion.filled} of ${dayStateCompletion.total} logged)`}
     >
-      <span className="day-state-lead-icon" aria-hidden="true">
-        <SlidersHorizontal size={15} strokeWidth={2.1} />
-      </span>
-      <span className="day-state-strip-copy">
-        <span className="day-state-strip-title">
-          Day State · {formatFriendlyDate(stateDateKey, todayKey)}
-        </span>
-        <span className="day-state-strip-summary">{summarizeDayState(currentStateDay)}</span>
-      </span>
-      <span className="day-state-edit-cue" aria-hidden="true">
-        <span>Edit</span>
-        <ChevronRight size={15} />
+      <SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" />
+      <span className="mono-num">
+        {dayStateCompletion.filled}/{dayStateCompletion.total}
       </span>
     </button>
   )
 
+  const statusPillText =
+    forecast.dayProgress.dayOutlookShort ??
+    (forecast.phase === 'empty' ? null : 'Forecast details')
+
   return (
     <>
       <HeaderStreak
-        title="Baby Sleep"
+        title="Sleep"
         onBack={onBack}
-        rightSlot={
-          <button
-            id="sleep-insights-shortcut-btn"
-            type="button"
-            className="header-text-btn"
-            onClick={onOpenSleepInsights}
-          >
-            Insights
-          </button>
-        }
+        centerSlot={modeSwitcher}
+        rightSlot={contextHeaderBtn}
       />
 
       <main className="view-container animate-view has-sleep-dock">
-        {/* Adaptive Today Forecast Banner */}
+        {/* De-cluttered Forecast Card */}
         <section className="sleep-forecast-stage" aria-label="Live sleep status and forecast">
           <div className="sleep-live-head">
             <span className="sleep-live-pill">
@@ -319,10 +433,11 @@ export function SleepView({
                 type="button"
                 className={`score-mini-btn tier-${latestScoredNight.tier}`}
                 onClick={onOpenSleepInsights}
-                aria-label={`Last night score ${latestScoredNight.score} out of 100. Open sleep insights.`}
+                aria-label={`Last night score ${latestScoredNight.score} out of 100. Open Insights.`}
               >
-                <span className="mono-num">{latestScoredNight.score}/100</span>
-                <ChevronRight size={13} aria-hidden="true" />
+                <span className="score-mini-label">Last Night</span>
+                <span className="mono-num">· {latestScoredNight.score}</span>
+                <ChevronRight size={14} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -334,12 +449,12 @@ export function SleepView({
                   ? 'Wake By'
                   : forecast.bestNap.status === 'done'
                     ? 'Today’s Nap'
-                    : 'Best Nap'}
+                    : 'Next Nap'}
               </span>
               <span
                 className={`forecast-time tnum ${
                   forecast.bestNap.status === 'live' || forecast.bestNap.status === 'upcoming'
-                    ? 'is-gold'
+                    ? 'is-nap'
                     : ''
                 }`}
               >
@@ -360,11 +475,9 @@ export function SleepView({
               </span>
               <span
                 className={`forecast-time tnum ${
-                  forecast.bestBedtime.status === 'exact'
-                    ? 'is-gold'
-                    : forecast.bestBedtime.status === 'asleep'
-                      ? 'is-sleep'
-                      : ''
+                  forecast.bestBedtime.status === 'exact' || forecast.bestBedtime.status === 'asleep'
+                    ? 'is-sleep'
+                    : ''
                 }`}
               >
                 {forecast.bestBedtime.windowLabel}
@@ -373,38 +486,23 @@ export function SleepView({
             </div>
           </div>
 
-          {forecast.dayProgress.dayOutlook && (
-            <p className={`forecast-outlook tone-${forecast.dayProgress.tone} compact`}>
-              {forecast.dayProgress.dayOutlook}
-            </p>
+          {statusPillText && (
+            <button
+              id="sleep-forecast-detail-btn"
+              type="button"
+              className={`sleep-status-pill-btn tone-${forecast.dayProgress.tone}`}
+              onClick={() => setForecastSheetOpen(true)}
+            >
+              <span className="sleep-status-pill-lead">
+                {forecast.dayProgress.tone === 'good' && (
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                )}
+                <span>{statusPillText}</span>
+              </span>
+              <ChevronRight size={15} aria-hidden="true" />
+            </button>
           )}
         </section>
-
-        {/* Clean 2-Mode Switcher */}
-        <div className="subtab-bar">
-          <div className="seg-track cols-2" role="tablist" aria-label="Sleep view mode">
-            <button
-              id="sleep-mode-log"
-              type="button"
-              role="tab"
-              aria-selected={activeMode === 'log'}
-              className={`seg-btn ${activeMode === 'log' ? 'active' : ''}`}
-              onClick={() => setActiveMode('log')}
-            >
-              Log
-            </button>
-            <button
-              id="sleep-mode-timeline"
-              type="button"
-              role="tab"
-              aria-selected={activeMode === 'timeline'}
-              className={`seg-btn ${activeMode === 'timeline' ? 'active' : ''}`}
-              onClick={() => setActiveMode('timeline')}
-            >
-              Timeline
-            </button>
-          </div>
-        </div>
 
         {activeMode === 'timeline' && (
           <DayNightRibbon
@@ -421,284 +519,347 @@ export function SleepView({
             onSelectPointEvent={handleEditEvent}
             onOpenAnalysis={onOpenSleepInsights}
             onLoadSampleSleep={onLoadSampleSleep}
-            dayStateSlot={<section className="band-tight">{dayStateRow}</section>}
           />
         )}
 
         {activeMode === 'log' && (
-          <>
-            <section className="band-tight" aria-label="Day state summary">
-              {dayStateRow}
-            </section>
-
-            <section className="band" aria-label="Sleep log feed">
-              {allSortedEvents.length > 0 && (
-                <div className="sleep-feed-bar">
-                  <div className="feed-filter-row" role="group" aria-label="Filter sleep events">
-                    {(
-                      [
-                        { id: 'all', label: 'All' },
-                        { id: 'night', label: 'Night' },
-                        { id: 'naps', label: 'Naps' },
-                      ] as { id: FeedFilter; label: string }[]
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        className={`filter-pill ${feedFilter === f.id ? 'active' : ''}`}
-                        onClick={() => setFeedFilter(f.id)}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="section-meta tnum">
-                    {filteredFeedEvents.length} {filteredFeedEvents.length === 1 ? 'log' : 'logs'}
-                  </span>
-                </div>
-              )}
-
-              {shownFeedEvents.length === 0 ? (
-                <div className="empty-state">
-                  <p className="empty-state-text">
-                    {allSortedEvents.length === 0
-                      ? 'No sleep events yet. Use the dock below whenever she naps, goes to room, falls asleep, or wakes.'
-                      : 'No matching events in this filter.'}
-                  </p>
-                  {allSortedEvents.length === 0 && (
+          <section className="band" aria-label="Sleep log feed">
+            {allSortedEvents.length > 0 && (
+              <div className="sleep-feed-bar">
+                <div className="seg-track cols-3 sleep-feed-seg" role="group" aria-label="Filter sleep events">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'night', label: 'Night' },
+                      { id: 'naps', label: 'Naps' },
+                    ] as { id: FeedFilter; label: string }[]
+                  ).map((f) => (
                     <button
-                      id="load-sample-sleep-btn"
+                      key={f.id}
                       type="button"
-                      className="secondary-btn"
-                      onClick={onLoadSampleSleep}
+                      className={`seg-btn ${feedFilter === f.id ? 'active' : ''}`}
+                      onClick={() => setFeedFilter(f.id)}
                     >
-                      Load 14 Sample Days
+                      {f.label}
                     </button>
-                  )}
+                  ))}
                 </div>
-              ) : (
-                <div className="timeline-list">
-                  {shownFeedEvents.map((ev, idx) => {
-                    const evDateKey = toLocalDateKey(new Date(ev.timestamp))
-                    const disp = displayCycles.get(ev.id) ?? {
-                      cycleKey: evDateKey,
-                      part: (ev.type === 'nap_start' || ev.type === 'nap_end' || ev.type === 'morning_wake')
-                        ? 'day'
-                        : 'night',
-                    }
-                    const groupId = `${disp.part}:${disp.cycleKey}`
-                    const prevDisp =
-                      idx > 0
-                        ? displayCycles.get(shownFeedEvents[idx - 1].id) ?? {
-                            cycleKey: toLocalDateKey(new Date(shownFeedEvents[idx - 1].timestamp)),
-                            part:
-                              shownFeedEvents[idx - 1].type === 'nap_start' ||
-                              shownFeedEvents[idx - 1].type === 'nap_end' ||
-                              shownFeedEvents[idx - 1].type === 'morning_wake'
-                                ? 'day'
-                                : 'night',
-                          }
-                        : null
-                    const prevGroupId = prevDisp ? `${prevDisp.part}:${prevDisp.cycleKey}` : null
-                    const showDateDivider = groupId !== prevGroupId
-                    const dividerCycle =
-                      showDateDivider && disp.part === 'night'
-                        ? cycleByDateKey.get(disp.cycleKey)
-                        : undefined
+                <span className="section-meta tnum">
+                  {filteredFeedEvents.length} {filteredFeedEvents.length === 1 ? 'log' : 'logs'}
+                </span>
+              </div>
+            )}
 
-                    const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
-                    const tone = getEventToneClass(ev.type)
-                    const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
-                    const isExpanded = expandedEventId === ev.id
-                    const pairedNapStart =
-                      ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
-                    const methodTarget =
-                      ev.type === 'fell_asleep' || ev.type === 'nap_start'
-                        ? ev
-                        : pairedNapStart
-                    const showMethodBadge =
-                      ev.type === 'nap_start' ||
-                      Boolean(pairedNapStart) ||
-                      (ev.type === 'fell_asleep' && ev.carried !== undefined)
-                    const methodIsWalked = Boolean(methodTarget?.carried)
-                    const wakingReasonLbl =
-                      ev.type === 'woke_up' && ev.wakingReason
-                        ? WAKING_REASON_OPTIONS.find((o) => o.id === ev.wakingReason)?.label
-                        : null
+            {groupedSections.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-state-text">
+                  {allSortedEvents.length === 0
+                    ? 'No sleep events yet. Use the dock below to log morning wake, naps, or bedtime.'
+                    : 'No matching events in this filter.'}
+                </p>
+                {allSortedEvents.length === 0 && (
+                  <button
+                    id="load-sample-sleep-btn"
+                    type="button"
+                    className="secondary-btn"
+                    onClick={onLoadSampleSleep}
+                  >
+                    Load 14 Sample Days
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="timeline-list">
+                {groupedSections.map((group) => {
+                  const dividerCycle =
+                    group.part === 'night' ? cycleByDateKey.get(group.cycleKey) : undefined
+                  return (
+                    <div key={group.groupId}>
+                      <div className={`flow-date-divider ${group.part === 'night' ? 'is-night' : ''}`}>
+                        <span>
+                          {formatGroupDividerLabel(group.part, group.cycleKey, todayKey)}
+                        </span>
+                        {group.part === 'night' &&
+                          dividerCycle?.nightScore !== null &&
+                          dividerCycle?.nightScore !== undefined &&
+                          dividerCycle.nightScoreTier && (
+                            <button
+                              type="button"
+                              className={`divider-score-pill tier-${dividerCycle.nightScoreTier} mono-num`}
+                              onClick={onOpenSleepInsights}
+                              aria-label={`Last night score ${dividerCycle.nightScore} out of 100`}
+                            >
+                              Score {dividerCycle.nightScore}
+                            </button>
+                          )}
+                      </div>
 
-                    return (
-                      <div key={ev.id}>
-                        {showDateDivider && (
-                          <div className={`flow-date-divider ${disp.part === 'night' ? 'is-night' : ''}`}>
-                            <span>
-                              {disp.part === 'night'
-                                ? `Night of ${formatDividerDate(disp.cycleKey, todayKey)}`
-                                : `${formatDividerDate(disp.cycleKey, todayKey)} · Day`}
-                            </span>
-                            {disp.part === 'night' &&
-                              dividerCycle?.nightScore !== null &&
-                              dividerCycle?.nightScore !== undefined &&
-                              dividerCycle.nightScoreTier && (
-                                <button
-                                  type="button"
-                                  className={`divider-score-pill tier-${dividerCycle.nightScoreTier} mono-num`}
-                                  onClick={onOpenSleepInsights}
-                                  aria-label={`Night Score ${dividerCycle.nightScore} out of 100`}
-                                >
-                                  Night {dividerCycle.nightScore}
-                                </button>
-                              )}
-                          </div>
-                        )}
+                      <div className="sleep-log-group">
+                        {group.events.map((ev) => {
+                          const evDateKey = toLocalDateKey(new Date(ev.timestamp))
+                          const fullIdx = chronologicalIndexById.get(ev.id) ?? 0
+                          const tone = getEventToneClass(ev.type)
+                          const intervalText = getEventIntervalAnnotation(allSortedEvents, fullIdx)
+                          const isExpanded = expandedEventId === ev.id
+                          const pairedNapStart =
+                            ev.type === 'nap_end' ? findPairedNapStart(allSortedEvents, fullIdx) : null
+                          const methodTarget =
+                            ev.type === 'fell_asleep' || ev.type === 'nap_start'
+                              ? ev
+                              : pairedNapStart
+                          const showMethodBadge =
+                            ev.type === 'nap_start' ||
+                            Boolean(pairedNapStart) ||
+                            (ev.type === 'fell_asleep' && ev.carried !== undefined)
+                          const methodIsWalked = Boolean(methodTarget?.carried)
+                          const wakingReasonLbl =
+                            ev.type === 'woke_up' && ev.wakingReason
+                              ? WAKING_REASON_OPTIONS.find((o) => o.id === ev.wakingReason)?.label
+                              : null
 
-                        <div id={`sleep-ev-row-${ev.id}`} className="sleep-log-item">
-                          <button
-                            type="button"
-                            className="sleep-log-main"
-                            onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="timeline-left">
-                              <span className={`timeline-bar ${tone}`} aria-hidden="true" />
-                              <div className="timeline-body">
-                                <span className="timeline-title">
-                                  {SLEEP_EVENT_META[ev.type].label}
-                                  {showMethodBadge && methodTarget && (
-                                    <span
-                                      className={`sleep-method-tag ${methodIsWalked ? 'carried' : ''}`}
-                                    >
-                                      · {methodIsWalked ? 'Walked' : 'Solo'}
-                                    </span>
-                                  )}
-                                  {wakingReasonLbl && (
-                                    <span className="sleep-method-tag">· {wakingReasonLbl}</span>
-                                  )}
-                                  {ev.type === 'carried_end' && ev.putDownAwake && (
-                                    <span className="sleep-method-tag">· Put down awake</span>
-                                  )}
-                                </span>
-                                <span className="timeline-meta">
-                                  {intervalText || SLEEP_EVENT_META[ev.type].hint}
-                                </span>
-                                {ev.note && <span className="timeline-note">“{ev.note}”</span>}
-                              </div>
-                            </div>
+                          const isDraggingThis = dragState?.id === ev.id
+                          const swipeOffset = isDraggingThis
+                            ? dragState.offsetX
+                            : swipedEventId === ev.id
+                              ? -84
+                              : 0
 
-                            <span className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}>
-                              {formatTime24h(ev.timestamp)}
-                            </span>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="sleep-inline-editor">
-                              <div className="nudge-rail">
-                                {[-15, -5, -1, 1, 5, 15].map((delta) => (
-                                  <button
-                                    key={delta}
-                                    type="button"
-                                    className="nudge-btn mono-num"
-                                    onClick={() => handleNudgeEventTime(ev, delta)}
-                                  >
-                                    {delta > 0 ? `+${delta}m` : `${delta}m`}
-                                  </button>
-                                ))}
-                              </div>
-
-                              <div className="sleep-inline-inputs">
-                                <input
-                                  type="time"
-                                  lang="en-GB"
-                                  className="text-input mono-num"
-                                  value={timestampToTimeInput(ev.timestamp)}
-                                  onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
-                                  aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
-                                />
-                                <input
-                                  type="date"
-                                  className="text-input mono-num"
-                                  value={evDateKey}
-                                  max={todayKey}
-                                  onChange={(e) => handleDirectDateChange(ev, e.target.value)}
-                                  aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
-                                />
-                              </div>
-
-                              <div className="sets-inline-row">
-                                {methodTarget ? (
-                                  <div
-                                    className="seg-track cols-2 inline-compact"
-                                    style={{ width: 164 }}
-                                    role="group"
-                                    aria-label="Settling method"
-                                  >
-                                    <button
-                                      type="button"
-                                      className={`seg-btn ${!methodTarget.carried ? 'active-good' : ''}`}
-                                      onClick={() => handleSetEventCarried(methodTarget.id, false)}
-                                    >
-                                      Solo
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={`seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
-                                      onClick={() => handleSetEventCarried(methodTarget.id, true)}
-                                    >
-                                      Walked
-                                    </button>
-                                  </div>
-                                ) : null}
-
-                                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                          return (
+                            <div key={ev.id} id={`sleep-ev-row-${ev.id}`} className="sleep-log-item">
+                              <div className="sleep-swipe-container">
+                                {!isExpanded && swipeOffset < 0 && (
                                   <button
                                     type="button"
-                                    className="row-action-btn"
-                                    onClick={() => handleEditEvent(ev)}
+                                    className="sleep-swipe-delete-bg"
+                                    aria-label={`Delete ${SLEEP_EVENT_META[ev.type].label}`}
+                                    onClick={() => {
+                                      setSwipedEventId(null)
+                                      void onRemoveEvent(ev.id)
+                                    }}
                                   >
-                                    <Pencil size={13} />
-                                    <span>Edit</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="row-action-btn danger"
-                                    onClick={() => onRemoveEvent(ev.id)}
-                                  >
-                                    <Trash2 size={13} />
+                                    <Trash2 size={14} aria-hidden="true" />
                                     <span>Delete</span>
+                                  </button>
+                                )}
+
+                                <div
+                                  className={`sleep-swipe-track ${isDraggingThis ? 'is-dragging' : ''}`}
+                                  style={{ transform: `translateX(${swipeOffset}px)` }}
+                                  onTouchStart={(e) => !isExpanded && handleRowTouchStart(ev.id, e)}
+                                  onTouchMove={(e) => !isExpanded && handleRowTouchMove(e)}
+                                  onTouchEnd={handleRowTouchEnd}
+                                >
+                                  <button
+                                    type="button"
+                                    className="sleep-log-main"
+                                    onClick={() => {
+                                      if (swipedEventId === ev.id) {
+                                        setSwipedEventId(null)
+                                        return
+                                      }
+                                      setExpandedEventId(isExpanded ? null : ev.id)
+                                    }}
+                                    aria-expanded={isExpanded}
+                                  >
+                                    <div className="timeline-left">
+                                      <span className={`timeline-bar ${tone}`} aria-hidden="true" />
+                                      <div className="timeline-body">
+                                        <span className="timeline-title">
+                                          {SLEEP_EVENT_META[ev.type].label}
+                                          {showMethodBadge && methodTarget && (
+                                            <span
+                                              className={`sleep-method-tag ${methodIsWalked ? 'carried' : ''}`}
+                                            >
+                                              · {methodIsWalked ? 'Walked' : 'Solo'}
+                                            </span>
+                                          )}
+                                          {wakingReasonLbl && (
+                                            <span className="sleep-method-tag">· {wakingReasonLbl}</span>
+                                          )}
+                                          {ev.type === 'carried_end' && ev.putDownAwake && (
+                                            <span className="sleep-method-tag">· Put down awake</span>
+                                          )}
+                                        </span>
+                                        <span className="timeline-meta">
+                                          {intervalText || SLEEP_EVENT_META[ev.type].hint}
+                                        </span>
+                                        {ev.note && <span className="timeline-note">“{ev.note}”</span>}
+                                      </div>
+                                    </div>
+
+                                    <span className={`sleep-log-time mono-num ${isExpanded ? 'active' : ''}`}>
+                                      {formatTime24h(ev.timestamp)}
+                                    </span>
                                   </button>
                                 </div>
                               </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
 
-                  {filteredFeedEvents.length > visibleCount && (
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      style={{ marginTop: 14, width: '100%' }}
-                      onClick={() => setVisibleCount((c) => c + 20)}
-                    >
-                      Show older ({filteredFeedEvents.length - visibleCount} more)
-                    </button>
-                  )}
-                </div>
-              )}
-            </section>
-          </>
+                              {isExpanded && (
+                                <div className="sleep-inline-editor">
+                                  <div className="nudge-rail">
+                                    {[-15, -5, -1, 1, 5, 15].map((delta) => (
+                                      <button
+                                        key={delta}
+                                        type="button"
+                                        className="nudge-btn mono-num"
+                                        onClick={() => handleNudgeEventTime(ev, delta)}
+                                      >
+                                        {delta > 0 ? `+${delta}m` : `${delta}m`}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  <div className="sleep-inline-inputs">
+                                    <input
+                                      type="time"
+                                      lang="en-GB"
+                                      className="text-input mono-num"
+                                      value={timestampToTimeInput(ev.timestamp)}
+                                      onChange={(e) => handleDirectTimeChange(ev, e.target.value)}
+                                      aria-label={`Time for ${SLEEP_EVENT_META[ev.type].label}`}
+                                    />
+                                    <input
+                                      type="date"
+                                      className="text-input mono-num"
+                                      value={evDateKey}
+                                      max={todayKey}
+                                      onChange={(e) => handleDirectDateChange(ev, e.target.value)}
+                                      aria-label={`Date for ${SLEEP_EVENT_META[ev.type].label}`}
+                                    />
+                                  </div>
+
+                                  <div className="sets-inline-row">
+                                    {methodTarget ? (
+                                      <div
+                                        className="seg-track cols-2 inline-compact"
+                                        style={{ width: 164 }}
+                                        role="group"
+                                        aria-label="Settling method"
+                                      >
+                                        <button
+                                          type="button"
+                                          className={`seg-btn ${!methodTarget.carried ? 'active-good' : ''}`}
+                                          onClick={() => handleSetEventCarried(methodTarget.id, false)}
+                                        >
+                                          Solo
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`seg-btn ${methodTarget.carried ? 'active-alert' : ''}`}
+                                          onClick={() => handleSetEventCarried(methodTarget.id, true)}
+                                        >
+                                          Walked
+                                        </button>
+                                      </div>
+                                    ) : null}
+
+                                    <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                                      <button
+                                        type="button"
+                                        className="row-action-btn"
+                                        onClick={() => handleEditEvent(ev)}
+                                      >
+                                        <Pencil size={13} />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="row-action-btn danger"
+                                        onClick={() => onRemoveEvent(ev.id)}
+                                      >
+                                        <Trash2 size={13} />
+                                        <span>Delete</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+
+                {filteredFeedEvents.length > visibleCount && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ marginTop: 14, width: '100%' }}
+                    onClick={() => setVisibleCount((c) => c + 20)}
+                  >
+                    Show older ({filteredFeedEvents.length - visibleCount} more)
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </main>
 
       <OneThumbSleepDock
         liveState={liveState}
+        hasAnyEvents={allSortedEvents.length > 0}
+        hasTodayMorningWake={forecast.todayMorningWakeTs !== null}
         nowMs={nowMs}
         carriedMode={carriedMode}
         onSetCarriedMode={setCarriedMode}
         onQuickLog={handleDockQuickLog}
         onOpenManualAdd={() => handleOpenCustomSheet(liveState.suggestedPrimary)}
       />
+
+      <BottomSheet
+        isOpen={forecastSheetOpen}
+        title="Forecast Details"
+        onClose={() => setForecastSheetOpen(false)}
+        footer={
+          <button
+            type="button"
+            className="primary-submit-btn"
+            onClick={() => setForecastSheetOpen(false)}
+          >
+            Done
+          </button>
+        }
+      >
+        <div className="forecast-detail-list">
+          {forecast.dayProgress.dayOutlook && (
+            <div className="forecast-detail-row">
+              <span className="forecast-detail-label">Today’s Outlook</span>
+              <span className="forecast-detail-value">{forecast.dayProgress.dayOutlook}</span>
+            </div>
+          )}
+
+          {forecast.dayProgress.dayAwakeMin !== null && (
+            <div className="forecast-detail-row">
+              <span className="forecast-detail-label">Projected Total Awake</span>
+              <span className="forecast-detail-value tnum">
+                {formatSleepDuration(forecast.dayProgress.dayAwakeMin)}
+                {forecast.dayProgress.calmTargetMin !== null
+                  ? ` (calm-night target: ${formatSleepDuration(forecast.dayProgress.calmTargetMin)}+)`
+                  : ''}
+              </span>
+            </div>
+          )}
+
+          {forecast.bestNap.capMin !== null && (
+            <div className="forecast-detail-row">
+              <span className="forecast-detail-label">Recommended Nap Target</span>
+              <span className="forecast-detail-value tnum">
+                ~{formatSleepDuration(forecast.bestNap.capMin)}
+              </span>
+            </div>
+          )}
+
+          {forecast.sleepLoadNote && (
+            <div className="forecast-detail-row">
+              <span className="forecast-detail-label">Recent Sleep Load</span>
+              <span className="forecast-detail-value">{forecast.sleepLoadNote}</span>
+            </div>
+          )}
+        </div>
+      </BottomSheet>
 
       <DayStateSheet
         isOpen={dayStateSheetOpen}

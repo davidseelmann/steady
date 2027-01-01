@@ -64,6 +64,8 @@ describe('computeDailySleepForecast', () => {
     expect(forecast.bestNap.status).toBe('upcoming')
     expect(forecast.bestNap.targetStartTs).not.toBeNull()
     expect(forecast.bestNap.capMin).not.toBeNull()
+    expect(forecast.bestNap.detail).not.toContain('Cap ≤')
+    expect(forecast.bestNap.detail.toLowerCase()).toContain('target ~')
     expect(forecast.bestBedtime.status).toBe('projected')
     expect(forecast.bestBedtime.windowLabel.startsWith('~')).toBe(true)
     expect(forecast.arc.spans.some((s) => s.kind === 'nap_target')).toBe(true)
@@ -103,6 +105,7 @@ describe('computeDailySleepForecast', () => {
     expect(duringForecast.bestNap.status).toBe('live')
     expect(duringForecast.bestNap.windowLabel).toContain('Wake by')
     expect(duringForecast.bestNap.wakeByTs).not.toBeNull()
+    expect(duringForecast.dayProgress.dayOutlookShort).toBeTruthy()
 
     const afterNapLog: SleepNightLog = {
       ...duringNapLog,
